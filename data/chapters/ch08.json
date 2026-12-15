@@ -1,0 +1,1238 @@
+{
+  "chapter_id": "8",
+  "part": "Part III — Routing",
+  "title": "OSPF",
+  "page_range": {
+    "book": "170-201",
+    "pdf": "223-254"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.2.b Configure simple OSPFv2/v3 environments"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter5_OSPF.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "8.1",
+      "title": "OSPF Fundamentals & DR/BDR",
+      "page_range": {
+        "book": "172-177",
+        "pdf": "225-230"
+      },
+      "exam_domain": "3.2.b OSPFv2 Neighbor Adjacency & DR/BDR",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Inter-Router Communication (IP Protocol 89, 224.0.0.5 & 224.0.0.6)",
+        "OSPF Hello Packets & Neighbor State Machine (Down -> Full)",
+        "Router ID Selection Precedence",
+        "Designated Router (DR) and Backup Designated Router (BDR) Election & Non-Preemption"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Town Hall Bulletin Board and Elected Chair",
+          "story": "Imagine twenty committee members sitting in a crowded conference room. If every member shouted map updates directly to every other member simultaneously, the room would drown in 190 separate conversations. Instead, once everyone confirms they can hear each other (2-Way state), they hold a quick election for a Meeting Chair (DR) and Vice-Chair (BDR).\n\nMembers drop their updates into the Chair's dedicated inbox (`224.0.0.6`), and only the Chair broadcasts the official combined minutes to the entire room (`224.0.0.5`). Crucially, to avoid disruptive coup d'états every time a loud newcomer walks through the door, the Chair's seat is strictly non-preemptive—even a higher-ranking official who arrives late sits quietly as a regular floor member until the Chair steps down or leaves."
+        },
+        "what_it_is": "OSPFv2 (RFC 2328) is a link-state IGP operating directly over IP Protocol 89 using multicast addresses `224.0.0.5` and `224.0.0.6`. Routers discover peers via Hello packets, progress through a deterministic eight-state Neighbor Finite State Machine (FSM) to synchronize Link-State Databases, identify themselves with a 32-bit Router ID, and elect a non-preemptive DR and BDR on multi-access networks to eliminate $O(N^2)$ flooding.",
+        "diagram_mermaid": "stateDiagram-v2\n    state \"2-Way\" as TwoWay\n    [*] --> Down\n    Down --> Init : Hello Rx - Own RID Missing\n    Init --> TwoWay : Hello Rx - Own RID Listed\n    TwoWay --> TwoWay : DROther to DROther\n    TwoWay --> ExStart : P2P or DR and BDR - Master/Slave and MTU Check\n    ExStart --> Exchange : Master Elected - Exchange DBD Headers\n    Exchange --> Loading : Send LSRs for Missing LSAs\n    Loading --> Full : Receive LSUs and Send LSAcks\n    Full --> Down : Dead Timer Expires or Interface Down",
+        "additional_diagrams_mermaid": [
+          "flowchart LR\n    R1[\"R1 (DR - Pri 255)\"] <-->|\"224.0.0.5 (AllSPFRouters) / FULL\"| S1[\"S1 (Broadcast Segment)\"]\n    R2[\"R2 (BDR - Pri 100)\"] <-->|\"224.0.0.6 (AllDRouters) / FULL with DR\"| S1\n    R3[\"R3 (DROther - Pri 1)\"] -->|\"LSU/LSAck to 224.0.0.6 (FULL with DR/BDR, 2-Way with DROthers)\"| S1"
+        ],
+        "deep_dive_markdown": "### OSPF Fundamentals and Inter-Router Communication\n\n**Open Shortest Path First (OSPFv2, RFC 2328)** is an open-standard **Link-State** Interior Gateway Protocol (IGP) running directly over **IP Protocol 89**. Unlike Distance Vector protocols that exchange routing tables \"by rumor,\" every OSPF router within an **Area** (such as the mandatory **Area 0** backbone) floods **Link-State Advertisements (LSAs)** to construct an identical **Link-State Database (LSDB)**. Each router then independently executes **Dijkstra's Shortest Path First (SPF)** algorithm against the LSDB to build a loop-free shortest-path tree.\n\nOSPF communicates using **five distinct packet types** sent to multicast **`224.0.0.5`** (AllSPFRouters) and **`224.0.0.6`** (AllDRouters), or unicast on non-broadcast/virtual links:\n\n| Packet Type | Name | Purpose |\n| :--- | :--- | :--- |\n| **Type 1** | **Hello** | Discovers neighbors, negotiates adjacency parameters, elects DR/BDR, and acts as a keepalive. |\n| **Type 2** | **DBD (Database Description)** | Summarizes LSDB LSA headers (sequence numbers) during ExStart/Exchange; negotiates Master/Slave. |\n| **Type 3** | **LSR (Link-State Request)** | Requests full copies of missing or newer LSAs discovered in the peer's DBD. |\n| **Type 4** | **LSU (Link-State Update)** | Carries one or more full LSAs in response to an LSR or topology change. |\n| **Type 5** | **LSAck (Link-State Acknowledgment)** | Reliably acknowledges receipt of LSU packets (OSPF uses explicit per-LSA acks instead of TCP). |\n\n#### OSPF Hello Packet Contents\nEvery OSPF Hello packet includes: **Router ID**, **Hello & Dead Intervals**, **Area ID**, **Subnet Mask**, **Router Priority**, **DR & BDR IP addresses**, **Authentication data**, **Area/Stub flags** (e.g., E-bit, N-bit), and a **List of Active Neighbors** whose Hellos were recently heard.\n\n---\n\n### Router ID Election\n\nEvery OSPF router requires a unique 32-bit **Router ID (RID)** formatted like an IPv4 address. On process startup, IOS-XE selects the RID in strict order:\n1. Manually configured `router-id <A.B.C.D>` under `router ospf <pid>`.\n2. Highest IPv4 address on any **`up/up` Loopback** interface.\n3. Highest IPv4 address on any **`up/up` physical/SVI** interface.\n\n> **Important:** Once OSPF selects a Router ID, changing or adding a Loopback or `router-id` command does **not** take effect dynamically—you must run **`clear ip ospf process`** (or reload) for the new RID to activate.\n\n---\n\n### OSPF Neighbor Finite State Machine (FSM)\n\nAs two routers establish an adjacency, they progress through seven (eight with NBMA `Attempt`) FSM states:\n\n1. **Down:** No Hellos received from neighbor.\n2. **Attempt (NBMA only):** Unicast Hello sent to a statically configured neighbor, awaiting response.\n3. **Init:** Router received a Hello from the neighbor, **but its own RID is not yet listed** in the neighbor's Hello Neighbor field (unidirectional visibility).\n4. **2-Way:** Router sees **its own RID** inside the neighbor's Hello packet—bidirectional communication is confirmed! **DR/BDR election occurs at the end of 2-Way.** On Broadcast/NBMA segments, **DROTHER-to-DROTHER** neighbors intentionally remain in **`2-WAY/DROTHER`** permanently.\n5. **ExStart:** Routers exchange empty DBD packets to elect a **Master** (highest RID) and **Slave**, and verify **Interface IP MTU** (`ip mtu` mismatch stalls here!).\n6. **Exchange:** Routers exchange DBD packets listing LSA headers in their LSDBs.\n7. **Loading:** Routers send **LSRs** for any missing/newer LSAs and receive **LSUs** + send **LSAcks**.\n8. **Full:** LSDBs are 100% synchronized (`FULL/DR`, `FULL/BDR`, `FULL/DROTHER`, or `FULL/-` on P2P).\n\n---\n\n### Designated Router (DR) and Backup Designated Router (BDR)\n\nOn multi-access Broadcast/NBMA networks with $N$ routers, forming a full mesh of LSDB exchanges would require $\\frac{N(N-1)}{2}$ adjacencies and redundant LSA flooding. OSPF solves this by electing a **DR** and **BDR**:\n- All **DROTHER** routers form **`FULL`** adjacencies **only** with the DR and BDR (and stay `2-WAY` with each other).\n- DROTHERs send LSUs to **`224.0.0.6`** (AllDRouters); the DR floods the LSU to **`224.0.0.5`** (AllSPFRouters).\n- **Election Tie-Breakers:**\n  1. Highest **OSPF Interface Priority** (`ip ospf priority <0-255>`, default **`1`**). Setting priority **`0`** makes a router ineligible to become DR or BDR.\n  2. Highest **Router ID** (if priorities tie).\n- **Non-Preemptive:** Once a DR/BDR is elected, a newly joined router with a higher priority or RID **will NOT preempt** the current DR or BDR until the DR/BDR fails or the OSPF process is cleared.\n\n#### Verification Output Interpretation\n```ios\nR1# show ip ospf neighbor\nNeighbor ID     Pri   State           Dead Time   Address         Interface\n2.2.2.2         200   FULL/DR         00:00:34    10.1.1.2        GigabitEthernet0/0\n3.3.3.3         100   FULL/BDR        00:00:38    10.1.1.3        GigabitEthernet0/0\n4.4.4.4           1   2WAY/DROTHER    00:00:31    10.1.1.4        GigabitEthernet0/0\n```\n**Field Interpretation:** From R1 (a DROTHER), `2.2.2.2` (`Pri 200`) is **`FULL/DR`**, `3.3.3.3` (`Pri 100`) is **`FULL/BDR`**, and fellow DROTHER `4.4.4.4` (`Pri 1`) is healthy in **`2WAY/DROTHER`**—not broken!\n\n---\n\n### OSPF Packet Header Structure and the Wait Timer\n\nEvery OSPFv2 packet shares a common **24-byte OSPF Header** encapsulated directly inside IPv4 (Protocol **89**, TTL **1** for multicast Hellos/LSUs on a link, DSCP **CS6 / 48**):\n- **Version (1 byte):** `2` for OSPFv2.\n- **Type (1 byte):** `1` (Hello), `2` (DBD), `3` (LSR), `4` (LSU), `5` (LSAck).\n- **Packet Length (2 bytes):** Total OSPF payload + header length in bytes.\n- **Router ID (4 bytes):** Originating router's 32-bit RID.\n- **Area ID (4 bytes):** 32-bit Area identifier (e.g., `0.0.0.0` for Area 0).\n- **Checksum (2 bytes):** Standard IP checksum over the entire OSPF packet.\n- **AuType (2 bytes) + Authentication (8 bytes):** `0` (Null), `1` (Plaintext), `2` (Cryptographic MD5/SHA).\n\n#### The OSPF Wait Timer (40 Seconds)\nWhen an interface comes up on a Broadcast/NBMA segment, OSPF starts the **Wait Timer** (equal to the **Dead Interval**, 40s default) before electing a DR/BDR. If an existing DR/BDR is already advertising itself in Hellos, the new router accepts them immediately without waiting 40 seconds (non-preemptive). If no DR/BDR exists (e.g., cold boot), all routers wait 40 seconds so everyone has time to boot and advertise their `ip ospf priority` before running the election.\n\n```ios\nR1# show ip ospf\n Routing Process \"ospf 1\" with ID 1.1.1.1\n Start time: 00:00:04.120, Time elapsed: 02:14:55.800\n Supports only single TOS(TOS0) routes\n Supports opaque LSA\n Router is not originating router-LSAs with maximum metric\n Initial SPF schedule delay 5000 msecs\n Minimum hold time between two consecutive SPFs 10000 msecs\n Maximum wait time between two consecutive SPFs 10000 msecs\n Reference bandwidth unit is 100 mbps\n    Area BACKBONE(0)\n        Number of interfaces in this area is 3 (1 loopback)\n        SPF algorithm executed 4 times\n        Number of LSA 6. Checksum Sum 0x038A1F\n```\nNotice `SPF algorithm executed 4 times` and `Reference bandwidth unit is 100 mbps`—vital baselines when diagnosing OSPF instability or metric issues.",
+        "exam_traps": [
+          "Seeing `2WAY/DROTHER` between two non-DR/BDR routers on a shared Ethernet segment is completely NORMAL and healthy; they only form `FULL` adjacencies with the DR and BDR.",
+          "OSPF DR/BDR election is strictly NON-PREEMPTIVE: adding a router with `ip ospf priority 255` later will not displace an existing DR until the DR reloads or `clear ip ospf process` runs.",
+          "An adjacency stuck in `EXSTART` or `EXCHANGE` is almost always caused by an Interface IP MTU mismatch (`ip mtu` / `system mtu`) or duplicate Router IDs.",
+          "Changing a Loopback IP or configuring `router-id` does NOT update the active OSPF Router ID until `clear ip ospf process` is executed.",
+          "DROTHERs send LSUs to multicast `224.0.0.6` (AllDRouters), whereas the DR floods LSUs to `224.0.0.5` (AllSPFRouters)."
+        ],
+        "key_takeaways": [
+          "OSPFv2 runs over IP protocol 89 using Hello, DBD, LSR, LSU, and LSAck packets to synchronize an identical area LSDB before running Dijkstra's SPF.",
+          "Router ID is chosen by manual `router-id`, then highest `up/up` Loopback IP, then highest `up/up` physical interface IP.",
+          "Neighbors progress through Down -> Init -> 2-Way (DR/BDR election) -> ExStart (MTU & Master/Slave) -> Exchange -> Loading -> Full.",
+          "DR/BDR election uses highest `ip ospf priority` (default 1, 0 = ineligible), then highest RID, and is non-preemptive.",
+          "Use `show ip ospf neighbor` to verify `FULL/DR`, `FULL/BDR`, and `2WAY/DROTHER` states."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "8.1-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "What are two characteristics of OSPF areas? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Area 0 is called the backbone area.",
+            "B": "All OSPF networks require the use of multiple areas.",
+            "C": "OSPF areas create a three-layer hierarchical design.",
+            "D": "All OSPF areas must be directly connected to Area 0.",
+            "E": "Single area OSPF networks must be configured in Area 1.",
+            "F": "Each OSPF area must be configured with a loopback interface."
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "OSPF enforces a two-tier area hierarchy centered on Area 0 (the backbone area). Every non-backbone area must connect directly (or via a virtual link) to Area 0 to ensure loop-free inter-area Type 3 LSA propagation.",
+          "why_others_fail": {
+            "B": "Small and medium networks routinely operate cleanly as a single-area OSPF design (typically Area 0); multiple areas are only needed to bound LSDB/SPF scale.",
+            "C": "OSPF enforces a two-layer hierarchy (Backbone Area 0 + Regular/Non-backbone Areas), not a three-layer hierarchy.",
+            "E": "Single-area OSPF networks are conventionally placed in Area 0 (or any valid area ID if strictly single-area, though never forced to Area 1).",
+            "F": "Loopback interfaces are recommended for deterministic Router ID stability, not mandatory per area."
+          }
+        },
+        {
+          "id": "8.1-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "Which statement is true about OSPF DR and BDR elections?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A new DR/BDR election occurs each time a new OSPF neighbor is added.",
+            "B": "The router with the highest OSPF priority setting wins the election for DR.",
+            "C": "The default priority value for a router connected to a multiaccess network is 0.",
+            "D": "The router with the highest MAC address is elected as the DR when the default priority values are used."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "On multi-access segments, OSPF elects the DR and BDR based first on the highest configured interface priority (`1–255`; `0` is ineligible), breaking ties by the highest OSPF Router ID.",
+          "why_others_fail": {
+            "A": "OSPF DR/BDR election is strictly non-preemptive: adding a new router—even with higher priority—never triggers a re-election while the existing DR/BDR remain up.",
+            "C": "The default OSPF interface priority is `1` (not `0`, which disqualifies an interface from DR/BDR election).",
+            "D": "Ties in OSPF priority are broken by highest OSPF Router ID, never by burned-in MAC address."
+          }
+        },
+        {
+          "id": "8.1-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "Which two Layer 2 multicast addresses are used for Layer 2 frames carrying OSPF messages? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "01:00:5E:00:00:06",
+            "B": "01:00:5E:00:00:05",
+            "C": "01:00:5E:00:00:0A",
+            "D": "01:00:5E:00:00:02",
+            "E": "01:00:5E:00:00:0F"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "OSPF maps its two IPv4 multicast addresses—`224.0.0.5` (`AllSPFRouters`) and `224.0.0.6` (`AllDRouters`)—to IEEE multicast MAC addresses `01:00:5E:00:00:05` and `01:00:5E:00:00:06`, respectively.",
+          "why_others_fail": {
+            "C": "`01:00:5E:00:00:0A` corresponds to `224.0.0.10`, which is used by EIGRP.",
+            "D": "`01:00:5E:00:00:02` corresponds to `224.0.0.2` (All-Routers multicast used by HSRP/LDP/RIP/ICMPv6-related discovery).",
+            "E": "`01:00:5E:00:00:0F` corresponds to `224.0.0.15` (all-PIM/reserved), not OSPF."
+          }
+        },
+        {
+          "id": "8.1-mcq-4",
+          "source": "encor_v8_quiz",
+          "question": "Which OSPF neighbor state indicates that bidirectional communication has been established prior to LSDB synchronization?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Init",
+            "B": "2-Way",
+            "C": "Loading",
+            "D": "Full"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The `2-Way` state confirms bidirectional Hello visibility (each router sees its own Router ID inside the neighbor's Hello packet). DR/BDR election takes place at `2-Way` before transitioning eligible peers into `ExStart` for LSDB synchronization.",
+          "why_others_fail": {
+            "A": "`Init` indicates a Hello was received from the neighbor, but our own Router ID was NOT yet listed (unidirectional reachability).",
+            "C": "`Loading` occurs *after* `ExStart` and `Exchange`, when routers send LSRs and receive full LSUs for missing LSAs.",
+            "D": "`Full` indicates LSDB synchronization is already 100% complete, not prior to synchronization."
+          }
+        },
+        {
+          "id": "8.1-mcq-5",
+          "source": "encor_v8_quiz",
+          "question": "A router with two LAN interfaces, two WAN interfaces, and one configured loopback interface is operating with OSPF as its routing protocol. What does the router OSPF process use to assign the router ID?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the IP address of the interface that is configured with priority 0",
+            "B": "the OSPF area ID that is configured on the interface with the highest IP address",
+            "C": "the loopback interface IP address",
+            "D": "the highest IP address on the LAN interfaces",
+            "E": "the highest IP address that is configured on the WAN interfaces"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Without a manually configured `router-id`, OSPF selects the highest IPv4 address among active (`up/up`) Loopback interfaces first—preferring loopbacks over any physical LAN or WAN interface IP regardless of numeric magnitude.",
+          "why_others_fail": {
+            "A": "OSPF interface priority (`0–255`) affects DR/BDR election on multi-access segments and plays zero role in Router ID selection.",
+            "B": "Area IDs do not determine Router ID selection.",
+            "D": "Physical LAN interface IPs are evaluated only if no `router-id` is set and no active Loopback interfaces exist.",
+            "E": "WAN interface IPs are evaluated alongside LAN interfaces only when no active Loopback interfaces exist."
+          }
+        },
+        {
+          "id": "8.1-mcq-6",
+          "source": "encor_v8_quiz",
+          "question": "Which IP protocol number is reserved for OSPF by the IANA?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "6",
+            "B": "88",
+            "C": "89",
+            "D": "112"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "OSPF runs directly over IP using IANA Protocol Number `89` (appearing in the IPv4 Protocol field or IPv6 Next Header field).",
+          "why_others_fail": {
+            "A": "Protocol number `6` is TCP (used by BGP and HTTP/SSH).",
+            "B": "Protocol number `88` is EIGRP.",
+            "D": "Protocol number `112` is VRRP."
+          }
+        },
+        {
+          "id": "8.1-mcq-7",
+          "source": "encor_v8_dikta",
+          "question": "OSPF uses the protocol number ___________ for its inter-router communication.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "87",
+            "B": "88",
+            "C": "89",
+            "D": "90"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "OSPF encapsulates its five control packet types directly inside IP using protocol number `89`.",
+          "why_others_fail": {
+            "A": "Protocol `87` is TCF, not OSPF.",
+            "B": "Protocol `88` is EIGRP, not OSPF.",
+            "D": "Protocol `90` is Sprite-RPC, not OSPF."
+          }
+        },
+        {
+          "id": "8.1-mcq-8",
+          "source": "encor_v8_dikta",
+          "question": "OSPF uses ___________ packet types for inter-router communication.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "three",
+            "B": "four",
+            "C": "five",
+            "D": "six",
+            "E": "seven"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "OSPFv2 uses five control packet types: Type 1 Hello, Type 2 Database Description (DBD), Type 3 Link-State Request (LSR), Type 4 Link-State Update (LSU), and Type 5 Link-State Acknowledgment (LSAck).",
+          "why_others_fail": {
+            "A": "Three packet types omits the request/update/acknowledgment mechanisms needed for reliable LSDB flooding.",
+            "B": "Four packet types misses one of the five standard OSPFv2 packet types (Hello, DBD, LSR, LSU, LSAck).",
+            "D": "Six is incorrect; OSPFv2 defines exactly five packet types.",
+            "E": "Seven is incorrect; OSPFv2 defines five packet types."
+          }
+        },
+        {
+          "id": "8.1-mcq-9",
+          "source": "encor_v8_dikta",
+          "question": "What destination addresses does OSPF use, when feasible? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IP address 224.0.0.5",
+            "B": "IP address 224.0.0.10",
+            "C": "IP address 224.0.0.8",
+            "D": "MAC address 01:00:5E:00:00:05",
+            "E": "MAC address 01:00:5E:00:00:0A"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "All OSPF routers listen to IPv4 multicast `224.0.0.5` (`AllSPFRouters`), which corresponds to Layer 2 Ethernet multicast MAC `01:00:5E:00:00:05`.",
+          "why_others_fail": {
+            "B": "`224.0.0.10` is the IPv4 multicast address reserved for EIGRP.",
+            "C": "`224.0.0.8` is not used by OSPF.",
+            "E": "`01:00:5E:00:00:0A` is the Layer 2 multicast MAC mapped to EIGRP (`224.0.0.10`)."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "8.2",
+      "title": "OSPF Configuration & Verification",
+      "page_range": {
+        "book": "178-186",
+        "pdf": "231-239"
+      },
+      "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
+      "practical_applicable": true,
+      "topics_covered": [
+        "OSPF Network Statement (Wildcard Mask) vs. Interface-Specific Configuration",
+        "Statically Setting Router ID & Passive Interfaces",
+        "Requirements for Neighbor Adjacency (Area, Hello/Dead, MTU, Auth, Stub, Subnet)",
+        "Verification of OSPF Interfaces, Adjacencies & Routes"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Strict Embassy Checkpoint & Invitation-Only Doors",
+          "story": "Think of OSPF configuration like setting up diplomatic embassies. A `network 10.1.0.0 0.0.255.255 area 0` command is NOT an announcement telling foreigners which streets you own—it is simply an internal HR memo saying, 'Any embassy door whose address starts with 10.1.x.x should turn on its OSPF radio.' When two diplomats meet at a shared border, they compare checklists: same Area assignment, identical check-in timers (Hello/Dead), identical street width (Subnet Mask), identical luggage size limit (MTU), matching secret passphrase, and matching security zone (Stub flag).\n\nIf even one item differs—especially MTU—they stall mid-handshake. Meanwhile, flagging an internal lobby door as `passive-interface` keeps that local room listed on the building map while locking the intercom so no outside diplomat can sneak in through it."
+        },
+        "what_it_is": "OSPFv2 interfaces can be activated either via `network` wildcard statements under `router ospf` or directly per-interface with `ip ospf <pid> area <id>`. Successful adjacency requires strict alignment of Area ID, Hello/Dead timers, subnet masks (on multi-access links), interface MTU, authentication, stub flags, and unique Router IDs, while `passive-interface` protects user-facing subnets from rogue OSPF adjacencies.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (RID 1.1.1.1 / Area 0)\"] <-->|\"Match Area, Hello/Dead, Mask, Auth, Flags, MTU\"| S1[\"S1 (Ethernet Segment)\"]\n    S1 <-->|\"Adjacency Reaches FULL\"| R2[\"R2 (RID 2.2.2.2 / Area 0)\"]\n    R1 -->|\"Gi0/1 (passive-interface: No Hellos Sent, Prefix in Type 1 LSA)\"| PC1[\"PC1 (10.1.10.0/24 Access Subnet)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### OSPF Configuration: Process Network Statement vs. Interface-Specific Syntax\n\nCisco IOS-XE offers two ways to enable OSPFv2 on an interface:\n1. **Process-Level `network` Statement:** `network <ip> <wildcard-mask> area <area-id>` under `router ospf <pid>`. Note carefully: the `network` statement **does not** advertise a network prefix directly—it **selects which local interfaces** participate in OSPF and assigns them to `<area-id>`. OSPF then advertises the interface's **actual configured subnet mask** (unless overridden by network type).\n2. **Interface-Specific Syntax (`ip ospf <pid> area <area-id>`):** Configured directly under `interface`. Eliminates wildcard-mask errors, makes intent explicit per interface, and takes precedence over `network` statements if both exist.\n\n#### Static Router ID & Passive-Interface Hardening\nAlways hardcode **`router-id`** statically so adding a new Loopback never alters the RID on reboot, and use **`passive-interface default`** with explicit `no passive-interface <intf>` on router-to-router links so end-user LANs cannot form rogue OSPF adjacencies while their subnets are still advertised in Type 1 LSAs.\n\n```ios\n! === Best-Practice Single-Area OSPFv2 Configuration (Process + Interface Syntax) ===\nR1(config)# router ospf 1\nR1(config-router)#  router-id 1.1.1.1\nR1(config-router)#  passive-interface default\nR1(config-router)#  no passive-interface GigabitEthernet0/0\n! Method A: Process network statement (e.g., for Loopback0)\nR1(config-router)#  network 1.1.1.1 0.0.0.0 area 0\nR1(config-router)# exit\n!\n! Method B: Interface-specific OSPF activation (Transit + Passive LAN)\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip address 10.1.12.1 255.255.255.252\nR1(config-if)#  ip ospf 1 area 0\nR1(config-if)# exit\nR1(config)# interface GigabitEthernet0/1\nR1(config-if)#  ip address 10.10.1.1 255.255.255.0\nR1(config-if)#  ip ospf 1 area 0\n```\n\n---\n\n### Mandatory Requirements for OSPF Neighbor Adjacency\n\nFor two OSPF routers to reach **`FULL`** adjacency, **all** of the following must match (or be unique where noted):\n1. **Unique Router IDs:** Duplicate RIDs prevent adjacency (or cause constant flapping).\n2. **Matching Area ID:** Both interfaces on the shared link must belong to the exact same area.\n3. **Matching Hello and Dead Timers:** Default 10s/40s (Broadcast/P2P) or 30s/120s (NBMA/P2MP); any mismatch prevents leaving `Down`/`Init`.\n4. **Matching Stub / Area Type Flags:** Both routers must agree on Stub (`E-bit = 0`) or NSSA (`N-bit = 1`) flags in the Hello packet.\n5. **Matching Authentication:** Both type (Null, Plaintext, MD5, or HMAC-SHA) and key/password must match.\n6. **Matching Subnet Mask (on Multi-Access Broadcast/NBMA):** Both interfaces must share the same primary subnet and mask (Point-to-Point unnumbered links are an exception).\n7. **Matching Interface IP MTU:** Mismatched MTU allows `2-Way` but stalls indefinitely in **`EXSTART` / `EXCHANGE`** (can be bypassed temporarily with `ip ospf mtu-ignore`, though fixing MTU is preferred).\n8. **Not Passive:** Neither interface may be configured as `passive-interface`.\n\n---\n\n### Verification of Interfaces, Neighbors, and Routes\n\n#### 1. Confirming Active OSPF Interfaces (`show ip ospf interface brief`)\n```ios\nR1# show ip ospf interface brief\nInterface    PID   Area            IP Address/Mask    Cost  State Nbrs F/C\nLo0          1     0               1.1.1.1/32         1     LOOP  0/0\nGi0/0        1     0               10.1.12.1/30       1     BDR   1/1\nGi0/1        1     0               10.10.1.1/24       1     DR    0/0\n```\n**Field Interpretation:** `PID` (Process ID `1`, locally significant), `Area 0`, `Cost 1`, `State` (`BDR`/`DR`/`LOOP`), and `Nbrs F/C` (`Full/Count`: `1/1` on `Gi0/0`, `0/0` on passive `Gi0/1`).\n\n#### 2. Verifying Adjacencies (`show ip ospf neighbor`)\n```ios\nR1# show ip ospf neighbor\nNeighbor ID     Pri   State           Dead Time   Address         Interface\n2.2.2.2           1   FULL/DR         00:00:36    10.1.12.2       GigabitEthernet0/0\n```\nIf `State` shows `EXSTART/DR`, suspect an **MTU mismatch**; if `show ip ospf neighbor` is empty, verify **Area ID, Hello/Dead timers, subnet mask, authentication, or passive-interface** (use `debug ip ospf adj` or `show ip ospf interface`).\n\n#### 3. Verifying OSPF Routes (`show ip route ospf`)\n```ios\nR1# show ip route ospf\nCodes: O - OSPF, IA - OSPF inter area, N1/N2 - OSPF NSSA external,\n       E1/E2 - OSPF external type 1/2\nGateway of last resort is not set\n\n      2.0.0.0/32 is subnetted, 1 subnets\nO        2.2.2.2 [110/2] via 10.1.12.2, 00:14:22, GigabitEthernet0/0\n      10.0.0.0/8 is variably subnetted, 3 subnets, 2 masks\nO        10.20.1.0/24 [110/2] via 10.1.12.2, 00:14:22, GigabitEthernet0/0\n```\n**Field Interpretation:** `O` denotes an **Intra-Area** route, `[110/2]` shows OSPF Administrative Distance **`110`** and cumulative SPF cost **`2`** (`1` for `Gi0/0` + `1` for R2's Loopback/LAN), learned via `10.1.12.2` out `GigabitEthernet0/0`.\n\n---\n\n### Sample 3-Router Topology & Adjacency Troubleshooting (`debug ip ospf adj`)\n\nConsider a 3-router single-area topology where **R1** (`RID 1.1.1.1`) connects to **R2** (`RID 2.2.2.2`) over `Gi0/0` (`10.1.12.0/30`), and **R2** connects to **R3** (`RID 3.3.3.3`) over `Gi0/1` (`10.1.23.0/30`), with each router advertising a `/24` LAN (`10.10.1.0/24`, `10.10.2.0/24`, `10.10.3.0/24`) as passive:\n\n```ios\n! === R2 Configuration (Transit Hub Between R1 and R3) ===\nR2(config)# router ospf 1\nR2(config-router)#  router-id 2.2.2.2\nR2(config-router)#  passive-interface default\nR2(config-router)#  no passive-interface GigabitEthernet0/0\nR2(config-router)#  no passive-interface GigabitEthernet0/1\nR2(config-router)# exit\nR2(config)# interface GigabitEthernet0/0\nR2(config-if)#  ip address 10.1.12.2 255.255.255.252\nR2(config-if)#  ip ospf 1 area 0\nR2(config-if)# exit\nR2(config)# interface GigabitEthernet0/1\nR2(config-if)#  ip address 10.1.23.1 255.255.255.252\nR2(config-if)#  ip ospf 1 area 0\nR2(config-if)# exit\nR2(config)# interface GigabitEthernet0/2\nR2(config-if)#  ip address 10.10.2.1 255.255.255.0\nR2(config-if)#  ip ospf 1 area 0\n```\n\n#### Diagnosing Stuck Adjacencies with `debug ip ospf adj` / `hello`\nWhen an adjacency fails to reach `FULL`, run `debug ip ospf adj` (or `debug ip ospf hello`) briefly in the lab to read the exact rejection reason:\n```ios\n*Mar 15 15:02:10.112: %OSPF-4-ERRRCV: Received invalid packet: mismatch area ID, from backbone area must be virtual-link but not found from 10.1.12.1, GigabitEthernet0/0\n*Mar 15 15:04:22.408: OSPF-1 ADJ   Gi0/0: Nbr 1.1.1.1 has larger interface MTU\n```\n- **`mismatch area ID`**: Confirms one router has `area 0` and the neighbor has `area 1`.\n- **`has larger interface MTU`**: Confirms why `show ip ospf neighbor` is stuck in `EXSTART`; match `ip mtu 1500` on both interfaces (or check `system mtu` on switches).\n\n#### Enabling OSPF Authentication (MD5 / HMAC-SHA)\nIn production networks, always authenticate OSPF adjacencies to prevent rogue route injection. In OSPFv2, configure a `key chain` with `cryptographic-algorithm hmac-sha-256` (or legacy `ip ospf message-digest-key`) and apply it on the interface:\n\n```ios\nR1(config)# key chain OSPF_AUTH\nR1(config-keychain)#  key 1\nR1(config-keychain-key)#   key-string SecureOSPF#2026\nR1(config-keychain-key)#   cryptographic-algorithm hmac-sha-256\nR1(config-keychain-key)# exit\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip ospf authentication key-chain OSPF_AUTH\n```\nBoth neighbors must use matching `key-id`, `key-string`, and algorithm; mismatches trigger `%OSPF-4-ERRRCV: ... authentication failure`.",
+        "exam_traps": [
+          "The OSPF Process ID (`router ospf 1` vs `router ospf 99`) is strictly locally significant and does NOT need to match between neighbors—unlike EIGRP AS numbers.",
+          "A `passive-interface` in OSPF still advertises that interface's subnet in Type 1 LSAs, but suppresses sending and receiving Hellos on that interface.",
+          "Unlike EIGRP, OSPF Hello and Dead intervals MUST match identically on both neighbors or the adjacency will never form.",
+          "An `ip mtu` mismatch between neighbors allows them to reach `2-Way` but stalls the adjacency in `EXSTART`/`EXCHANGE`.",
+          "If both `network` statements and `ip ospf <pid> area <id>` are configured on the same interface for different areas, the interface-specific `ip ospf` command wins."
+        ],
+        "key_takeaways": [
+          "Enable OSPF either via `network <ip> <wildcard> area <id>` or interface-level `ip ospf <pid> area <id>` (preferred for clarity).",
+          "Harden OSPF deployments with static `router-id` and `passive-interface default` + `no passive-interface` on transit links.",
+          "Adjacency requires matching Area ID, Hello/Dead timers, subnet/mask (multi-access), MTU, stub flags, authentication, and unique Router IDs.",
+          "Verify interface participation and passive/cost status with `show ip ospf interface brief`.",
+          "Verify `FULL` neighbor state with `show ip ospf neighbor` and installed OSPF prefixes (`O`, `O IA`, `E1`, `E2`) with `show ip route ospf`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "8.2-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. R1 is configured properly for a single area OSPF, and R2 has been recently installed in the network. Which set of commands is required to configure a single area OSPF for the networks that are connected to R2?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod08_01_2020-12-18_083043.jpg",
+          "code_block": null,
+          "options": {
+            "A": "R2(config)# router ospf 1\nR2(config-router)# network 192.168.2.0 0.0.0.255 area 0\nR2(config-router)# network 10.1.1.0 0.0.0.3 area 0",
+            "B": "R2(config)# router ospf 1\nR2(config-router)# network 192.168.2.0 0.0.0.255 area 0\nR2(config)# router ospf 2\nR2(config-router)# network 10.1.1.0 0.0.0.3 area 0",
+            "C": "R2(config)# router ospf 1\nR2(config-router)# network 192.168.2.0 0.0.0.255 area 0\nR2(config-router)# network 10.1.1.0 0.0.0.3 area 1",
+            "D": "R2(config)# router ospf 1\nR2(config-router)# network 192.168.2.0 0.0.0.255 area 0\nR2(config-router)# network 10.0.0.0 0.0.0.3 area 1"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "As shown in the exhibit, R2 has LAN `192.168.2.0/24` and WAN link `10.1.1.2/30` (in `10.1.1.0/30`). Placing both interfaces under a single `router ospf 1` process in `area 0` using `network 192.168.2.0 0.0.0.255 area 0` and `network 10.1.1.0 0.0.0.3 area 0` forms single-area OSPF adjacency with R1.",
+          "why_others_fail": {
+            "B": "Creating a separate `router ospf 2` process isolates R2's WAN link into an independent local OSPF database that does not share `192.168.2.0/24` with R1 without redistribution.",
+            "C": "Placing `10.1.1.0/30` in `area 1` creates an Area ID mismatch with R1 (`area 0`), preventing neighbor adjacency from forming.",
+            "D": "Wildcard `10.0.0.0 0.0.0.3` fails to match `10.1.1.2/30` AND assigns `area 1` instead of `area 0`."
+          }
+        },
+        {
+          "id": "8.2-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is implementing OSPF in a portion of the network and must ensure that only specific routes are advertised via OSPF. Which network statement would configure the OSPF process for networks 192.168.4.0, 192.168.5.0, 192.168.6.0, and 192.168.7.0, now located in the backbone area, and inject them into the OSPF domain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "r1(config-router)# network 192.168.4.0 0.0.3.255 area 0",
+            "B": "r1(config-router)# network 192.168.4.0 0.0.3.255 area 1",
+            "C": "r1(config-router)# network 192.168.4.0 0.0.15.255 area 1",
+            "D": "r1(config-router)# network 192.168.0.0 0.0.3.255 area 0",
+            "E": "r1(config-router)# network 192.168.0.0 0.0.15.255 area 1",
+            "F": "r1(config-router)# network 192.168.4.0 0.0.15.255 area 0"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Wildcard mask `0.0.3.255` matches the first 22 bits (`192.168.4.0` through `192.168.7.255`), accurately capturing interfaces in `192.168.4.0`, `.5.0`, `.6.0`, and `.7.0` and assigning them to backbone `area 0`.",
+          "why_others_fail": {
+            "B": "`area 1` places the interfaces into non-backbone Area 1 rather than the backbone area (`area 0`).",
+            "C": "`0.0.15.255` spans 16 `/24` networks (`192.168.0.0`–`192.168.15.0` aligned on `/20`) and also uses `area 1`.",
+            "D": "`192.168.0.0 0.0.3.255` matches `192.168.0.0`–`192.168.3.0`, missing `.4.0`–`.7.0` completely.",
+            "E": "`192.168.0.0 0.0.15.255` matches `.0.0`–`.15.0` (too broad) and places them in `area 1`.",
+            "F": "`0.0.15.255` is overly broad (matches 16 `/24` subnets rather than just `.4.0`–`.7.0`), injecting unintended interfaces into Area 0."
+          }
+        },
+        {
+          "id": "8.2-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "How does OSPF exchange routing updates when the `passive-interface` command is applied?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "OSPF forms neighbor adjacencies on that interface.",
+            "B": "The OSPF interface enters an active state.",
+            "C": "OSPF stops sending routing updates out that interface.",
+            "D": "OSPF only receives routing updates on that interface.",
+            "E": "OSPF neither sends nor receives routing updates through that interface."
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "Applying `passive-interface` in OSPF stops the interface from sending OSPF Hello packets and ignores any incoming OSPF packets, preventing neighbor adjacencies while still advertising the connected subnet in the Type 1 Router LSA.",
+          "why_others_fail": {
+            "A": "Suppressing Hellos makes it impossible for OSPF to form neighbor adjacencies on that interface.",
+            "B": "'Active' is an EIGRP DUAL route state (or interface up state), not an OSPF passive-interface state.",
+            "C": "OSPF passive-interface suppresses *both* sending and receiving OSPF Hellos/updates on that link—not outbound-only.",
+            "D": "An OSPF passive interface ignores received OSPF packets rather than accepting updates from unauthorized speakers."
+          }
+        },
+        {
+          "id": "8.2-mcq-4",
+          "source": "encor_v8_dikta",
+          "question": "True or false: OSPF is only enabled on a router interface by using the command network *ip-address wildcard-mask* area *area-id* under the OSPF router process.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because OSPF can also be activated directly on each interface using `ip ospf <process-id> area <area-id>` (which overrides process-level `network` statements).",
+          "why_others_fail": {
+            "A": "Process-level `network` statements are optional when interfaces are explicitly bound via `ip ospf <process-id> area <area-id>`."
+          }
+        },
+        {
+          "id": "8.2-mcq-5",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The OSPF process ID must match for routers to establish a neighbor adjacency.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because the OSPFv2/v3 Process ID is strictly locally significant to each router; R1 using `router ospf 1` and R2 using `router ospf 99` will form a `FULL` adjacency normally.",
+          "why_others_fail": {
+            "A": "Unlike EIGRP Autonomous System Numbers (which must match), OSPF Process IDs are never carried in Hello packets and do not need to match across routers."
+          }
+        },
+        {
+          "id": "8.2-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "Two routers R1 and R2 connected over an Ethernet trunk link run OSPFv2 in Area 0. `show ip ospf neighbor` shows R1 stuck in `EXSTART` and R2 stuck in `EXCHANGE` for 40 seconds before resetting to `DOWN`. What is the most likely root cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "An IP MTU mismatch exists between R1 and R2 on that link (for example, `1500` vs. `1400` or jumbo MTU `9000`).",
+            "B": "A Hello or Dead timer mismatch exists between R1 and R2.",
+            "C": "R1 and R2 have mismatched OSPF Area IDs on the connecting interfaces.",
+            "D": "R1 and R2 have different OSPF Process IDs configured locally."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "OSPF verifies Area ID, Hello/Dead timers, authentication, and stub flags inside Hello packets—mismatches there prevent advancing past `DOWN`/`INIT`. Interface MTU is exchanged only inside Database Description (DBD) packets during `ExStart`/`Exchange`, causing neighbors to stall at `EXSTART`/`EXCHANGE` until the Dead timer expires.",
+          "why_others_fail": {
+            "B": "Hello and Dead timer mismatches prevent neighbors from ever forming `2-Way` or reaching `EXSTART`; they stay `DOWN`.",
+            "C": "Mismatched Area IDs cause incoming Hellos to be dropped immediately (`Mismatched area`), keeping neighbors in `DOWN`.",
+            "D": "OSPF Process IDs are strictly locally significant and never prevent adjacency or cause `EXSTART`/`EXCHANGE` stalls."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "8.2-lab-1",
+          "title": "Configure Single-Area OSPFv2 Using Process & Interface Syntax with Passive Hardening",
+          "difficulty": "Foundation",
+          "scenario": "Deploy single-area OSPFv2 (Area 0) across R1 and R2 over `Gi0/0` (`10.1.12.0/30`), using explicit static Router IDs (`1.1.1.1` and `2.2.2.2`) and `passive-interface default` hardening on R1 so user access VLAN subnet `192.168.10.0/24` on `Gi0/1` is advertised without permitting OSPF adjacencies.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (192.168.10.10/24)\"] -->|\"Gi0/1 (passive-interface)\"| R1[\"R1 (RID 1.1.1.1 / Area 0)\"]\n    R1 -->|\"Gi0/0 (10.1.12.0/30 - no passive)\"| R2[\"R2 (RID 2.2.2.2 / Area 0)\"]",
+          "task_requirements": [
+            "On R1 (`router ospf 1`), set `router-id 1.1.1.1`, enable `passive-interface default` with `no passive-interface GigabitEthernet0/0`, and activate OSPF on `10.1.12.0/30` and `192.168.10.0/24` in Area 0.",
+            "On R2 (`router ospf 10` to demonstrate local process ID independence), set `router-id 2.2.2.2` and enable OSPF on `Gi0/0` directly using interface command `ip ospf 10 area 0`.",
+            "Verify `FULL` neighbor state between R1 and R2 and confirm `192.168.10.0/24` appears in R2's routing table."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1",
+              "router ospf 1",
+              " router-id 1.1.1.1",
+              " passive-interface default",
+              " no passive-interface GigabitEthernet0/0",
+              " network 10.1.12.0 0.0.0.3 area 0",
+              " network 192.168.10.0 0.0.0.255 area 0",
+              "! On R2",
+              "router ospf 10",
+              " router-id 2.2.2.2",
+              "interface GigabitEthernet0/0",
+              " ip ospf 10 area 0"
+            ],
+            "required_syntax_elements": [
+              "router-id 1.1.1.1",
+              "passive-interface default",
+              "no passive-interface GigabitEthernet0/0",
+              "ip ospf 10 area 0"
+            ],
+            "verification_commands": [
+              "show ip ospf neighbor",
+              "show ip ospf interface brief",
+              "show ip route ospf",
+              "show ip protocols"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling `passive-interface default` without `no passive-interface GigabitEthernet0/0` on R1, blocking the adjacency to R2.",
+              "Using an incorrect wildcard mask for `/30` (`0.0.0.255` accidentally works if no overlap, though `0.0.0.3` is exact).",
+              "Changing `router-id` after interfaces already activated without issuing `clear ip ospf process`."
+            ],
+            "grading_instructions": "Confirm `show ip ospf neighbor` shows `FULL` with RIDs `1.1.1.1` / `2.2.2.2`, `show ip ospf interface Gi0/1` shows `No Hellos (Passive interface)`, and `show ip route ospf` on R2 installs `O 192.168.10.0/24`."
+          }
+        },
+        {
+          "id": "8.2-lab-2",
+          "title": "Troubleshoot and Repair an OSPF Adjacency Stalled in EXSTART/EXCHANGE & Area Mismatch",
+          "difficulty": "Intermediate",
+          "scenario": "R1 connects to R2 (`Gi0/0`) and R3 (`Gi0/1`) in single-area OSPF (`Area 0`). R1–R2 is stuck oscillating in `EXSTART/EXCHANGE` (due to `ip mtu 1400` on R2's `Gi0/0`), while R1–R3 shows nothing in `show ip ospf neighbor` (due to R3's `Gi0/1` placed in `area 1` and mismatched `hello-interval 5`). Restore both adjacencies to `FULL` cleanly.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (Area 0 / MTU 1500 / 10s-40s)\"] <-->|\"Gi0/0 (MTU Mismatch on R2)\"| R2[\"R2 (ip mtu 1400)\"]\n    R1 <-->|\"Gi0/1 (Area 1 + Hello 5s on R3)\"| R3[\"R3 (Area 1 / Hello 5s)\"]",
+          "task_requirements": [
+            "Diagnose the `EXSTART` stall between R1 and R2 and restore matching `ip mtu 1500` on R2's `Gi0/0` (avoiding `ip ospf mtu-ignore` data-plane workarounds).",
+            "Diagnose why R3 fails to appear in R1's neighbor table and correct R3's `Gi0/1` to `area 0` with standard `10s/40s` Hello/Dead timers.",
+            "Verify both R2 and R3 reach `FULL` adjacency with R1 and exchange routes."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R2",
+              "interface GigabitEthernet0/0",
+              " no ip mtu 1400",
+              "! On R3",
+              "interface GigabitEthernet0/1",
+              " no ip ospf hello-interval",
+              " no ip ospf dead-interval",
+              " ip ospf 1 area 0"
+            ],
+            "required_syntax_elements": [
+              "no ip mtu 1400",
+              "ip ospf 1 area 0",
+              "no ip ospf hello-interval"
+            ],
+            "verification_commands": [
+              "show ip ospf neighbor",
+              "show ip ospf interface Gi0/0",
+              "show ip ospf interface Gi0/1",
+              "show ip route ospf"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `ip ospf mtu-ignore` instead of fixing the underlying `ip mtu 1400` mismatch (which leaves large data-plane packets fragmented/broken).",
+              "Fixing only Area ID on R3 while leaving `hello-interval 5` mismatched against R1's `10s`."
+            ],
+            "grading_instructions": "Verify `show ip ospf neighbor` on R1 displays both R2 and R3 in `FULL` state and `show ip ospf interface` confirms `MTU 1500`, `Area 0`, and `Hello 10, Dead 40` across all interfaces."
+          }
+        }
+      ]
+    },
+    {
+      "id": "8.3",
+      "title": "Default Route Advertisement",
+      "page_range": {
+        "book": "187-188",
+        "pdf": "240-241"
+      },
+      "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
+      "practical_applicable": true,
+      "topics_covered": [
+        "default-information originate vs. always keyword",
+        "Type 5 External LSA (E2 vs. E1) Behavior"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Airport's 'All Other Destinations' Gate",
+          "story": "An international hub airport wants to tell all regional feeder terminals, 'Send any passenger bound for an unlisted foreign city to Terminal A.' Under normal rules (`default-information originate`), Terminal A refuses to hang up that 'All Other Destinations' sign unless its own departure board already confirms an active flight out to the wider world (`0.0.0.0/0` in its local RIB).\n\nAdding the `always` keyword is like bolting the sign permanently above Terminal A's gate even if its runway closes—every feeder terminal keeps dumping passengers onto Terminal A regardless. Meanwhile, marking the sign `E2` gives every feeder terminal a fixed flat transfer fee (20), whereas `E1` makes each terminal add its own shuttle-bus time to reach Terminal A."
+        },
+        "what_it_is": "OSPF injects a default route (`0.0.0.0/0`) into an OSPF domain via `default-information originate`, generating a Type 5 AS-External LSA as an ASBR. Administrators control conditional origination via the local RIB versus unconditional origination (`always`), as well as whether internal path costs are added across the domain (`E1` vs. `E2`).",
+        "diagram_mermaid": "flowchart LR\n    ISP[\"ISP Gateway (0.0.0.0/0 in R1 RIB)\"] --> R1[\"R1 (ASBR: default-information originate)\"]\n    R1 -->|\"Floods Type 5 LSA 0.0.0.0/0 (Default E2 Cost 1)\"| R2[\"R2 (Area 0 Router)\"]\n    R2 -->|\"Installs O*E2 0.0.0.0/0 via R1 (or Flushes MaxAge if ISP Drops)\"| R3[\"R3 (Downstream Router)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### OSPF Default Route Advertisement (`default-information originate`)\n\nUnlike EIGRP (which can redistribute a static `0.0.0.0/0` or summarize to `0.0.0.0/0`), OSPF **never** injects a default route into an area via `network 0.0.0.0 255.255.255.255` or standard `redistribute static` (by default, `redistribute static` ignores `0.0.0.0/0`). Instead, an **Autonomous System Boundary Router (ASBR)** injects a **Type 5 External LSA** for `0.0.0.0/0` using **`default-information originate`**.\n\n#### Conditional vs. Unconditional Injection\n1. **Conditional (`default-information originate`):** The ASBR injects `0.0.0.0/0` into OSPF **only if** a valid `0.0.0.0/0` route already exists in the ASBR's **local RIB** (from a static route, BGP, or DHCP). If the upstream ISP link fails and the ASBR's local `0.0.0.0/0` disappears, the ASBR immediately **withdraws** the OSPF Type 5 default LSA (`MaxAge 3600`), preventing blackholing.\n2. **Unconditional (`default-information originate always`):** The ASBR injects `0.0.0.0/0` into OSPF **regardless** of whether a default route exists in its local RIB. Useful on primary/redundant internet edge routers that learn full BGP tables without carrying a `0.0.0.0/0` in their own RIB, **but dangerous** if a single-homed edge router loses its ISP circuit and keeps attracting internal traffic.\n3. **Route-Map Conditional Tracking (`default-information originate route-map <NAME>`):** Ties default-route origination to a specific prefix (e.g., an ISP peering `/30` or tracked SLA) in the RIB rather than just `0.0.0.0/0`.\n\n---\n\n### External Metric Types: E1 vs. E2\n\nWhen `default-information originate` injects a Type 5 LSA, it uses one of two external metric types (default **`metric-type 2`** with default **`metric 1`**):\n\n| Attribute | External Type 2 (`O*E2`, Default) | External Type 1 (`O*E1`) |\n| :--- | :--- | :--- |\n| **Cost Calculation** | **External seed cost ONLY** (internal OSPF path cost to ASBR is NOT added) | **External seed cost + Internal OSPF path cost** to reach the ASBR |\n| **Multi-ASBR Tie-Breaking** | If two ASBRs advertise equal E2 cost, breaks tie on **lowest internal OSPF cost** (forward metric) to ASBR | Naturally picks the closest ASBR by total end-to-end cost |\n| **Preference Rule** | **Loses to E1** | **`O E1` ALWAYS beats `O E2`** regardless of numerical metric! |\n\n```ios\n! === ASBR1 (Primary Edge): E1 Metric 10, Conditional on RIB Default ===\nASBR1(config)# ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1 203.0.113.2\nASBR1(config)# router ospf 1\nASBR1(config-router)#  default-information originate metric 10 metric-type 1\n!\n! === ASBR2 (Backup Edge): E2 Metric 50, Always Originate ===\nASBR2(config)# router ospf 1\nASBR2(config-router)#  default-information originate always metric 50 metric-type 2\n```\n\nNotice that even though ASBR2 advertises a lower numerical metric (`50` E2 vs `10 + internal` E1), internal routers **always prefer ASBR1's `O*E1`** route because Type 1 External routes outrank Type 2 External routes in OSPF path selection.\n\n---\n\n### Verification and Output Interpretation\n\n```ios\nR1# show ip route 0.0.0.0\nRouting entry for 0.0.0.0/0, supernet\n  Known via \"ospf 1\", distance 110, metric 12, candidate default path\n  Tag 1, type extern 1\n  Last update from 10.1.12.2 on GigabitEthernet0/0, 00:05:10 ago\n  Routing Descriptor Blocks:\n  * 10.1.12.2, from 10.10.10.1, 00:05:10 ago, via GigabitEthernet0/0\n      Route metric is 12, traffic share count is 1\n\nR1# show ip ospf database external 0.0.0.0\n            OSPF Router with ID (1.1.1.1) (Process ID 1)\n\n                Type-5 AS External Link States\n\n  LS age: 312\n  Options: (No TOS-capability, DC, Upward)\n  LS Type: AS External Link\n  Link State ID: 0.0.0.0 (External Network Number )\n  Advertising Router: 10.10.10.1\n  LS Seq Number: 80000001\n  Checksum: 0x4A2B\n  Length: 36\n  Network Mask: /0\n        Metric Type: 1 (Comparable directly to link state metric)\n        MTID: 0\n        Metric: 10\n        Forward Address: 0.0.0.0\n        External Route Tag: 1\n```\n\n**Field-by-Field Interpretation:**\n- **`type extern 1` / `metric 12`**: R1 added its internal OSPF cost (`2`) to ASBR1's external seed metric (`10`), yielding `12` (`O*E1` in `show ip route`).\n- **`Advertising Router: 10.10.10.1`**: Identifies ASBR1's Router ID as the originator of the Type 5 LSA.\n- **`Metric Type: 1` / `Metric: 10`**: Confirms the LSA carries E1 with seed metric `10`.\n\n---\n\n### Conditional Default Origination with `route-map` & OSPF Path Selection Order\n\nIn dual-ISP enterprise designs, relying solely on `0.0.0.0/0` in the RIB can fail if a floating static default or iBGP default from the *other* edge router keeps `0.0.0.0/0` in ASBR1's RIB even when ASBR1's own ISP circuit is dead. Solve this by attaching a **`route-map`** to `default-information originate` that checks for a specific **ISP peering subnet** (or IP SLA-tracked static route):\n\n```ios\n! === Advertise Default Route ONLY While ISP1 Peering Subnet Is Up ===\nASBR1(config)# ip prefix-list PL_ISP1_LINK seq 5 permit 203.0.113.0/30\nASBR1(config)# route-map RM_CHECK_ISP1 permit 10\nASBR1(config-route-map)#  match ip address prefix-list PL_ISP1_LINK\nASBR1(config-route-map)# exit\nASBR1(config)# router ospf 1\nASBR1(config-router)#  default-information originate always metric 10 metric-type 1 route-map RM_CHECK_ISP1\n```\nNotice how combining `always` with `route-map RM_CHECK_ISP1` lets ASBR1 inject `0.0.0.0/0` *without* needing a local `0.0.0.0/0` in its RIB (ideal for full-BGP edge routers), while **immediately withdrawing** the Type 5 LSA if `203.0.113.0/30` goes down!\n\n#### Complete OSPF Path Selection Hierarchy\nWhenever an OSPF router learns the same prefix via multiple LSA types, it follows this **unbreakable preference order** (before comparing metric):\n1. **Intra-Area (`O`)** — Type 1 / Type 2 LSAs within the local area.\n2. **Inter-Area (`O IA`)** — Type 3 Summary LSAs from an ABR.\n3. **External Type 1 (`O E1`)** — Type 5 External LSAs (internal + external cost).\n4. **External Type 2 (`O E2`)** — Type 5 External LSAs (external cost only).\n5. **NSSA External Type 1 (`O N1`)** — Type 7 External LSAs.\n6. **NSSA External Type 2 (`O N2`)** — Type 7 External LSAs.\n\nVerify reachability to the originating ASBR (`10.10.10.1`) and its forward metric using `show ip ospf border-routers`:\n```ios\nR1# show ip ospf border-routers\nOSPF Router with ID (1.1.1.1) (Process ID 1)\n\n                Base Topology (MTID 0)\n\nInternal Routing Table:\ni 10.10.10.1 [2] via 10.1.12.2, GigabitEthernet0/0, ASBR, Area 0, SPF 4\n```\nThis confirms R1 sees `10.10.10.1` as an `ASBR` in `Area 0` with an internal cost of `[2]`.",
+        "exam_traps": [
+          "Configuring `default-information originate` WITHOUT `always` will advertise NOTHING if the router does not already have a `0.0.0.0/0` route in its local RIB.",
+          "`O*E1` routes ALWAYS beat `O*E2` routes in OSPF path selection, even if the `E2` route has a much smaller numerical metric.",
+          "The default metric for `default-information originate` is `1` (`metric-type 2`), whereas `redistribute` into OSPF defaults to `metric 20` (`metric-type 2`).",
+          "Adding `network 0.0.0.0 255.255.255.255 area 0` does NOT advertise a default route in OSPF; it merely enables OSPF on all interfaces.",
+          "Using `default-information originate always` on a single-homed edge router can blackhole all internet traffic if its ISP uplink fails."
+        ],
+        "key_takeaways": [
+          "Use `default-information originate` inside `router ospf <pid>` to inject a Type 5 External `0.0.0.0/0` LSA into OSPF.",
+          "Omit `always` for conditional advertisement (only when `0.0.0.0/0` is in the local RIB); add `always` only when the ASBR lacks a local default route (e.g., full BGP table).",
+          "`metric-type 1` (`O*E1`) adds internal OSPF cost to the external metric and always outranks `metric-type 2` (`O*E2`, external cost only).",
+          "Use `default-information originate route-map <name>` to tie default-route injection to specific upstream prefixes.",
+          "Verify default route installation with `show ip route 0.0.0.0` and Type 5 LSA details with `show ip ospf database external 0.0.0.0`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "8.3-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. An administrator has entered the commands shown on R1. However, the default route is not propagating to other OSPF routers. What configuration would likely correct this problem?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod08_02_2020-12-18_083100.jpg",
+          "code_block": null,
+          "options": {
+            "A": "Change the administrative distance on the static route to less than that of OSPF.",
+            "B": "Issue the `default-information originate` command.",
+            "C": "Issue the `redistribute static` command.",
+            "D": "Use the `network` command to put network 0.0.0.0/0 into area 0."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "As shown in the exhibit, R1 has a static default route (`ip route 0.0.0.0 0.0.0.0 G0/0/1`), yet OSPF does not advertise `0.0.0.0/0` via `network` statements. Adding `default-information originate` under `router ospf 1` instructs R1 to inject a Type 5 External LSA for `0.0.0.0/0` into OSPF.",
+          "why_others_fail": {
+            "A": "Lowering the static route's Administrative Distance (already default `1`) does not cause OSPF to advertise it to neighbors.",
+            "C": "In Cisco IOS, `redistribute static` alone refuses to redistribute `0.0.0.0/0` into OSPF; `default-information originate` is specifically required.",
+            "D": "A `network 0.0.0.0 255.255.255.255` statement merely enables OSPF on all interfaces; it never originates a default route LSA."
+          }
+        },
+        {
+          "id": "8.3-mcq-2",
+          "source": "encor_v8_dikta",
+          "question": "True or false: A default route advertised with the command default informationoriginate in OSPF will always appear as an OSPF inter-area route.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because `default-information originate` generates a Type 5 AS-External LSA (`O*E2` or `O*E1`) as an ASBR, never an Inter-Area (`O*IA`) route (whereas automatic default generation by a Stub/Totally Stubby ABR creates a Type 3 Inter-Area `O*IA` default).",
+          "why_others_fail": {
+            "A": "A default route injected with `default-information originate` always enters the OSPF LSDB as a Type 5 External LSA (`O*E2` by default, or `O*E1`), not as a Type 3 Inter-Area route."
+          }
+        },
+        {
+          "id": "8.3-mcq-3",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise Internet edge router R1 runs BGP with two ISPs, receiving a full BGP table without a `0.0.0.0/0` static or BGP default route in its local RIB. An engineer configures `default-information originate` (without `always`) under `router ospf 1`, yet internal routers never learn `0.0.0.0/0`. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Without `always`, `default-information originate` requires an active `0.0.0.0/0` route already present in R1's local RIB before generating the Type 5 LSA.",
+            "B": "`default-information originate` requires `redistribute bgp` before OSPF can become an ASBR.",
+            "C": "BGP prevents OSPF from originating Type 5 LSAs unless `default-information originate` is placed on an Area 0 ABR.",
+            "D": "OSPF cannot advertise `0.0.0.0/0` unless `metric-type 1` is explicitly configured."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "By default, `default-information originate` is conditional: R1 checks its own local RIB (`show ip route 0.0.0.0`) and suppresses the Type 5 `0.0.0.0/0` LSA if no default route exists. Adding `always` (`default-information originate always`) forces R1 to advertise `0.0.0.0/0` unconditionally—the standard design for BGP-full-table edge routers.",
+          "why_others_fail": {
+            "B": "Originating a default route into OSPF never requires redistributing the full BGP table into OSPF.",
+            "C": "Any OSPF router acting as an ASBR in a non-stub area can originate `0.0.0.0/0`; it does not need to be an ABR.",
+            "D": "`default-information originate` defaults cleanly to `metric-type 2` (`E2`) with seed metric `1` without needing `metric-type 1`."
+          }
+        },
+        {
+          "id": "8.3-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "Internal router R2 learns two OSPF default routes (`0.0.0.0/0`): one from ASBR1 injected as External Type 1 (`E1`) with seed metric `100` (and internal SPF cost to ASBR1 of `50`), and one from ASBR2 injected as External Type 2 (`E2`) with seed metric `1` (and internal SPF cost to ASBR2 of `5`). Which default route does R2 install in its RIB?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ASBR1's `O*E1` route (total metric `150`), because OSPF path selection always prefers `E1` over `E2` regardless of metric values.",
+            "B": "ASBR2's `O*E2` route (metric `1`), because `1` is numerically lower than `150`.",
+            "C": "Both routes are installed via ECMP because both are Type 5 External LSAs.",
+            "D": "ASBR2's `O*E2` route, because its internal SPF cost to reach ASBR2 (`5`) is lower than to ASBR1 (`50`)."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "OSPF follows a strict route-type preference hierarchy: Intra-Area (`O`) > Inter-Area (`O IA`) > External Type 1 (`O E1`) > External Type 2 (`O E2`). Consequently, any valid `O E1` route strictly beats any `O E2` route regardless of numeric metric values.",
+          "why_others_fail": {
+            "B": "Numeric metrics are never compared directly between `E1` and `E2`; `E1` always wins over `E2` by route-type precedence.",
+            "C": "ECMP occurs only when candidate paths tie in route type (`E1` vs `E1` or `E2` vs `E2`) and total metric.",
+            "D": "Internal forward cost to the ASBR breaks ties only between two `E2` routes that share the exact same `E2` seed metric."
+          }
+        },
+        {
+          "id": "8.3-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "An internal OSPF router R1 receives `0.0.0.0/0` from ASBR1 as `O*E2` with metric `5` (internal cost to ASBR1 = `20`), and from ASBR2 as `O*E1` with seed metric `100` (internal cost to ASBR2 = `10`). Which default route does R1 install in its RIB?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ASBR1 (`O*E2`), because metric `5` is lower than `110`.",
+            "B": "ASBR2 (`O*E1`), because OSPF always prefers External Type 1 (`E1`) over External Type 2 (`E2`) regardless of metric.",
+            "C": "Both ASBR1 and ASBR2 via ECMP.",
+            "D": "ASBR1 (`O*E2`), because `E2` is the OSPF default metric type."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In OSPF's strict path-selection order (`O > O IA > O E1 > O E2`), any `O E1` route is always preferred over any `O E2` route, regardless of their numerical metrics.",
+          "why_others_fail": {
+            "A": "Metrics are only compared *within* the same OSPF route type (`E1` vs `E1`, or `E2` vs `E2`), never between `E1` and `E2`.",
+            "C": "ECMP only occurs among equal-type, equal-cost paths.",
+            "D": "Being the default type does not give `E2` higher preference over `E1`."
+          }
+        },
+        {
+          "id": "8.3-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `default-information originate` (without `always`) on Edge-R1, which peers via eBGP with an ISP receiving full Internet routes (no `0.0.0.0/0` route in Edge-R1's RIB). Internal OSPF routers report they have no default route. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "OSPF cannot advertise `0.0.0.0/0` unless `redistribute bgp` is also configured.",
+            "B": "Without `always`, `default-information originate` only injects `0.0.0.0/0` if Edge-R1 already has a `0.0.0.0/0` route in its local RIB.",
+            "C": "Edge-R1 must be in Area 1 rather than Area 0 to act as an ASBR.",
+            "D": "Internal routers reject Type 5 default LSAs unless `metric-type 1` is specified."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Because Edge-R1 receives full BGP prefixes without a `0.0.0.0/0` default route in its RIB, conditional `default-information originate` suppresses the Type 5 default LSA. Adding `always` (or a `route-map` tracking an ISP prefix) resolves this.",
+          "why_others_fail": {
+            "A": "`default-information originate` does not require `redistribute bgp`.",
+            "C": "An ASBR can reside in Area 0 or any normal/NSSA area.",
+            "D": "Internal routers accept both `metric-type 1` and `metric-type 2` default LSAs."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "8.3-lab-1",
+          "title": "Inject Conditional and External Type 1 Default Routes into OSPF",
+          "difficulty": "Intermediate",
+          "scenario": "Edge router R1 connects to the Internet via `Gi0/1` (`203.0.113.2`, static default route) and runs OSPF Area 0 toward internal core router R2 (`Gi0/0`). Inject `0.0.0.0/0` conditionally from R1 into OSPF as External Type 1 (`E1`) with seed metric `10` so it withdraws automatically if `Gi0/1` goes down.",
+          "topology_mermaid": "flowchart LR\n    ISP[\"ISP (203.0.113.2)\"] <--|\"Gi0/1 (Static 0.0.0.0/0)\"| R1[\"R1 (ASBR: default-information originate metric 10 metric-type 1)\"]\n    R1 -->|\"Gi0/0 (Area 0)\"| R2[\"R2 (Learns O*E1 0.0.0.0/0)\"]",
+          "task_requirements": [
+            "Configure a static default route on R1 pointing to `GigabitEthernet0/1 203.0.113.2`.",
+            "Under `router ospf 1` on R1, configure `default-information originate metric 10 metric-type 1` (without `always`).",
+            "Verify R2 installs `O*E1 0.0.0.0/0` in its routing table with metric `10 + internal_cost`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1 203.0.113.2",
+              "router ospf 1",
+              " default-information originate metric 10 metric-type 1"
+            ],
+            "required_syntax_elements": [
+              "ip route 0.0.0.0 0.0.0.0",
+              "default-information originate",
+              "metric 10",
+              "metric-type 1"
+            ],
+            "verification_commands": [
+              "show ip route 0.0.0.0",
+              "show ip ospf database external 0.0.0.0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Adding the `always` keyword, which defeats conditional withdrawal when `Gi0/1` fails.",
+              "Omitting `metric-type 1`, leaving the default route as `O*E2` instead of `O*E1`."
+            ],
+            "grading_instructions": "Confirm `show ip route 0.0.0.0` on R2 displays `O*E1 0.0.0.0/0 [110/20]` (seed 10 + link cost 10) and `show ip ospf database external` confirms `Metric Type: 1`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "8.4",
+      "title": "Common OSPF Optimizations",
+      "page_range": {
+        "book": "188-193",
+        "pdf": "241-246"
+      },
+      "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Link Costs & Reference Bandwidth (auto-cost reference-bandwidth)",
+        "Failure Detection: Hello Timer & Dead Interval Timer Tuning",
+        "DR and BDR Placement via Interface Priority (0-255)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Recalibrating the Speedometer & Polling the Heartbeat",
+          "story": "OSPF's original 1990s formula divided 100 Mbps by each road's speed limit to assign a 'difficulty score.' Once 1 Gbps, 10 Gbps, and 100 Gbps expressways arrived, dividing 100 by 1,000 or 100,000 rounded down to the minimum score of '1'—making a dirt-cheap 1G link look identical to a 100G backbone! Raising `auto-cost reference-bandwidth` across every router recalibrates the yardstick to 100,000 Mbps or 1,000,000 Mbps so modern expressways regain distinct scores.\n\nSimilarly, tightening Hello/Dead timers turns a leisurely 40-second pulse check into a rapid 3-second heartbeat for fast failover, while setting interface Priority (0–255) lets architects appoint specific heavy-duty core routers as Town Hall Chair (DR) and keep small branch routers out of the race (`0`)."
+        },
+        "what_it_is": "OSPF operational tuning optimizes path accuracy, convergence speed, and control-plane stability. Administrators adjust `auto-cost reference-bandwidth` (or explicit per-interface cost) to differentiate multi-gigabit links, tune Hello/Dead timers (including sub-second minimal Dead intervals) for faster failure detection, and assign interface priorities (`0–255`) to deterministically place the DR and BDR.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Pri 255 -> DR / Ref-BW 100000 Mbps)\"] <-->|\"10G Link (OSPF Cost = 10)\"| S1[\"S1 (Broadcast Segment)\"]\n    R2[\"R2 (Pri 100 -> BDR / Ref-BW 100000 Mbps)\"] <-->|\"1G Link (OSPF Cost = 100)\"| S1\n    R3[\"R3 (Pri 0 -> Permanent DROther)\"] <-->|\"Non-Preemptive Election\"| S1",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Optimizing OSPF Link Costs (`auto-cost reference-bandwidth`)\n\nOSPF calculates interface cost using the formula:\n$$\\text{OSPF Cost} = \\frac{\\text{Reference Bandwidth (Mbps)}}{\\text{Interface Bandwidth (Mbps)}}$$\n*(Any fractional result < 1 is rounded up to **1**.)*\n\nBy default, Cisco IOS-XE sets the **Reference Bandwidth to `100 Mbps`** (FastEthernet era). Consequently:\n- **100 Mbps** FastEthernet = $100 / 100 = \\mathbf{1}$\n- **1 Gbps** GigabitEthernet = $100 / 1000 = 0.1 \\implies \\mathbf{1}$\n- **10 Gbps** TenGigabitEthernet = $100 / 10000 = 0.01 \\implies \\mathbf{1}$\n- **100 Gbps** = $\\mathbf{1}$\n\nBecause 100M, 1G, 10G, and 100G links all receive an identical cost of **`1`**, OSPF treats a 100 Mbps link as equal to a 100 Gbps link! To restore accurate path selection, configure **`auto-cost reference-bandwidth <Mbps>`** consistently across **every router** in the OSPF domain (e.g., `100000` for 100 Gbps networks), or manually override individual links with `ip ospf cost <1-65535>` (which always overrides `auto-cost`).\n\n---\n\n### Fast Failure Detection: Hello/Dead Timers and Fast Hellos\n\nBy default, OSPF uses **10s Hello / 40s Dead** on Broadcast and Point-to-Point links (and **30s / 120s** on NBMA/P2MP). When a physical link stays up over an intermediate switch or transport gear, waiting 40 seconds for Dead timer expiration is unacceptable for voice/video traffic.\n\n1. **Standard Timer Tuning:** Lower `ip ospf hello-interval <1-65535>` and `ip ospf dead-interval <1-65535>` (typically `Dead = 4 × Hello`, e.g., 2s / 8s). **Both sides must match!** Note that changing `hello-interval` on IOS-XE automatically updates `dead-interval` to 4× Hello *unless* `dead-interval` was manually configured.\n2. **OSPF Fast Hellos (Sub-Second):** Configure **`ip ospf dead-interval minimal hello-multiplier <3-20>`**. This locks the **Dead Interval to 1 second** and sends `<multiplier>` Hellos per second (e.g., `hello-multiplier 4` sends a Hello every **250 ms**).\n3. **BFD (Bidirectional Forwarding Detection):** For hardware-assisted 50–150 ms failover without burdening the OSPF CPU process, enable `bfd interval 50 min_rx 50 multiplier 3` and `ip ospf bfd`.\n\n---\n\n### Deterministic DR and BDR Placement\n\nOn multi-access segments, place the **DR** and **BDR** on high-capacity, stable core/hub routers rather than letting a random edge router win by highest Loopback IP:\n- Set **`ip ospf priority 255`** on the intended **DR**.\n- Set **`ip ospf priority 200`** on the intended **BDR**.\n- Set **`ip ospf priority 0`** on spoke/edge routers that should **never** become DR or BDR.\n- Remember: DR/BDR election is **non-preemptive**, so run `clear ip ospf process` (or bounce the interface) after tuning priorities on an already-converged segment.\n\n```ios\n! === Consistent Reference Bandwidth + Fast Timers + Deterministic DR ===\nCORE1(config)# router ospf 1\nCORE1(config-router)#  auto-cost reference-bandwidth 100000\nCORE1(config-router)# exit\nCORE1(config)# interface GigabitEthernet0/0\nCORE1(config-if)#  ip ospf priority 255\nCORE1(config-if)#  ip ospf dead-interval minimal hello-multiplier 4\n```\n\n---\n\n### Verification and Output Interpretation\n\n```ios\nCORE1# show ip ospf interface GigabitEthernet0/0\nGigabitEthernet0/0 is up, line protocol is up\n  Internet Address 10.1.1.1/24, Area 0, Attached via Interface Enable\n  Process ID 1, Router ID 1.1.1.1, Network Type BROADCAST, Cost: 100\n  Topology-MTID    Cost    Disabled    Shutdown      Topology Name\n        0           100       no          no            Base\n  Transmit Delay is 1 sec, State DR, Priority 255\n  Designated Router (ID) 1.1.1.1, Interface address 10.1.1.1\n  Backup Designated router (ID) 2.2.2.2, Interface address 10.1.1.2\n  Timer intervals configured, Hello 250 msec, Dead 1, Wait 1, Retransmit 5\n```\n\n**Field-by-Field Interpretation:**\n- **`Cost: 100`**: With `auto-cost reference-bandwidth 100000` (100 Gbps), a 1 Gbps (`1000 Mbps`) interface computes `100000 / 1000 = 100`.\n- **`State DR, Priority 255`**: Confirms CORE1 (`1.1.1.1`) won the DR election with priority `255`.\n- **`Hello 250 msec, Dead 1`**: Confirms Fast Hellos (`dead-interval minimal hello-multiplier 4`) are active with a 1-second Dead timer.\n\n---\n\n### BFD Integration and SPF/LSA Throttling\n\nWhile **OSPF Fast Hellos** (`dead-interval minimal hello-multiplier 4`) achieve 1-second detection, they push periodic packet processing onto the router's control-plane CPU—which does not scale to hundreds of interfaces. **Bidirectional Forwarding Detection (BFD)** offloads lightweight sub-100ms keepalives to the forwarding plane (data plane / line card) and notifies OSPF instantaneously when a peer drops:\n\n```ios\n! === Hardware-Assisted Sub-Second Failover with BFD ===\nCORE1(config)# interface GigabitEthernet0/0\nCORE1(config-if)#  bfd interval 50 min_rx 50 multiplier 3\nCORE1(config-if)#  ip ospf bfd\nCORE1(config-if)# exit\n! Verify BFD session state:\n! CORE1# show bfd neighbors\n```\nWith `interval 50 min_rx 50 multiplier 3`, BFD detects link or peer control-plane loss in **150 ms** (`3 × 50 ms`) and tears down the OSPF adjacency immediately—even with default 10s/40s OSPF Hellos!\n\n#### SPF and LSA Throttling (Preventing CPU Storms)\nDuring a flapping link event, running Dijkstra's SPF on every single LSA would peg the CPU. IOS-XE uses **exponential backoff throttling** (`timers throttle spf <start> <hold> <max>` and `timers throttle lsa all <start> <hold> <max>`):\n- **`spf-start`** (default `5000 ms`, often tuned to `50 ms` in modern cores): Initial delay before running SPF after an LSA arrives.\n- **`spf-hold`** (default `10000 ms`, often tuned to `200 ms`): Minimum wait between consecutive SPF runs; doubles on each successive flap.\n- **`spf-max-wait`** (default `10000 ms`, often tuned to `5000 ms`): Maximum cap on the backoff interval.\n\n```ios\nCORE1(config)# router ospf 1\nCORE1(config-router)#  timers throttle spf 50 200 5000\nCORE1(config-router)#  timers throttle lsa all 50 200 5000\n```\nTuning `timers throttle spf` alongside `auto-cost reference-bandwidth` and BFD transforms OSPF from multi-second convergence into a sub-second enterprise core IGP.\n\n#### Reference Bandwidth Cost Table Across Link Speeds\nChoosing the right `auto-cost reference-bandwidth` prevents rounding collisions as link speeds scale from FastEthernet to 100GbE:\n\n| Link Speed | Default Ref BW (`100` Mbps) | `10000` Mbps (10G) | `100000` Mbps (100G) |\n| :--- | :--- | :--- | :--- |\n| **100 Mbps** | `1` | `100` | `1000` |\n| **1 Gbps** | `1` *(Collision!)* | `10` | `100` |\n| **10 Gbps** | `1` *(Collision!)* | `1` | `10` |\n| **40 Gbps** | `1` *(Collision!)* | `1` *(Collision!)* | `2` (`100000/40000 = 2.5 -> 2`) |\n| **100 Gbps** | `1` *(Collision!)* | `1` *(Collision!)* | `1` |\n\nWhen deploying 40G or 100G cores, setting `auto-cost reference-bandwidth 100000` (or `400000` / `1000000` so 40G vs 100G also separate cleanly) is essential for deterministic traffic engineering.",
+        "exam_traps": [
+          "`auto-cost reference-bandwidth` is entered in Mbps (not kbps) and MUST be configured identically on every router in the OSPF domain to prevent asymmetric or suboptimal routing.",
+          "With default 100 Mbps reference bandwidth, 100M, 1G, 10G, and 100G interfaces all calculate an identical OSPF cost of 1.",
+          "`ip ospf dead-interval minimal hello-multiplier 4` sets the Dead timer to 1 second and sends 4 Hellos per second (every 250 ms)—both neighbors must match.",
+          "Manually configuring `ip ospf cost <val>` on an interface always overrides `auto-cost reference-bandwidth`.",
+          "Setting `ip ospf priority 255` on a live segment does NOT preempt an existing DR until the current DR fails or `clear ip ospf process` is executed."
+        ],
+        "key_takeaways": [
+          "Raise `auto-cost reference-bandwidth` (e.g., `100000` for 100 Gbps) on every OSPF router so 1G, 10G, and 100G links have distinct costs.",
+          "Use `ip ospf cost <1-65535>` on an interface when an explicit manual metric override is needed.",
+          "Tune `ip ospf hello-interval` / `ip ospf dead-interval` identically on both ends, or use `ip ospf dead-interval minimal hello-multiplier <n>` for 1-second Dead timers.",
+          "Use `ip ospf priority 255` / `200` on core/hub routers and `0` on spokes to control DR/BDR placement.",
+          "Verify `Cost`, `State` (DR/BDR), `Priority`, and `Hello`/`Dead` timers in `show ip ospf interface <intf>`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "8.4-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "What is the OSPF link cost of a Gigabit Ethernet interface if the reference bandwidth is configured as 10000 Mbps?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "1",
+            "B": "10",
+            "C": "100",
+            "D": "1000"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "OSPF interface cost is calculated as `Reference_Bandwidth / Interface_Bandwidth`. With `auto-cost reference-bandwidth 10000` (10,000 Mbps) and a GigabitEthernet (`1000` Mbps) interface, the OSPF link cost is `10000 / 1000 = 10`.",
+          "why_others_fail": {
+            "A": "A cost of `1` occurs with the default `100 Mbps` reference bandwidth (`100 / 1000 = 0.1`, floored to `1`), or on a 10 Gbps link when reference bandwidth is `10000` Mbps.",
+            "C": "A cost of `100` would occur on a FastEthernet (`100 Mbps`) link with reference bandwidth `10000`, or on a 1 Gbps link with reference bandwidth `100000` Mbps.",
+            "D": "A cost of `1000` would occur on a 10 Mbps Ethernet link with reference bandwidth `10000` Mbps."
+          }
+        },
+        {
+          "id": "8.4-mcq-2",
+          "source": "encor_v8_dikta",
+          "question": "OSPF automatically assigns a link cost to an interface based on a reference bandwidth of ___________.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "100 Mbps",
+            "B": "1 Gbps",
+            "C": "10 Gbps",
+            "D": "40 Gbps"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco IOS/IOS-XE defaults OSPF's `auto-cost reference-bandwidth` to `100 Mbps`, which floors all 100M, 1G, 10G, and 100G links to a cost of `1` unless raised uniformly across all OSPF routers.",
+          "why_others_fail": {
+            "B": "`1 Gbps` is not Cisco IOS-XE's default OSPF reference bandwidth.",
+            "C": "`10 Gbps` is EIGRP's classic reference bandwidth constant, not OSPF's.",
+            "D": "`40 Gbps` is not a default OSPF reference bandwidth."
+          }
+        },
+        {
+          "id": "8.4-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "What command is configured to prevent a router from becoming the designated router for a network segment?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The interface command ip ospf priority 0",
+            "B": "The interface command ip ospf priority 255",
+            "C": "The command dr-disable interface-id under the OSPF process",
+            "D": "The command passive interface interface-id under the OSPF process",
+            "E": "The command dr-priority interface-id 255 under the OSPF process"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Configuring `ip ospf priority 0` in interface configuration mode permanently disqualifies that router interface from DR/BDR election (`DROTHER`).",
+          "why_others_fail": {
+            "B": "`ip ospf priority 255` sets the *highest* priority, making the router maximally preferred to become the DR.",
+            "C": "`dr-disable` is not a valid Cisco IOS OSPF command.",
+            "D": "`passive-interface` blocks all OSPF Hello packets and adjacencies entirely rather than merely opting out of DR/BDR election.",
+            "E": "`dr-priority` is not valid Cisco IOS syntax."
+          }
+        },
+        {
+          "id": "8.4-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer sets `ip ospf priority 255` on R3's `Gi0/0` on an already-converged Ethernet segment where R1 (`priority 1`) is DR and R2 (`priority 1`) is BDR. Immediately afterward, `show ip ospf neighbor` on R3 still shows R1 as `FULL/DR` and R2 as `FULL/BDR`. Why, and what forces R3 to become DR?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "OSPF DR/BDR election is strictly non-preemptive; the engineer must reset OSPF (`clear ip ospf process`) on R1 and R2 (or bounce the DR/BDR interfaces) for R3 to win the election.",
+            "B": "`ip ospf priority 255` is reserved and ignored by IOS; `254` is the highest usable priority.",
+            "C": "R3 must wait 40 seconds (one Dead interval) before preempting R1 automatically.",
+            "D": "`ip ospf priority` applies only to Point-to-Point links and is ignored on Broadcast segments."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "To prevent unnecessary LSA flooding and adjacency churn whenever a new or modified router joins a segment, OSPF DR/BDR election is strictly non-preemptive. Raising R3's priority to `255` takes effect only after the current DR (and BDR, if needed) steps down via `clear ip ospf process` or interface shutdown.",
+          "why_others_fail": {
+            "B": "`255` is completely valid and is the maximum configurable OSPF priority (`0–255`).",
+            "C": "The 40-second Wait Timer occurs only when a router first boots onto a segment with no DR/BDR present; there is never automatic preemption after a DR exists.",
+            "D": "Point-to-Point links elect no DR/BDR at all; `ip ospf priority` applies exclusively to Broadcast and NBMA multi-access segments."
+          }
+        },
+        {
+          "id": "8.4-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "On a Broadcast Ethernet link between R1 and R2, an engineer wants R1 to prefer an alternate path by raising the OSPF cost on `Gi0/0` without affecting EIGRP metrics or QoS queueing percentages on that interface. Which command should be used?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip ospf cost 500` under `interface GigabitEthernet0/0`.",
+            "B": "`bandwidth 200` under `interface GigabitEthernet0/0`.",
+            "C": "`auto-cost reference-bandwidth 500` under `router ospf 1`.",
+            "D": "`delay 500` under `interface GigabitEthernet0/0`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`ip ospf cost <1-65535>` explicitly overrides OSPF's calculated cost on that single interface without touching interface `bandwidth`—preserving accurate QoS queueing, EIGRP calculations, and SNMP utilization percentages.",
+          "why_others_fail": {
+            "B": "Altering interface `bandwidth` distorts EIGRP composite metrics, QoS percentage allocations, and NetFlow/SNMP reporting.",
+            "C": "`auto-cost reference-bandwidth` affects *all* OSPF interfaces globally (and must match across every router in the domain), rather than tuning a single link.",
+            "D": "Interface `delay` affects EIGRP metrics and has zero effect on OSPF link cost."
+          }
+        },
+        {
+          "id": "8.4-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise network has 100 Mbps, 1 Gbps, and 10 Gbps links running OSPFv2 with default settings. Currently, OSPF load-balances traffic equally across a 1 Gbps path and a 10 Gbps path. Which configuration change resolves this so 10 Gbps is preferred over 1 Gbps and 100 Mbps?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure `auto-cost reference-bandwidth 10000` (or `100000`) on every OSPF router.",
+            "B": "Configure `auto-cost reference-bandwidth 1000` on the core router only.",
+            "C": "Configure `ip ospf priority 255` on the 10 Gbps interfaces.",
+            "D": "Configure `ip ospf dead-interval minimal hello-multiplier 10` on all 10 Gbps links."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "With default 100 Mbps reference bandwidth, 1G and 10G both yield a cost of 1. Setting `auto-cost reference-bandwidth 10000` (10 Gbps) on every OSPF router gives 10G a cost of 1, 1G a cost of 10, and 100M a cost of 100.",
+          "why_others_fail": {
+            "B": "`1000` Mbps still gives both 1G and 10G a cost of 1, and configuring it on only one router causes asymmetric/inconsistent path calculations.",
+            "C": "`ip ospf priority` only affects DR/BDR election, not OSPF path cost.",
+            "D": "Fast Hellos only speed up failure detection, not link cost."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "8.4-lab-1",
+          "title": "Calibrate OSPF Reference Bandwidth, Fast Timers & Deterministic DR/BDR Election",
+          "difficulty": "Intermediate",
+          "scenario": "R1, R2, and R3 share a multi-access Ethernet segment (`10.1.100.0/24` on `Gi0/0`) in Area 0 with 10G and 1G links. Recalibrate `auto-cost reference-bandwidth` to `100000` Mbps (100G) across all routers, tune fast OSPF timers (`Hello 3s / Dead 12s`), and deterministically elect R1 as DR, R2 as BDR, and permanently disqualify R3 (`priority 0`).",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (Pri 255 -> DR / Ref-BW 100000)\"] <--> S1[\"S1 (10.1.100.0/24)\"]\n    R2[\"R2 (Pri 100 -> BDR / Ref-BW 100000)\"] <--> S1\n    R3[\"R3 (Pri 0 -> DROther / Ref-BW 100000)\"] <--> S1",
+          "task_requirements": [
+            "Configure `auto-cost reference-bandwidth 100000` under `router ospf 1` on R1, R2, and R3.",
+            "On `Gi0/0` of all three routers, configure `ip ospf hello-interval 3` and `ip ospf dead-interval 12`.",
+            "Configure `ip ospf priority 255` on R1 `Gi0/0`, `ip ospf priority 100` on R2 `Gi0/0`, and `ip ospf priority 0` on R3 `Gi0/0`.",
+            "Clear the OSPF process (`clear ip ospf process`) so non-preemptive DR/BDR roles re-elect deterministically, and verify R1=DR, R2=BDR, R3=DROTHER."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1, R2, and R3",
+              "router ospf 1",
+              " auto-cost reference-bandwidth 100000",
+              "! On R1 Gi0/0",
+              "interface GigabitEthernet0/0",
+              " ip ospf hello-interval 3",
+              " ip ospf dead-interval 12",
+              " ip ospf priority 255",
+              "! On R2 Gi0/0",
+              "interface GigabitEthernet0/0",
+              " ip ospf hello-interval 3",
+              " ip ospf dead-interval 12",
+              " ip ospf priority 100",
+              "! On R3 Gi0/0",
+              "interface GigabitEthernet0/0",
+              " ip ospf hello-interval 3",
+              " ip ospf dead-interval 12",
+              " ip ospf priority 0"
+            ],
+            "required_syntax_elements": [
+              "auto-cost reference-bandwidth 100000",
+              "ip ospf hello-interval 3",
+              "ip ospf dead-interval 12",
+              "ip ospf priority 255",
+              "ip ospf priority 0"
+            ],
+            "verification_commands": [
+              "show ip ospf neighbor",
+              "show ip ospf interface Gi0/0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Applying `auto-cost reference-bandwidth 100000` on only one router instead of uniformly across all OSPF routers.",
+              "Forgetting `clear ip ospf process` after modifying priorities on an already-converged segment."
+            ],
+            "grading_instructions": "Confirm `show ip ospf interface Gi0/0` displays `Cost: 100` (for 1G), `Hello 3, Dead 12`, and `show ip ospf neighbor` on R3 lists R1 as `FULL/DR` and R2 as `FULL/BDR`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "8.5",
+      "title": "OSPF Network Types",
+      "page_range": {
+        "book": "194-199",
+        "pdf": "247-252"
+      },
+      "exam_domain": "3.2.b Point-to-point and broadcast network types",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Broadcast Network Type (10s/40s, DR/BDR)",
+        "Point-to-Point Network Type (10s/40s, No DR/BDR)",
+        "Loopback Network Type (/32 Host Route Behavior & P2P Override)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Conference Hall, the Private Intercom, and the Solo Podium",
+          "story": "An Ethernet switch connects a crowd of speakers like a Conference Hall (Broadcast network type): everyone can hear everyone else, so they must elect a Chair (DR) and Vice-Chair (BDR) to keep announcements orderly. By contrast, a direct leased line between just two routers is a Private Two-Person Walkie-Talkie (Point-to-Point network type)—electing a Chair and Vice-Chair for two people is pointless overhead, so they skip DR/BDR entirely.\n\nMeanwhile, a router's Loopback interface acts like a single speaker standing alone on a Solo Podium: by default, OSPF announces that podium as a pinpoint single-person spot (`/32` host route) even if the room underneath was sized as a `/24`. Flipping the Loopback's network mode to `point-to-point` tells OSPF to advertise the room's full `/24` dimensions instead."
+        },
+        "what_it_is": "OSPF Network Types (`ip ospf network <type>`) control whether a link uses multicast or unicast transport, what Hello/Dead timers apply, whether a DR/BDR is elected, and how subnet masks are represented in LSAs. On modern enterprise networks, Broadcast, Point-to-Point, and Loopback network types govern Ethernet links, WAN/tunnel links, and `/32` vs. native-mask Loopback advertisements.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Gi0/0 Broadcast: 10s/40s + DR/BDR + Type 2 LSA)\"] <--> S1[\"S1 (Multi-Access)\"] <--> R2[\"R2 (Gi0/0 Broadcast)\"]\n    R1 -->|\"Gi0/1 Point-to-Point: 10s/40s, No DR/BDR, No Type 2 LSA\"| R3[\"R3 (Gi0/1 Point-to-Point)\"]\n    LO[\"Loopback0 (10.10.10.1/24)\"] -->|\"Default LOOPBACK = /32 Host vs. P2P Override = /24\"| R1",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### OSPF Network Types Overview\n\nOSPF adapts its neighbor discovery, DR/BDR election, Hello/Dead timers, and LSA representation based on the interface's **OSPF Network Type**. Choosing the right network type eliminates unnecessary DR elections on point-to-point Ethernet links and prevents `/32` host-route surprises on Loopbacks.\n\n| OSPF Network Type | Default Interface | Hello / Dead | DR/BDR Elected? | Neighbor Discovery |\n| :--- | :--- | :--- | :--- | :--- |\n| **Broadcast** | Ethernet, SVI | **10s / 40s** | **Yes** | Multicast (`224.0.0.5` / `.6`) |\n| **Point-to-Point** | Serial, HDLC, PPP, GRE | **10s / 40s** | **No** (`FULL/-`) | Multicast (`224.0.0.5`) |\n| **Loopback** | Loopback | N/A | No | Advertised as **`/32` host route** |\n| **Non-Broadcast (NBMA)** | Frame Relay (physical/multipoint) | **30s / 120s** | **Yes** | Manual `neighbor <ip>` (Unicast) |\n| **Point-to-Multipoint** | Manual config (`point-to-multipoint`) | **30s / 120s** | **No** | Multicast (or `non-broadcast` unicast) |\n\n---\n\n### 1. Broadcast vs. Point-to-Point on Ethernet Links\n\nEvery Ethernet interface (including `/30` and `/31` routed point-to-point links between two routers) defaults to **`BROADCAST`**. That forces OSPF to:\n- Wait through a **40-second Wait Timer** (or DR/BDR election) when bringing up a new link.\n- Generate a **Type 2 Network LSA** in addition to Type 1 Router LSAs.\n\nConfiguring **`ip ospf network point-to-point`** on routed `/30` or `/31` Ethernet links between two routers eliminates the DR/BDR election (`FULL/-`), removes the Type 2 LSA from the LSDB, and speeds up convergence.\n\n> **Critical Adjacency Rule:** If Router A is set to **`point-to-point`** and Router B remains **`broadcast`**, their **Hello/Dead timers still match (10s/40s)**, so they **WILL** reach `FULL` adjacency! However, Router A builds a P2P link in its Type 1 LSA while Router B expects a Type 2 Network LSA—causing **SPF calculation to fail and routes to disappear from the RIB**! Always configure `ip ospf network point-to-point` on **both** ends.\n\n---\n\n### 2. Loopback Networks (`/32` vs. Configured Subnet Mask)\n\nBy default, Cisco IOS-XE assigns Loopback interfaces the **`LOOPBACK`** OSPF network type. Regardless of whether you configure `10.1.1.1 255.255.255.0` (`/24`) on `Loopback0`, OSPF advertises it as a **`/32` host route** (`10.1.1.1/32`).\n- **Fix:** Configure **`ip ospf network point-to-point`** under `interface Loopback0` to force OSPF to advertise the Loopback's **actual configured subnet mask** (`/24`, `/28`, etc.).\n\n```ios\n! === P2P on /30 Ethernet Link & Preserve /24 Mask on Loopback ===\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip address 10.1.12.1 255.255.255.252\nR1(config-if)#  ip ospf network point-to-point\nR1(config-if)#  ip ospf 1 area 0\nR1(config-if)# exit\n!\nR1(config)# interface Loopback10\nR1(config-if)#  ip address 172.16.10.1 255.255.255.0\nR1(config-if)#  ip ospf network point-to-point\nR1(config-if)#  ip ospf 1 area 0\n```\n\n---\n\n### Verification and Output Interpretation\n\n```ios\nR1# show ip ospf interface GigabitEthernet0/0\nGigabitEthernet0/0 is up, line protocol is up\n  Internet Address 10.1.12.1/30, Area 0, Attached via Interface Enable\n  Process ID 1, Router ID 1.1.1.1, Network Type POINT_TO_POINT, Cost: 1\n  Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5\n\nR1# show ip ospf neighbor\nNeighbor ID     Pri   State           Dead Time   Address         Interface\n2.2.2.2           0   FULL/  -        00:00:37    10.1.12.2       GigabitEthernet0/0\n\nR2# show ip route ospf | include 172.16.10\nO        172.16.10.0/24 [110/2] via 10.1.12.1, 00:03:11, GigabitEthernet0/0\n```\n\n**Field-by-Field Interpretation:**\n- **`Network Type POINT_TO_POINT`** and **`FULL/  -`**: Confirms no DR/BDR election occurred on `Gi0/0`.\n- **`O 172.16.10.0/24`** on R2: Proves `ip ospf network point-to-point` on R1's `Loopback10` preserved the full `/24` mask instead of advertising `172.16.10.1/32`.\n\n---\n\n### Non-Broadcast (NBMA) and Point-to-Multipoint Details\n\nWhen running OSPF over **Non-Broadcast Multi-Access (NBMA)** topologies (such as legacy Frame Relay, ATM, or certain Metro-Ethernet/DMVPN designs where multicast is disabled or hub-and-spoke), two additional network types come into play:\n\n1. **Non-Broadcast (`ip ospf network non-broadcast`):**\n   - **Timers:** **30s Hello / 120s Dead**.\n   - **DR/BDR:** **Elected**—critical trap in hub-and-spoke topologies! The Hub **must** be forced to become the DR (`ip ospf priority 255`), and all Spokes **must** be set to `ip ospf priority 0` (otherwise a Spoke could become DR and fail to reach other Spokes).\n   - **Neighbor Discovery:** Multicast is **disabled**; you must manually configure unicast **`neighbor <ip>`** statements under `router ospf <pid>`.\n\n2. **Point-to-Multipoint (`ip ospf network point-to-multipoint`):**\n   - **Timers:** **30s Hello / 120s Dead**.\n   - **DR/BDR:** **None**—treats the multipoint cloud as a collection of point-to-point links.\n   - **Next-Hop & Routing:** Advertises each connected router's interface IP as a **`/32` host route** so Spokes can reach each other via the Hub automatically without manual `neighbor` commands (use `point-to-multipoint non-broadcast` if multicast is unsupported).\n\n```ios\n! === NBMA Hub Configuration (Forced DR + Unicast Neighbors) ===\nHUB(config)# interface Serial0/0\nHUB(config-if)#  ip ospf network non-broadcast\nHUB(config-if)#  ip ospf priority 255\nHUB(config-if)# exit\nHUB(config)# router ospf 1\nHUB(config-router)#  neighbor 10.1.100.2\nHUB(config-router)#  neighbor 10.1.100.3\n```\n\n#### Inspecting Type 1 Router LSA Link Types (`show ip ospf database router`)\nWhen troubleshooting a `broadcast` vs. `point-to-point` mismatch, inspect the local Type 1 Router LSA:\n```ios\nR1# show ip ospf database router self-originate\n    Link connected to: another Router (point-to-point)\n     (Link ID) Neighboring Router ID: 2.2.2.2\n     (Link Data) Router Interface address: 10.1.12.1\n    Link connected to: a Stub Network\n     (Link ID) Network/subnet number: 10.1.12.0\n     (Link Data) Network Mask: 255.255.255.252\n```\nNotice how `point-to-point` generates **two** entries in the Type 1 LSA (the neighbor link + the `/30` stub subnet) and **zero** Type 2 Network LSAs, whereas `broadcast` generates `a Transit Network` link pointing to the DR's IP and relies on a Type 2 LSA.\n\n#### Quick Decision Guide: Selecting the Right OSPF Network Type\n1. **LAN / Multi-Router Switch VLAN (3+ routers):** Keep default **`broadcast`** (10s/40s, DR/BDR reduces LSA flooding).\n2. **Routed `/30` or `/31` Ethernet Link (exactly 2 routers):** Configure **`ip ospf network point-to-point`** on both ends to eliminate DR/BDR election, Type 2 LSAs, and the 40s Wait Timer.\n3. **Loopback Interface:** Configure **`ip ospf network point-to-point`** whenever you need OSPF to advertise the exact configured subnet mask instead of `/32`.\n4. **Hub-and-Spoke Multipoint Cloud (DMVPN / NBMA):** Choose **`point-to-multipoint`** (no DR/BDR, automatic `/32` next-hop reachability) or **`non-broadcast`** (requires Hub priority 255, Spoke priority 0, and manual `neighbor` statements).",
+        "exam_traps": [
+          "Mismatched `broadcast` on one end and `point-to-point` on the other WILL form a `FULL` adjacency (timers are both 10s/40s), but SPF fails to install routes in the RIB due to Type 1 vs Type 2 LSA mismatch!",
+          "Loopback interfaces default to OSPF network type `LOOPBACK` and are always advertised as `/32` host routes unless changed to `ip ospf network point-to-point`.",
+          "Non-Broadcast (NBMA) and Point-to-Multipoint default to 30s Hello / 120s Dead timers, which will NOT form an adjacency with Broadcast/Point-to-Point (10s/40s) unless timers are manually matched.",
+          "Point-to-Point Ethernet links show `FULL/  -` in `show ip ospf neighbor` (the hyphen confirms no DR/BDR exists on the link).",
+          "NBMA requires manual `neighbor <ip>` statements under `router ospf` because it uses unicast instead of multicast `224.0.0.5`."
+        ],
+        "key_takeaways": [
+          "Ethernet interfaces default to `Broadcast` (10s/40s, DR/BDR), whereas Serial/GRE default to `Point-to-Point` (10s/40s, no DR/BDR).",
+          "Configure `ip ospf network point-to-point` on both ends of routed `/30` or `/31` Ethernet links to skip DR/BDR election and Type 2 LSAs.",
+          "Configure `ip ospf network point-to-point` on Loopback interfaces whenever you need OSPF to advertise their true subnet mask instead of `/32`.",
+          "Always match OSPF network types (or at minimum DR expectations and Hello/Dead timers) on both ends of a link.",
+          "Verify the active network type via `show ip ospf interface` and `FULL/  -` in `show ip ospf neighbor`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "8.5-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Which OSPF network type requires the election of a DR/BDR?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "broadcast",
+            "B": "point-to-point",
+            "C": "point-to-multipoint",
+            "D": "point-to-multipoint nonbroadcast"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Among the listed OSPF network types, `broadcast` (the default on Ethernet segments) requires electing a DR and BDR to optimize flooding and originate Type 2 Network LSAs.",
+          "why_others_fail": {
+            "B": "`point-to-point` links connect only two routers and never elect a DR or BDR.",
+            "C": "`point-to-multipoint` models hub-and-spoke topologies as a collection of point-to-point links with no DR/BDR election.",
+            "D": "`point-to-multipoint nonbroadcast` (Cisco extension using unicast `neighbor` statements) also skips DR/BDR election."
+          }
+        },
+        {
+          "id": "8.5-mcq-2",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The router with the highest IP address is the designated router when using a serial point-to-point link.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because serial point-to-point links default to the OSPF `point-to-point` network type, which never elects a DR or BDR regardless of IP address or priority.",
+          "why_others_fail": {
+            "A": "DR/BDR election occurs only on multi-access `broadcast` and `non-broadcast` (NBMA) network types—never on `point-to-point` links."
+          }
+        },
+        {
+          "id": "8.5-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "What is the advertised network for the loopback interface with IP address 10.123.4.1/30?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "10.123.4.1/24",
+            "B": "10.123.4.0/30",
+            "C": "10.123.4.1/32",
+            "D": "10.123.4.0/24"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "By RFC 2328, OSPF classifies Loopback interfaces under the `LOOPBACK` network type and advertises them in Type 1 Router LSAs as `/32` stub host routes (`10.123.4.1/32`), regardless of the interface's configured `/30` mask.",
+          "why_others_fail": {
+            "A": "OSPF never converts a `/30` loopback mask into `/24`.",
+            "B": "OSPF advertises the actual configured `/30` (`10.123.4.0/30`) only if the loopback is overridden with `ip ospf network point-to-point`.",
+            "D": "`10.123.4.0/24` is neither the interface's mask nor OSPF's `/32` loopback host advertisement."
+          }
+        },
+        {
+          "id": "8.5-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "R1 and R2 connect directly over a `/30` GigabitEthernet link (`Gi0/0`). An engineer configures `ip ospf network point-to-point` on R1's `Gi0/0`, while R2's `Gi0/0` remains at the default `broadcast` network type. What operational symptom occurs?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 and R2 reach `FULL` adjacency (because both use 10s/40s timers), yet OSPF routes across the link fail to install in the RIB due to Type 1/Type 2 LSA SPF mismatch.",
+            "B": "R1 and R2 remain stuck in `DOWN` because OSPF refuses to form adjacencies across mismatched network types.",
+            "C": "R1 and R2 stall in `EXSTART` due to an implied MTU mismatch between `point-to-point` and `broadcast`.",
+            "D": "Both routers converge normally and install routes via `FULL/DR`, simply using slightly larger LSDB entries on R2."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Both `broadcast` and `point-to-point` use `10s` Hello / `40s` Dead timers, and OSPF Hellos do not check network type—so the neighbors reach `FULL`! However, R2 expects a DR-generated Type 2 Network LSA while R1 generates only a Point-to-Point Type 1 link, causing SPF two-way graph validation to fail and routes to vanish from the RIB.",
+          "why_others_fail": {
+            "B": "Because `10s/40s` Hello/Dead timers match, the adjacency advances past `DOWN` all the way to `FULL`.",
+            "C": "Network type does not alter interface MTU and does not cause an `EXSTART` stall.",
+            "D": "SPF requires symmetrical LSA topology links across the segment; a Type 1 Point-to-Point link cannot correlate with a Type 2 Network LSA in SPF."
+          }
+        },
+        {
+          "id": "8.5-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "On R1, `Loopback10` is configured with `172.16.10.1 255.255.255.0` (`/24`) and enabled in OSPF Area 0. Downstream router R2 currently sees `172.16.10.1/32` in its routing table, breaking an exact `/24` prefix match required by a route-map. Which interface command on R1's `Loopback10` forces OSPF to advertise `172.16.10.0/24`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip ospf network point-to-point`",
+            "B": "`ip ospf network broadcast`",
+            "C": "`ip ospf cost 1`",
+            "D": "`ip ospf mtu-ignore`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Changing a Loopback interface's OSPF network type to `ip ospf network point-to-point` overrides the default `LOOPBACK` `/32` host-route behavior and causes OSPF to advertise the interface's actual configured subnet mask (`172.16.10.0/24`).",
+          "why_others_fail": {
+            "B": "Cisco IOS prohibits setting `ip ospf network broadcast` on a Loopback interface; `point-to-point` is the supported override.",
+            "C": "Setting `ip ospf cost 1` only adjusts the advertised metric and leaves the prefix advertised as `/32`.",
+            "D": "`ip ospf mtu-ignore` disables DBD MTU validation during `ExStart` and has no effect on loopback prefix lengths."
+          }
+        },
+        {
+          "id": "8.5-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "R1 and R2 connect over a `/30` GigabitEthernet link. An engineer configures `ip ospf network point-to-point` on R1's `Gi0/0`, but leaves R2's `Gi0/0` at the default `broadcast` setting. What is the resulting behavior?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The routers remain stuck in `INIT` because their Hello timers differ.",
+            "B": "The routers reach `FULL` adjacency, but SPF fails to install OSPF routes across the link due to LSA topology mismatch.",
+            "C": "R2 automatically switches to `point-to-point` after receiving R1's Hello.",
+            "D": "The routers form `FULL` adjacency and forward traffic normally without issue."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Both `broadcast` and `point-to-point` use 10s Hello / 40s Dead timers, so R1 and R2 reach `FULL` adjacency. However, R1 describes a point-to-point link in its Type 1 LSA while R2 expects a Type 2 Network LSA from a DR, causing SPF to omit routes across the link from the RIB.",
+          "why_others_fail": {
+            "A": "Both network types use identical 10s/40s timers.",
+            "C": "OSPF does not dynamically negotiate or auto-switch network types.",
+            "D": "Although the adjacency shows `FULL`, SPF cannot reconcile the mismatched Type 1 / Type 2 LSA representations, breaking routing."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "8.5-lab-1",
+          "title": "Eliminate DR Overhead on /30 Ethernet Links with OSPF Point-to-Point",
+          "difficulty": "Foundation",
+          "scenario": "R1 and R2 connect directly over a `/30` routed Ethernet link (`Gi0/0`, `10.1.12.0/30`) in Area 0. Optimize convergence and eliminate unnecessary Type 2 Network LSAs by switching both sides of `Gi0/0` from default `broadcast` to `point-to-point`.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (Gi0/0: ip ospf network point-to-point)\"] <-->|\"10.1.12.0/30 (No DR/BDR, No Type 2 LSA)\"| R2[\"R2 (Gi0/0: ip ospf network point-to-point)\"]",
+          "task_requirements": [
+            "Configure `ip ospf network point-to-point` on `Gi0/0` on both R1 and R2.",
+            "Verify `show ip ospf neighbor` shows `FULL/ -` (no DR/BDR) on both routers.",
+            "Confirm no Type 2 Network LSAs exist for `10.1.12.0/30` in `show ip ospf database` and verify OSPF routing remains operational."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1 and R2",
+              "interface GigabitEthernet0/0",
+              " ip ospf network point-to-point"
+            ],
+            "required_syntax_elements": [
+              "ip ospf network point-to-point"
+            ],
+            "verification_commands": [
+              "show ip ospf neighbor",
+              "show ip ospf interface Gi0/0",
+              "show ip ospf database network",
+              "show ip route ospf"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `ip ospf network point-to-point` on only one side, causing the adjacency to stay `FULL` while breaking SPF route installation.",
+              "Attempting to set `ip ospf priority` on a `point-to-point` link expecting a DR."
+            ],
+            "grading_instructions": "Confirm `show ip ospf interface Gi0/0` reports `Network Type POINT_TO_POINT`, `show ip ospf neighbor` shows `FULL/ -`, and `show ip route ospf` installs remote prefixes normally."
+          }
+        },
+        {
+          "id": "8.5-lab-2",
+          "title": "Advertise Exact Loopback Subnet Masks Using OSPF Point-to-Point Override",
+          "difficulty": "Intermediate",
+          "scenario": "R1 has `Loopback0` (`10.200.1.1/24`) enabled in OSPF Area 0. Currently R2 learns `10.200.1.1/32` because OSPF treats Loopback interfaces as `/32` host routes. Override this behavior on R1 so R2 learns the exact `10.200.1.0/24` prefix.",
+          "topology_mermaid": "flowchart LR\n    LO[\"R1 Loopback0 (10.200.1.1/24 -> P2P Override)\"] --> R1[\"R1 (Area 0)\"]\n    R1 -->|\"Gi0/0 (10.1.12.0/30)\"| R2[\"R2 (Learns 10.200.1.0/24)\"]",
+          "task_requirements": [
+            "Configure `Loopback0` on R1 with IP `10.200.1.1 255.255.255.0` and enable it in OSPF Area 0.",
+            "Apply `ip ospf network point-to-point` under `interface Loopback0` on R1.",
+            "Verify `show ip route ospf` on R2 installs `10.200.1.0/24` instead of `10.200.1.1/32`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "interface Loopback0",
+              " ip address 10.200.1.1 255.255.255.0",
+              " ip ospf 1 area 0",
+              " ip ospf network point-to-point"
+            ],
+            "required_syntax_elements": [
+              "interface Loopback0",
+              "ip address 10.200.1.1 255.255.255.0",
+              "ip ospf network point-to-point"
+            ],
+            "verification_commands": [
+              "show ip ospf interface Loopback0",
+              "show ip route 10.200.1.0 255.255.255.0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `ip ospf network broadcast` on Loopback0 (unsupported on Loopback interfaces in IOS).",
+              "Leaving `Loopback0` at default `LOOPBACK` network type, advertising `/32`."
+            ],
+            "grading_instructions": "Confirm `show ip ospf interface Loopback0` displays `Network Type POINT_TO_POINT` and R2's `show ip route ospf` displays `O 10.200.1.0/24`."
+          }
+        }
+      ]
+    }
+  ]
+}

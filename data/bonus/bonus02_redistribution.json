@@ -1,0 +1,848 @@
+{
+  "chapter_id": "B2",
+  "part": "Bonus Track — ENARSI",
+  "title": "Route Redistribution",
+  "page_range": {
+    "book": "N/A (CCNP Advanced Notes)",
+    "pdf": "Chapter18_Redistribution.pdf (pp. 1-12)"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": false,
+    "track": "bonus_enarsi",
+    "domains": [
+      "Bonus ENARSI Track (Supplementary to ENCOR v1.2)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter18_Redistribution.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "B2.1",
+      "title": "Route Redistribution Fundamentals & Seed Metrics",
+      "page_range": {
+        "book": "N/A (CCNP Advanced Notes)",
+        "pdf": "Chapter18_Redistribution.pdf (pp. 1-10)"
+      },
+      "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Boundary Router Rules, Outbound Direction & RIB-Only Requirement",
+        "Default Seed Metrics for EIGRP, OSPF, RIP, IS-IS, and BGP",
+        "OSPF `subnets` Keyword & External Type 1 (E1) vs. Type 2 (E2)",
+        "Redistributing Connected & Static Routes + `default-metric` vs. Inline/Route-Map Metrics"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Bilingual Customs Translator Converting Metric Units at a Company Merger",
+          "story": "Suppose two merged shipping companies use completely incompatible distance units: Company A measures routes in **kilometers** (OSPF cost), while Company B uses a **5-part cargo weight/speed/weather formula** (EIGRP composite metric). You cannot just hand Company B a slip saying 'Cost 20'—it has no idea how to compare that against its own routes. You station a bilingual customs translator (**Boundary Router / ASBR**) straddling both networks.\n\nCrucially, the translator only translates routes that are *actually posted on its own master active dispatch board* (the **IP Routing Table / RIB**), never backup routes sitting in a side drawer (such as an EIGRP Feasible Successor). And when injecting Company A's routes into Company B, the translator must stamp an initial starting score in Company B's native unit system (**Seed Metric**)—if you forget to specify a starting score for Company B (EIGRP), the translator stamps '0 / Infinity' and Company B silently throws every translated route in the trash!"
+        },
+        "what_it_is": "Route redistribution allows a boundary router running multiple routing processes (such as OSPF, EIGRP, IS-IS, BGP, static, or connected) to advertise active RIB routes learned from one routing domain into another. Because every routing protocol uses an incompatible metric system, redistribution requires translating routes with a valid Seed Metric under the receiving protocol's rules—making default seed metrics, OSPF's `subnets` and `E1`/`E2` behaviors, and EIGRP's infinite-metric silent drop critical ENARSI troubleshooting skills.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (OSPF Area 0)\"] -->|\"Cost 10\"| R2[\"R2 (ASBR: EIGRP + OSPF)\"]\n    R2 -->|\"Redistribute EIGRP (E2=20 or E1=20+Cost)\"| R1\n    R2 -->|\"Redistribute OSPF (metric 100000 10 255 1 1500)\"| R3[\"R3 (EIGRP AS 100)\"]\n    R3 --> S1[\"S1 (192.168.1.0/24)\"]\n    S1 --> PC1[\"PC1 (192.168.1.10)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Four Fundamental Laws of Cisco Route Redistribution\n\nRoute redistribution translates routes from one routing protocol (or static/connected source) into another on a boundary router—called an **ASBR** in OSPF or a **Boundary Router** in EIGRP/IS-IS/BGP. Every redistribution problem on the ENARSI exam traces back to four non-negotiable IOS rules:\n\n1. **Redistribution Reads From the Global RIB—Never From a Protocol's Private Topology Table:** When you configure `redistribute eigrp 100` under `router ospf 1`, OSPF does **not** pull routes from the EIGRP topology table (`show ip eigrp topology`). It queries the **global IP routing table (`show ip route`)** for routes installed with protocol code `D` or `D EX` belonging to AS `100`. If an EIGRP route is suppressed in the RIB by a lower-AD static route or another IGP, it will **not** be redistributed into OSPF.\n2. **Connected Interfaces Running the Source Protocol Are Also Included:** On Cisco IOS, `redistribute eigrp 100` under OSPF automatically redistributes both `D`/`D EX` routes in the RIB **and** any `C` (Connected) subnets whose interfaces are participating in EIGRP AS 100 (via `network` statements)—unless filtered by a `route-map`.\n3. **The OSPF `subnets` Keyword Trap:** By default, `redistribute eigrp 100` under `router ospf 1` redistributes **only classful networks** (major `/8`, `/16`, `/24` boundaries) and silently drops VLSM/CIDR subnets (such as `10.1.20.0/24` or `192.168.1.0/28`). You **must** append the `subnets` keyword (`redistribute eigrp 100 subnets`) to inject classless subnets into OSPF. (IOS-XE prints `% Only classful networks will be redistributed` if omitted.)\n4. **Redistribution Is Strictly Outbound and Local to the Boundary Router:** Redistributing EIGRP into OSPF on `R2` does not alter `R2`'s own RIB (which still prefers EIGRP AD 90); it only advertises those prefixes as OSPF Type 5 (or Type 7 in NSSA) LSAs to downstream OSPF neighbors.\n\n### Default Seed Metrics Across Routing Protocols\n\nBecause OSPF cost, EIGRP composite vector, RIP hop count, and BGP path attributes are mathematically incompatible, you must supply a **seed metric** whenever a protocol's default seed metric is **infinity** (unreachable):\n\n| Target Protocol | Default Seed Metric When Redistributing Another IGP/Static | Default Seed Metric When Redistributing **BGP** | Result If Seed Metric Is Omitted |\n| :--- | :--- | :--- | :--- |\n| **RIP** | **Infinity (`16` hops)** | **Infinity (`16` hops)** | **Zero routes redistributed!** Must set `default-metric` or `metric <1-15>` |\n| **EIGRP** | **Infinity (`0` BW / `0` Delay)** | **Infinity** | **Zero routes redistributed!** (Exception: `redistribute static/connected` inherits interface BW/Delay) |\n| **OSPF** | **Cost `20`, Type `E2`** | **Cost `1`, Type `E2`** | Routes **are** redistributed with cost `20` (`1` for BGP), but classless subnets are dropped without `subnets` |\n| **IS-IS** | **Cost `0` (Internal)** | **Cost `0` (Internal)** | Routes **are** redistributed with metric `0` (internal) |\n| **BGP** | **MED = IGP Metric** | N/A | Routes **are** redistributed; Origin set to **`?` (Incomplete)**, MED = RIB metric |\n\n**EIGRP 5-Component Seed Metric (`metric <BW> <Delay> <Rel> <Load> <MTU>`):**\n* **Bandwidth (`BW`):** Minimum bandwidth in **Kbps** (e.g., `100000` for 100 Mbps).\n* **Delay (`DLY`):** Sum of delays in **tens of microseconds** (e.g., `100` = 1,000 µs = 1 ms).\n* **Reliability (`Rel`):** `255` = 100% reliable.\n* **Load (`Load`):** `1` = minimally loaded (`1`–`255`).\n* **MTU:** `1500` bytes.\n\n### OSPF External Type 1 (`E1`) vs. Type 2 (`E2`) & Tie-Breaking\n\nWhen OSPF redistributes external routes, it originates **Type 5 AS-External LSAs** (or Type 7 in an NSSA) with one of two metric types:\n* **Type 2 (`O E2`, Default):** The external cost remains **frozen** at the seed metric (default `20`) across the entire OSPF domain—internal OSPF path cost to the ASBR is **not** added to the displayed RIB metric. If two ASBRs advertise the same `E2` prefix with **equal** external cost (`20`), OSPF breaks the tie using the **lowest internal forward cost to the ASBR** (Type 4 ASBR Summary LSA + intra-area cost).\n* **Type 1 (`O E1`):** Total metric = **External Seed Metric + Internal OSPF Cost to the ASBR**. When both an `E1` and an `E2` LSA exist for the same prefix, **OSPF always prefers `E1` over `E2`**, regardless of numeric metric values.\n\n### BGP Redistribution Nuances\n\nBy default, `redistribute bgp <asn>` under an IGP redistributes **only eBGP** routes (`AD 20`). **iBGP** routes (`AD 200`) are **blocked** from redistribution into an IGP to prevent routing loops unless you explicitly configure `bgp redistribute-internal` under `router bgp <asn>`.\n\n### IOS-XE Configuration & Verification\n\n```ios\nrouter eigrp 100\n network 10.1.0.0 0.0.255.255\n redistribute ospf 1 metric 100000 100 255 1 1500\n!\nrouter ospf 1\n router-id 2.2.2.2\n network 10.2.0.0 0.0.255.255 area 0\n redistribute eigrp 100 subnets metric 50 metric-type 1\n```\n\nVerifying seed metrics, E1/E2 behavior, and external LSAs on downstream OSPF router `R1` and EIGRP router `R3`:\n\n```text\nR1# show ip route ospf\n      10.0.0.0/8 is variably subnetted, 4 subnets, 2 masks\nO E1     10.1.20.0/24 [110/60] via 10.2.12.2, 00:04:12, GigabitEthernet0/0\n\nR1# show ip ospf database external 10.1.20.0\n\n            OSPF Router with ID (1.1.1.1) (Process ID 1)\n\n                Type-5 AS External Link States\n\n  LS age: 254\n  Options: (No TOS-capability, DC, Upward)\n  LS Type: AS External Link\n  Link State ID: 10.1.20.0 (External Network Number )\n  Advertising Router: 2.2.2.2\n  LS Seq Number: 80000001\n  Checksum: 0x4A2B\n  Length: 36\n  Network Mask: /24\n        Metric Type: 1 (Comparable directly to link state metric)\n        MTID: 0\n        Metric: 50\n        Forward Address: 0.0.0.0\n        External Route Tag: 0\n\nR3# show ip route eigrp\nD EX  10.2.30.0/24 [170/30720] via 10.1.23.2, 00:03:48, GigabitEthernet0/0\n```\n\nNotice on `R1` that the RIB metric is `60` (`50` external seed metric + `10` internal OSPF link cost to ASBR `2.2.2.2`), confirming `E1` path calculation.\n\n### NSSA Type-7 to Type-5 Translation & Forwarding Address (`FA`) Nuances\n\nWhen redistributing external routes into an OSPF **Not-So-Stubby Area (NSSA)**, the ASBR originates **Type-7 NSSA External LSAs** rather than Type-5 LSAs. At the area boundary, the **ABR with the highest OSPF Router ID** translates Type-7 LSAs into Type-5 LSAs for Area 0 and other areas:\n* If the NSSA ASBR sets a non-zero **Forwarding Address (FA)** (typically the next-hop IP or loopback on an OSPF-enabled interface inside the NSSA), all downstream OSPF routers must have an **intra-area or inter-area OSPF route** to that FA—otherwise the Type-5 LSA is ignored and never enters the RIB!\n* You can suppress the FA on the translating ABR using `area <id> nssa translate type7 suppress-fa` when suboptimal or filtered transit paths prevent other areas from reaching the NSSA subnet directly.\n\n### Connected vs. Static Redistribution Gotchas\n\n1. **`redistribute connected subnets` vs. Implicit Interface Redistribution:** If `R2` has `GigabitEthernet0/2` (`10.99.99.0/24`) passive in EIGRP and you configure `redistribute eigrp 100 subnets` under OSPF, `10.99.99.0/24` is automatically included. However, if you later add `route-map` filtering, verify whether `redistribute connected subnets` is also needed for non-EIGRP interfaces.\n2. **BGP `network` vs. `redistribute` Origin Code:** Routes injected into BGP via `network` or `aggregate-address` carry Origin **`i` (IGP)**, whereas routes injected via `redistribute` carry Origin **`?` (Incomplete)**. Because BGP path selection prefers `IGP (i) > EGP (e) > Incomplete (?)`, redistributed BGP prefixes lose tie-breakers against `network`-advertised prefixes.",
+        "exam_traps": [
+          "Forgetting the `subnets` keyword on `redistribute eigrp 100 subnets` in OSPF—without `subnets`, OSPF silently drops all VLSM/CIDR prefixes and injects only classful major networks.",
+          "Omitting a seed metric when redistributing into **EIGRP** or **RIP**—both default to **infinity**, meaning **zero** routes are redistributed until `default-metric` or `metric <value>` is supplied.",
+          "Assuming `redistribute eigrp 100` reads from the EIGRP Topology Table—redistribution **only** reads routes actively installed in the **Global IP RIB** (`show ip route`), plus connected interfaces running that source protocol.",
+          "Thinking an `O E2` route with metric `20` ignores the internal OSPF cost to the ASBR when two ASBRs exist—if both ASBRs advertise the same `E2` cost, OSPF breaks the tie using the **lowest internal cost to the ASBR**.",
+          "Expecting `redistribute bgp <asn>` to inject iBGP routes into OSPF or EIGRP—by default IOS blocks iBGP redistribution into IGPs unless `bgp redistribute-internal` is explicitly configured."
+        ],
+        "key_takeaways": [
+          "Redistribution sources routes strictly from the Global IP RIB (`show ip route`), plus connected interfaces participating in the source protocol.",
+          "Always include `subnets` when redistributing into OSPF (`redistribute ... subnets`) to preserve classless prefixes.",
+          "RIP and EIGRP require an explicit seed metric (default is infinity); OSPF defaults to `20` (`1` for BGP) with `E2`, and IS-IS defaults to `0`.",
+          "OSPF `E1` adds internal cost to the ASBR (`seed + internal`) and always beats `E2` (`seed` only) regardless of metric value.",
+          "EIGRP seed metrics require 5 values: `Bandwidth (Kbps) Delay (10us) Reliability (255) Load (1) MTU (1500)`.",
+          "BGP sets the Origin attribute to `?` (Incomplete) and copies the IGP RIB metric into MED when redistributing from an IGP."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "B2.1-Q1",
+          "source": "bonus_enarsi_generated",
+          "question": "An engineer configures mutual redistribution on boundary router R2 between OSPF Process 1 and EIGRP AS 100 as shown below. EIGRP has prefixes `10.1.1.0/24` and `172.16.0.0/16`, while OSPF has `192.168.10.0/24` and `192.168.20.0/24`. After committing the configuration, what routes appear in each neighboring domain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R2(config)# router ospf 1\nR2(config-router)# redistribute eigrp 100\n% Only classful networks will be redistributed\nR2(config-router)# exit\nR2(config)# router eigrp 100\nR2(config-router)# redistribute ospf 1",
+          "options": {
+            "A": "OSPF neighbors receive both `10.1.1.0/24` and `172.16.0.0/16`; EIGRP neighbors receive `192.168.10.0/24` and `192.168.20.0/24` with default interface metrics.",
+            "B": "OSPF neighbors receive only `172.16.0.0/16` (dropping VLSM subnet `10.1.1.0/24`), and EIGRP neighbors receive zero OSPF routes because EIGRP defaults to an infinite seed metric.",
+            "C": "OSPF neighbors receive `10.1.1.0/24` as `O E2` cost 20, while EIGRP neighbors receive `192.168.10.0/24` with AD 170 and seed metric 1.",
+            "D": "Both domains receive all routes because IOS automatically enables `subnets` and copies OSPF cost into EIGRP bandwidth."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Omitting the `subnets` keyword under `router ospf 1` restricts redistribution to classful major network boundaries (`172.16.0.0/16` matches Class B `/16`, whereas `10.1.1.0/24` is a subnetted Class A `/8` and is dropped!). Meanwhile, redistributing a dynamic IGP into EIGRP without `metric <BW DLY REL LOAD MTU>` or `default-metric` assigns an infinite seed metric, advertising **zero** routes into EIGRP.",
+          "why_others_fail": {
+            "A": "Without `subnets`, OSPF drops `10.1.1.0/24`; without a 5-component seed metric, EIGRP drops all redistributed OSPF routes.",
+            "C": "EIGRP does not default to seed metric 1 for dynamic IGPs (only static/connected derive interface metrics); `10.1.1.0/24` is blocked without `subnets`.",
+            "D": "IOS never auto-adds `subnets` in classic `redistribute` and cannot auto-translate scalar OSPF cost into EIGRP's 5-K-value composite vector."
+          }
+        },
+        {
+          "id": "B2.1-Q2",
+          "source": "bonus_enarsi_generated",
+          "question": "Boundary router R2 runs `router ospf 1` and `router eigrp 100` with `redistribute ospf 1 metric 100000 10 255 1 1500` configured under EIGRP. Inspect R2's tables below. Which two prefixes are advertised into EIGRP AS 100 by R2? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": "R2# show ip route\nD    10.10.10.0/24 [90/30720] via 10.1.12.1\nO    10.20.20.0/24 [110/20] via 10.1.23.3\nS    10.30.30.0/24 [1/0] via 10.1.23.3\nC    10.1.23.0/30 is directly connected, GigabitEthernet0/1 (OSPF Area 0 active)\n!\n! Note: 10.10.10.0/24 is also present in R2's OSPF LSDB, but beaten by EIGRP AD 90 in RIB",
+          "options": {
+            "A": "10.20.20.0/24 (active `O` route in R2's RIB)",
+            "B": "10.10.10.0/24 (present in OSPF LSDB, but beaten by EIGRP AD 90 in RIB)",
+            "C": "10.30.30.0/24 (Static route in RIB)",
+            "D": "10.1.23.0/30 (Connected interface actively participating in OSPF Area 0)",
+            "E": "All OSPF LSDB prefixes regardless of whether R2 installed them in the RIB"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "Redistribution reads strictly from the boundary router's **active RIB** (not protocol databases like OSPF LSDB or EIGRP Topology Table). Thus `10.20.20.0/24` (`O` in RIB) is redistributed, AND Cisco IOS implicitly redistributes connected interfaces actively running OSPF (`10.1.23.0/30`) when `redistribute ospf 1` is configured.",
+          "why_others_fail": {
+            "B": "Even though `10.10.10.0/24` is in the OSPF database, EIGRP AD 90 beats OSPF AD 110 in R2's RIB, so R2 does not own `10.10.10.0/24` as an OSPF route.",
+            "C": "`10.30.30.0/24` is installed as Static (`S`) in the RIB; redistributing `ospf 1` does not pull `S` routes unless `redistribute static` is also configured.",
+            "E": "IOS never redistributes non-RIB entries directly from an OSPF LSDB or EIGRP Feasible Successor table."
+          }
+        },
+        {
+          "id": "B2.1-Q3",
+          "source": "bonus_enarsi_generated",
+          "question": "In an OSPF network with two ASBRs (R2 and R3) both redistributing `172.16.50.0/24` from EIGRP, R1 has an internal OSPF cost of `10` to R2 and `50` to R3. R2 injects the prefix as `O E2` with cost `20`, while R3 injects the same prefix as `O E1` with seed cost `100`. Which path does R1 install in its RIB and why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 installs the `O E2` path via R2 because its total cost (20) is much lower than R3's `O E1` total cost (150).",
+            "B": "R1 installs the `O E1` path via R3 because OSPF path selection always prefers `E1` over `E2` regardless of metric values.",
+            "C": "R1 installs both paths via ECMP because external routes share Administrative Distance 110.",
+            "D": "R1 installs `O E2` via R2 because R1's internal forward metric (10) to R2 breaks the tie."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "OSPF enforces a strict path-selection hierarchy: `Intra-Area (O) > Inter-Area (O IA) > External Type 1 (E1) > External Type 2 (E2)`. An `E1` path (even with cost `150`) **always beats** an `E2` path (even with cost `20`) regardless of numeric metrics.",
+          "why_others_fail": {
+            "A": "Numeric metrics are only compared within the same LSA path type (`E1` vs `E1` or `E2` vs `E2`); `E1` always outranks `E2`.",
+            "C": "ECMP only occurs among equal-type, equal-cost best paths; `E1` and `E2` never load-balance together.",
+            "D": "Forward metric tie-breaking only applies when comparing two `E2` routes with *identical* external seed metrics."
+          }
+        },
+        {
+          "id": "B2.1-Q4",
+          "source": "bonus_enarsi_generated",
+          "question": "An engineer configures `redistribute ospf 1` under `router bgp 65001` on R2. Afterward, R2's BGP peers receive OSPF Intra-Area (`O`) and Inter-Area (`O IA`) routes, but an external OSPF route `198.51.100.0/24` (`O E2`) present in R2's RIB is completely missing from `show ip bgp`. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R2# show ip route 198.51.100.0\nRouting entry for 198.51.100.0/24\n  Known via \"ospf 1\", distance 110, metric 20, type extern 2, forward metric 10\n!\nR2# show run | section router bgp\nrouter bgp 65001\n redistribute ospf 1",
+          "options": {
+            "A": "BGP requires `subnets` on `redistribute ospf 1` just like OSPF does.",
+            "B": "By default, `redistribute ospf 1` under BGP only imports internal (`O` and `O IA`) OSPF routes; you must append `match internal external 1 external 2` to include OSPF external routes.",
+            "C": "BGP cannot redistribute `O E2` routes unless their OSPF metric is first changed to `E1`.",
+            "D": "BGP rejects any redistributed route whose OSPF seed metric is 20 because BGP requires MED to be 0."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "As a built-in loop safeguard, Cisco IOS `redistribute ospf <pid>` under `router bgp` defaults to matching **only internal** OSPF routes (`O` and `O IA`). To inject `O E1`/`O E2` (or `N1`/`N2`) routes into BGP, you must explicitly specify `redistribute ospf 1 match internal external 1 external 2`.",
+          "why_others_fail": {
+            "A": "BGP is inherently classless and has no `subnets` keyword on `redistribute`.",
+            "C": "BGP can redistribute both `E1` and `E2` routes once `match ... external 1 external 2` is added.",
+            "D": "BGP copies the OSPF metric (20) cleanly into the BGP MED attribute without rejecting non-zero metrics."
+          }
+        },
+        {
+          "id": "B2.1-Q5",
+          "source": "bonus_enarsi_generated",
+          "question": "Which two statements accurately compare default seed metrics across routing protocols in Cisco IOS? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Redistributing Connected or Static routes into EIGRP succeeds without an explicit `metric` because IOS derives bandwidth and delay from the outgoing interface.",
+            "B": "Redistributing OSPF into IS-IS fails silently unless an explicit seed metric is specified, because IS-IS defaults to infinity.",
+            "C": "Redistributing EIGRP into RIP fails silently unless a hop-count `metric` (1–15) or `default-metric` is configured, because RIP defaults to infinity (16 hops).",
+            "D": "Redistributing BGP into OSPF defaults to an `E2` seed cost of `20`, identical to EIGRP-into-OSPF.",
+            "E": "Redistributing Static routes into OSPF defaults to `E1` with cost `10`."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Both EIGRP and RIP default to an infinite seed metric when redistributing from *dynamic IGPs* (requiring `metric` or `default-metric`), whereas Static and Connected routes into EIGRP automatically pull interface bandwidth/delay (and into RIP default to 1 hop).",
+          "why_others_fail": {
+            "B": "IS-IS defaults to a seed metric of **`0`**, which is a valid usable metric in IS-IS (unlike EIGRP where 0/infinity drops routes).",
+            "D": "Redistributing **BGP** into OSPF defaults to seed cost **`1`** (not `20`, which is used for IGPs/static/connected).",
+            "E": "Redistributing Static routes into OSPF defaults to **`E2` with cost `20`**, not `E1` cost `10`."
+          }
+        },
+        {
+          "id": "B2.1-Q6",
+          "source": "bonus_enarsi_generated",
+          "question": "Examine the `show ip route ospf` and `show ip ospf database external` output captured on R1. Which configuration on ASBR R2 (`2.2.2.2`) produced this exact entry?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R1# show ip route ospf\nO E1     10.1.20.0/24 [110/60] via 10.2.12.2, 00:04:12, GigabitEthernet0/0\nR1# show ip ospf database external 10.1.20.0\n  Advertising Router: 2.2.2.2\n  Network Mask: /24\n        Metric Type: 1 (Comparable directly to link state metric)\n        Metric: 50",
+          "options": {
+            "A": "`redistribute eigrp 100 metric 50`",
+            "B": "`redistribute eigrp 100 subnets metric 50 metric-type 1`",
+            "C": "`redistribute eigrp 100 subnets metric 60 metric-type 2`",
+            "D": "`redistribute eigrp 100 subnets metric-type 1`"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The `/24` prefix proves `subnets` was configured; the Type-5 LSA shows `Metric Type: 1` and `Metric: 50` (seed metric `50`), while R1's RIB shows total metric `60` (`50` external + `10` internal OSPF cost to ASBR `2.2.2.2`).",
+          "why_others_fail": {
+            "A": "Omitting `subnets` would prevent `10.1.20.0/24` (a `/24` subnet of classful `10.0.0.0/8`) from being redistributed, and default metric-type is 2.",
+            "C": "Metric Type 2 would display `O E2` in the RIB and `Metric Type: 2` / `Metric: 60` in the LSDB.",
+            "D": "Omitting `metric 50` would use the default OSPF seed metric of `20`, not `50`."
+          }
+        },
+        {
+          "id": "B2.1-Q7",
+          "source": "bonus_enarsi_generated",
+          "question": "On boundary router R2, `172.16.40.0/24` is learned via EIGRP AS 100 (`AD 90`), but an engineer also configured a floating-less static route `ip route 172.16.40.0 255.255.255.0 Null0` (`AD 1`) on R2. Under `router ospf 1`, only `redistribute eigrp 100 subnets` is configured. Will `172.16.40.0/24` be advertised into OSPF?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Yes, because OSPF pulls `172.16.40.0/24` directly from the EIGRP topology table.",
+            "B": "No, because the static route (AD 1) beats EIGRP (AD 90) in the Global RIB, and `redistribute eigrp 100` only reads active `D` routes from the RIB.",
+            "C": "Yes, because `Null0` static routes are automatically treated as EIGRP routes during redistribution.",
+            "D": "No, because OSPF cannot redistribute `/24` prefixes inside `172.16.0.0/16` even with the `subnets` keyword."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Redistribution reads exclusively from the Global IP RIB (`show ip route`). Because the static route (`AD 1`) wins over EIGRP (`AD 90`) in R2's RIB, `172.16.40.0/24` is installed as `S` rather than `D`, so `redistribute eigrp 100 subnets` skips it.",
+          "why_others_fail": {
+            "A": "OSPF never reads the EIGRP topology table; it only reads the Global RIB.",
+            "C": "Static routes (`S`) require `redistribute static subnets` to enter OSPF.",
+            "D": "The `subnets` keyword specifically enables classless VLSM/CIDR prefixes like `172.16.40.0/24`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "B2.1-LAB1",
+          "title": "Bidirectional OSPF-EIGRP Boundary Redistribution with Seed Metrics & Optimal E1 Pathing",
+          "difficulty": "Intermediate",
+          "scenario": "Your enterprise core runs OSPF Area 0 (`R1`), while a newly acquired branch division runs EIGRP AS 100 (`R4` -> `S1` -> `PC1` at `192.168.10.0/24`). Boundary router `R2` (`ASBR`) connects `R1` (`Gi0/0`, OSPF Area 0) to `R4` (`Gi0/1`, EIGRP AS 100). A static route `172.16.99.0/24` via `Null0` also exists on `R2`. Configure mutual redistribution on `R2` so all classless EIGRP subnets and the static route enter OSPF as External Type 1 (`E1`) with seed cost `20`, and all OSPF routes enter EIGRP with an explicit 5-part seed metric (`100000 10 255 1 1500`).",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (OSPF Area 0 Core)\"] -->|\"Gi0/0 - 10.1.12.0/30\"| R2[\"R2 (ASBR: OSPF 1 + EIGRP 100)\"]\n    R2 -->|\"Gi0/1 - 10.1.24.0/30\"| R4[\"R4 (EIGRP AS 100)\"]\n    R4 --> S1[\"S1 (Branch Access Switch)\"]\n    S1 --> PC1[\"PC1 (192.168.10.10/24)\"]",
+          "task_requirements": [
+            "Under `router ospf 1` on `R2`, redistribute `eigrp 100` including all classless VLSM subnets (`subnets`), setting `metric 20` and `metric-type 1` (`O E1`).",
+            "Under `router ospf 1` on `R2`, redistribute `static` routes with `subnets`, `metric 20`, and `metric-type 1`.",
+            "Under `router eigrp 100` on `R2`, redistribute `ospf 1` using an explicit 5-parameter seed metric (`metric 100000 10 255 1 1500`).",
+            "Verify that `R1` learns `192.168.10.0/24` and `172.16.99.0/24` as `O E1` routes and `R4` learns OSPF core subnets as `D EX` (AD 170)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": {
+              "R2": [
+                "router ospf 1",
+                " redistribute eigrp 100 metric 20 metric-type 1 subnets",
+                " redistribute static metric 20 metric-type 1 subnets",
+                "router eigrp 100",
+                " redistribute ospf 1 metric 100000 10 255 1 1500"
+              ]
+            },
+            "required_syntax_elements": [
+              "router ospf 1",
+              "redistribute eigrp 100",
+              "metric-type 1",
+              "subnets",
+              "redistribute static",
+              "router eigrp 100",
+              "redistribute ospf 1 metric 100000 10 255 1 1500"
+            ],
+            "verification_commands": [
+              "show ip route ospf",
+              "show ip ospf database external",
+              "show ip route eigrp",
+              "show ip eigrp topology"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `subnets` under `router ospf 1`, which silently drops `192.168.10.0/24` and `172.16.99.0/24`.",
+              "Omitting `metric-type 1`, leaving routes as default `O E2`.",
+              "Omitting the 5-component seed `metric` (or providing fewer than 5 numbers) under `router eigrp 100`, causing EIGRP to assign an infinite metric and advertise zero routes.",
+              "Forgetting `redistribute static` under `router ospf 1`."
+            ],
+            "grading_instructions": "Award full credit when `R2` configures both `redistribute eigrp 100` and `redistribute static` under `router ospf 1` with `subnets`, `metric 20`, and `metric-type 1`, and configures `redistribute ospf 1` under `router eigrp 100` with all 5 metric parameters (`100000 10 255 1 1500` or `default-metric 100000 10 255 1 1500`). Deduct 30% if `subnets` is missing, 30% if EIGRP seed metric is missing, and 20% if `metric-type 1` or `redistribute static` is omitted."
+          }
+        }
+      ]
+    },
+    {
+      "id": "B2.2",
+      "title": "Multi-Point Redistribution Loops & Suboptimal Routing",
+      "page_range": {
+        "book": "N/A (CCNP Advanced Notes)",
+        "pdf": "Chapter18_Redistribution.pdf (pp. 3-5, 11-12)"
+      },
+      "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Two-Way Multi-Point Redistribution Feedback Loops",
+        "Administrative Distance (AD) Asymmetry (EIGRP 90/170 vs. OSPF 110 vs. RIP 120)",
+        "Suboptimal Routing via Domain-Hopping",
+        "Loop Prevention via Route Tagging (`set tag` / `match tag`) & Per-Protocol AD Tuning (`distance`)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Two Echoing Megaphones Repeating a Rumor Across Two Town Squares",
+          "story": "Imagine two adjacent towns—Northville (**EIGRP External**, AD 170) and Southville (**OSPF**, AD 110)—connected by **two** separate bridges, East Bridge (`R2`) and West Bridge (`R3`). One morning, an outlying farm near Northville announces fresh bread (`10.50.0.0/24`) with low local trust (`170`). The town crier at East Bridge (`R2`) hears it and shouts the news into Southville, where OSPF assigns **every** announcement—even outside rumors—a much louder megaphone (`AD 110`). Now the crier at West Bridge (`R3`) hears the rumor echoing back out of Southville with a *louder* authority rating (`110`) than Northville's own external announcement (`170`), believes Southville has a better path to Northville's own farm, and routes traffic **the wrong way across Southville**—or shouts it right back into Northville in a permanent loop!\n\nThe permanent cure? Every time a crier translates a rumor across a bridge, they stamp it with a bright colored **ink tag (`tag 90` or `tag 110`)**—and every bridge crier follows a strict rule: **'Never re-translate a rumor already stamped with the other town's ink!'**"
+        },
+        "what_it_is": "Whenever two routing domains connect through two or more bidirectional redistribution boundary routers (multi-point mutual redistribution), routing information can feed back into its originating domain—causing severe suboptimal routing or permanent Layer 3 forwarding loops. These failures stem from Administrative Distance (AD) mismatches across protocols (especially EIGRP's AD 90/170 split vs. OSPF's uniform AD 110 vs. RIP's AD 120) and the loss of original protocol metrics during redistribution, requiring deterministic loop prevention using Route Tagging and/or AD manipulation.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (10.50.0.0/24 Branch)\"] --> R1[\"R1 (EIGRP D EX AD 170)\"]\n    R1 --> R2[\"R2 (ASBR 1: EIGRP -> OSPF)\"]\n    R1 --> R3[\"R3 (ASBR 2: OSPF AD 110 Beats D EX 170!)\"]\n    R2 -->|\"O E2 AD 110\"| R4[\"R4 (OSPF Core)\"]\n    R4 -->|\"O E2 AD 110\"| R3\n    R3 -.->|\"Feedback Loop Without Tag Filter\"| R1",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Why Multi-Point Mutual Redistribution Loops Occur\n\nWhen two or more boundary routers (`R2` and `R3`) perform **bidirectional (mutual) redistribution** between two routing domains (such as OSPF and EIGRP), two distinct failure modes emerge:\n1. **Permanent Routing Loops (Route Feedback):** A prefix originating in Domain A is injected into Domain B by `R2`, travels across Domain B to `R3`, and is redistributed *back* into Domain A by `R3` with a modified metric or AD—causing routers to point in a circle.\n2. **Suboptimal Domain-Hopping:** Even without a forwarding loop, **Administrative Distance (AD) asymmetry** causes boundary routers to prefer an external path through the wrong domain over a native internal path.\n\n### Anatomy of an OSPF <-> EIGRP Suboptimal Domain-Hopping & Loop Scenario\n\nConsider `R1` (EIGRP AS 100) connected to `R2` and `R3`, which both redistribute into OSPF Area 0 (`R4`). `R1` advertises `10.1.10.0/24` into EIGRP (`AD 90` internal, `AD 170` external):\n\n1. `R2` learns `10.1.10.0/24` via EIGRP (`AD 90`) and redistributes it into OSPF as an **`O E2`** LSA (`AD 110`).\n2. `R3` receives `10.1.10.0/24` from **both** `R1` (via EIGRP `AD 90`) and `R2` (via OSPF `AD 110`). Normally `R3` prefers `R1` (`90 < 110`).\n3. **The Trigger:** Suppose `R1` redistributes `192.168.50.0/24` (or `R1`'s prefix enters EIGRP as **EIGRP External `D EX`, AD `170`**). Now on `R3`:\n   * Via EIGRP (`R1`): `D EX` -> **AD `170`**\n   * Via OSPF (`R2`): `O E2` -> **AD `110`**\n4. **Domain-Hopping & Loop:** `R3` installs `O E2` (`AD 110`) via OSPF (`R2 -> R4 -> R3`) instead of the direct EIGRP link to `R1` (`AD 170`)! Worse, because `192.168.50.0/24` is now in `R3`'s RIB as **OSPF**, `R3` redistributes it *back into EIGRP* toward `R1`, creating a potential **control-plane oscillation and forwarding loop** if `R1`'s direct path flaps.\n\n| Protocol | Internal AD | External (Redistributed) AD | Risk in Mutual Redistribution |\n| :--- | :---: | :---: | :--- |\n| **EIGRP** | `90` | **`170`** | High: Any other IGP (`110`, `115`, `120`) beats `D EX` (`170`), causing domain-hopping |\n| **OSPF** | `110` | `110` (`E1`/`E2`) | Medium: OSPF does **not** raise AD for external routes (`110` beats `D EX 170` and `RIP 120`) |\n| **IS-IS** | `115` | `115` | Medium: Same AD (`115`) for L1/L2 internal and external |\n| **RIP** | `120` | `120` | High: Loses to OSPF (`110`) and IS-IS (`115`) |\n| **BGP** | `200` (iBGP) | `20` (eBGP) | eBGP (`20`) beats all IGPs; iBGP (`200`) loses to all IGPs |\n\n### Defense #1: Route Tagging with Route-Maps (Loop Prevention)\n\nSymmetric **route tagging** prevents a boundary router from ever re-injecting a route back into its origin domain:\n* When redistributing **EIGRP -> OSPF**, tag all injected prefixes with `tag 100`.\n* When redistributing **OSPF -> EIGRP**, **deny** any OSPF route carrying `tag 100` (and tag native OSPF routes with `tag 110`).\n* When redistributing **EIGRP -> OSPF**, **deny** any EIGRP route carrying `tag 110`.\n\n### Defense #2: Administrative Distance Tuning (Suboptimal Path Fix)\n\nRoute tagging alone **does not** fix suboptimal routing! Even if `R3` blocks `tag 100` from re-entering EIGRP, `R3` will *still* install `O E2` (`AD 110`) in its own RIB instead of `D EX` (`AD 170`). To fix suboptimal routing, tune ADs so native paths always beat redistributed external paths:\n* **Option A (Raise OSPF External AD above EIGRP External):** Configure `distance ospf external 175` on `R2` and `R3` so `D EX` (`170`) beats `O E2` (`175`). (Safe: internal OSPF `O` / `O IA` stays `110`.)\n* **Option B (Lower EIGRP External AD below OSPF):** Configure `distance eigrp 90 105` on `R2` and `R3` so `D EX` (`105`) beats `O E2` (`110`).\n\n### IOS-XE Configuration & Verification\n\n```ios\n! === R2 & R3 (Symmetric Route Tagging + OSPF External AD Tuning) ===\nroute-map EIGRP_TO_OSPF deny 10\n match tag 110\nroute-map EIGRP_TO_OSPF permit 20\n set tag 100\n!\nroute-map OSPF_TO_EIGRP deny 10\n match tag 100\nroute-map OSPF_TO_EIGRP permit 20\n set tag 110\n!\nrouter ospf 1\n redistribute eigrp 100 subnets route-map EIGRP_TO_OSPF\n distance ospf external 175\n!\nrouter eigrp 100\n redistribute ospf 1 metric 100000 100 255 1 1500 route-map OSPF_TO_EIGRP\n```\n\nVerifying the tag in the OSPF LSDB and the tuned AD (`175`) in the RIB on `R3`:\n\n```text\nR3# show ip ospf database external 192.168.50.0\n  Advertising Router: 2.2.2.2\n  Network Mask: /24\n        Metric Type: 2 (Large vs link state metric)\n        Metric: 20\n        External Route Tag: 100\n\nR3# show ip route 192.168.50.0\nRouting entry for 192.168.50.0/24\n  Known via \"eigrp 100\", distance 170, metric 30720, type external\n  Redistributing via eigrp 100, ospf 1\n  Last update from 10.1.13.1 on GigabitEthernet0/0, 00:01:14 ago\n```\n\nBecause `R3` raised OSPF external AD to `175`, `D EX` (`170`) wins over `O E2` (`175`), keeping traffic on the direct EIGRP link while `tag 100` blocks feedback loops.\n\n### Per-Prefix Administrative Distance Tuning & Multi-Protocol Edge Cases\n\nWhile `distance ospf external 175` and `distance eigrp 90 105` adjust ADs globally for an entire external class, CCIE/ENARSI designs occasionally require **per-prefix AD tuning** when only specific prefixes suffer from domain-hopping:\n\n```ios\naccess-list 50 permit 192.168.50.0 0.0.0.255\n!\nrouter ospf 1\n distance 175 2.2.2.2 0.0.0.0 50\n```\n\n* **`distance <AD> <advertising-router-id> <wildcard> <ACL>`:** Under OSPF, the source IP field is **always the OSPF Router ID (`2.2.2.2`) of the advertising router** (for `E1`/`E2` LSAs, that is the ASBR's Router ID—not the next-hop interface IP!). Under EIGRP or RIP, the source IP is the **next-hop neighbor's interface IP** sending the update.\n* **Why Both Tagging and AD Tuning Matter:** Consider a three-router triangle (`R1`–`R2`–`R3`) where `R2` and `R3` mutually redistribute. If `R2` goes down, `R3` must fall back cleanly to the native path. Symmetric tagging guarantees that even during transient convergence flaps, neither `R2` nor `R3` ever re-injects an external LSA back into EIGRP as a brand-new `D EX` route, while AD tuning guarantees steady-state optimal forwarding without hairpinning across the OSPF backbone.",
+        "exam_traps": [
+          "Using **route tagging alone** and assuming suboptimal routing is solved—route tagging only stops *re-injection* (loops); it does **not** stop a boundary router from installing `O E2` (`AD 110`) over `D EX` (`AD 170`) in its own RIB without AD tuning.",
+          "Configuring `distance ospf external 175` on only one boundary router (`R2`) instead of **both** (`R2` and `R3`)—asymmetric AD tuning can cause asymmetric paths or persistent domain-hopping through the un-tuned router.",
+          "Changing OSPF's **intra-area/inter-area** AD (`distance 175` instead of `distance ospf external 175`)—raising all OSPF ADs above 170 breaks internal OSPF preference over external EIGRP routes.",
+          "Forgetting that `route-map` has an **implicit `deny all`** at the end—writing only `deny 10 / match tag 110` without a trailing `permit 20` blocks **all** redistributed routes.",
+          "Using `distance eigrp 90 105` when EIGRP also peers with a third protocol (like RIP `AD 120`) without checking AD ordering—make sure the tuned AD fits the entire enterprise routing policy."
+        ],
+        "key_takeaways": [
+          "Multi-point mutual redistribution creates two distinct risks: **permanent routing loops** (route feedback) and **suboptimal domain-hopping** (AD asymmetry).",
+          "OSPF uses AD `110` for both internal and external (`E1`/`E2`) routes, beating EIGRP external (`170`) and RIP (`120`) by default.",
+          "Always deploy **symmetric route tagging** (`set tag` / `match tag` `deny`) on all boundary routers to prevent routes from looping back into their origin domain.",
+          "Combine tagging with **AD tuning** (`distance ospf external 175` or `distance eigrp 90 105`) so native external paths (`D EX`) beat redistributed paths (`O E2`).",
+          "Verify route tags directly in the LSDB (`show ip ospf database external`) or EIGRP topology (`show ip eigrp topology <prefix>`), and confirm ADs via `show ip route <prefix>`.",
+          "Always include an explicit trailing `permit` sequence in tagging route-maps so untagged native routes are still redistributed."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "B2.2-Q1",
+          "source": "bonus_enarsi_generated",
+          "question": "R1 (EIGRP AS 100) connects to two boundary routers, R2 and R3, which both perform bidirectional redistribution with R4 (OSPF Area 0). R1 originates `10.50.0.0/24` into EIGRP as an external static-redistributed prefix (`D EX`). Examine `show ip route 10.50.0.0` on R3 below. Why is R3 routing traffic for `10.50.0.0/24` the long way through OSPF R4 instead of directly to R1?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R3# show ip route 10.50.0.0\nRouting entry for 10.50.0.0/24\n  Known via \"ospf 1\", distance 110, metric 20, type extern 2\n  Last update from 10.1.34.4 on GigabitEthernet0/1, 00:02:14 ago\n  Routing Descriptor Blocks:\n  * 10.1.34.4, from 2.2.2.2, via GigabitEthernet0/1\nR3# show ip eigrp topology 10.50.0.0/24\nP 10.50.0.0/24, 0 successors, FD is Inaccessible\n        via 10.1.13.1 (2560512/128256), GigabitEthernet0/0 (External)",
+          "options": {
+            "A": "R3 has an EIGRP passive-interface configured toward R1, dropping R1's external metric.",
+            "B": "R2 redistributed `D EX` (AD 170) into OSPF as `O E2` (AD 110), and OSPF AD 110 beats EIGRP External AD 170 in R3's RIB.",
+            "C": "OSPF metric 20 is numerically smaller than EIGRP FD 2560512, so IOS picks the smaller metric across protocols.",
+            "D": "R1's `D EX` prefix automatically converts to `O E1` when crossing R2, outranking EIGRP internal AD 90."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "EIGRP assigns Internal routes AD `90` and External (`D EX`) routes AD `170`. OSPF assigns **both** internal and external (`O E1`/`O E2`) routes AD `110`. Once R2 redistributes `10.50.0.0/24` into OSPF, R3 hears it from R4 with AD `110`, which beats R1's direct `D EX` AD `170` in R3's RIB—causing suboptimal domain-hopping (and a feedback loop if R3 re-redistributes it back into EIGRP).",
+          "why_others_fail": {
+            "A": "If `Gi0/0` were passive in EIGRP, R3 wouldn't have the `via 10.1.13.1` entry in its EIGRP topology table.",
+            "C": "IOS never compares raw metrics across different routing protocols; Administrative Distance (110 vs. 170) decides the winner.",
+            "D": "Redistribution into OSPF defaults to `O E2` (not `O E1`), and even `O E1` has AD 110, which cannot beat EIGRP internal AD 90."
+          }
+        },
+        {
+          "id": "B2.2-Q2",
+          "source": "bonus_enarsi_generated",
+          "question": "An engineer attempts to prevent OSPF-to-EIGRP redistribution loops on boundary routers R2 and R3 using the route-map configuration below on R2 only. Immediately after applying it, ALL OSPF routes vanish from EIGRP, and R3 continues leaking EIGRP routes back into OSPF. Why did both failures happen?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R2(config)# route-map OSPF-TO-EIGRP deny 10\nR2(config-route-map)#  match tag 90\nR2(config-route-map)# exit\nR2(config)# router eigrp 100\nR2(config-router)#  redistribute ospf 1 metric 100000 10 255 1 1500 route-map OSPF-TO-EIGRP",
+          "options": {
+            "A": "Route-maps end with an implicit `deny any` (blocking all untagged OSPF routes because `permit 20` is missing), AND route-tagging filters must be applied symmetrically on BOTH R2 and R3.",
+            "B": "`match tag 90` only matches EIGRP AS 90 routes, so OSPF routes hit a syntax error.",
+            "C": "OSPF cannot carry route tags inside Type 5 LSAs unless `capability opaque` is enabled.",
+            "D": "Route-map sequence 10 must use `permit` before `deny` in Cisco IOS-XE."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Every route-map terminates with an **implicit deny all**; adding only `deny 10` without a trailing `permit 20` (with `set tag 110`) drops *all* OSPF routes. Furthermore, multi-point loop prevention requires configuring symmetric tagging and filtering on **every** boundary router (`R2` and `R3`).",
+          "why_others_fail": {
+            "B": "`match tag 90` checks the 32-bit route tag integer stamped by `set tag 90`, which is unrelated to the EIGRP AS number.",
+            "C": "OSPF Type 5 and Type 7 External LSAs natively carry a 32-bit External Route Tag field in standard OSPFv2 without opaque LSAs.",
+            "D": "Deny clauses typically come *before* catch-all permit clauses in top-down route-maps; placing an empty `permit` first would bypass `deny`."
+          }
+        },
+        {
+          "id": "B2.2-Q3",
+          "source": "bonus_enarsi_generated",
+          "question": "To fix suboptimal routing where OSPF `O E2` (AD 110) beats EIGRP `D EX` (AD 170) on dual-ASBRs R2 and R3, an engineer configures `distance 175 10.1.34.4 0.0.0.0 ACL_EXT` under `router eigrp 100` on R3—yet `show ip route 10.50.0.0` still prefers OSPF `110` over `D EX` `170`. Which two solutions actually fix this AD asymmetry on Cisco IOS-XE? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": "R3(config)# router eigrp 100\nR3(config-router)# distance 175 10.1.34.4 0.0.0.0 ACL_EXT",
+          "options": {
+            "A": "Configure `distance ospf external 175` under `router ospf 1` on R2 and R3 so OSPF external routes have AD 175 (losing to native `D EX` AD 170).",
+            "B": "Configure `distance eigrp 90 105` under `router eigrp 100` on R2 and R3 (lowering EIGRP external AD to 105 while keeping route-tag loop filters active).",
+            "C": "Replace `10.1.34.4` with `10.1.13.1` under `router eigrp 100` so IOS modifies the `D EX` AD to 105.",
+            "D": "Apply `no auto-summary` under `router eigrp 100` so per-neighbor `distance` applies to external routes.",
+            "E": "Configure `default-metric 175` under `router ospf 1` so OSPF Type 5 routes use AD 175."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "In Cisco IOS-XE, per-source `distance <ad> <src> <mask> <acl>` under `router eigrp` **only** applies to EIGRP internal routes and ignores `D EX` routes (plus `10.1.34.4` was an OSPF neighbor IP). To fix the AD mismatch, you either raise OSPF external AD above 170 using `distance ospf external 175` under `router ospf 1`, or lower EIGRP external AD below 110 using `distance eigrp 90 105` under `router eigrp 100` (paired with route tagging).",
+          "why_others_fail": {
+            "C": "Even with the correct EIGRP neighbor IP `10.1.13.1`, Cisco IOS ignores per-source `distance` commands for EIGRP external (`D EX`) routes; you must use `distance eigrp <int> <ext>`.",
+            "D": "`no auto-summary` disables classful auto-summarization and has no impact on per-source `distance` applicability to `D EX` routes.",
+            "E": "`default-metric` sets the OSPF cost seed metric, not Administrative Distance."
+          }
+        },
+        {
+          "id": "B2.2-Q4",
+          "source": "bonus_enarsi_generated",
+          "question": "An enterprise has two boundary routers performing mutual redistribution between OSPF (internal & external AD 110) and RIPv2 (AD 120) without route tagging. Why does a routing loop or severe domain-hopping occur even for *native* RIP prefixes?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RIPv2 internal routes have AD 120, which loses to OSPF's AD 110 (both internal and external) at the second boundary router.",
+            "B": "OSPF assigns external routes AD 170, which loses to RIP's AD 120.",
+            "C": "RIPv2 uses hop count 16 by default when learning OSPF routes, causing immediate split-horizon loops.",
+            "D": "OSPF automatically converts RIP routes into Type 3 Summary LSAs with AD 90."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Unlike EIGRP (which protects native internal routes with AD 90), RIP's native AD is `120`—higher than OSPF's uniform AD `110` for `O E1`/`O E2`. As soon as ASBR 1 injects a RIP prefix into OSPF, ASBR 2 hears it via OSPF at AD 110, overwrites its native RIP AD 120 route, and loops traffic back through OSPF.",
+          "why_others_fail": {
+            "B": "OSPF never uses AD 170; OSPF uses AD 110 for all internal and external routes.",
+            "C": "Hop count 16 is infinity (unreachable) in RIP, not a routing loop trigger; split horizon doesn't operate across two separate protocols.",
+            "D": "Redistributed routes enter OSPF as Type 5 External LSAs (or Type 7 in NSSA) with AD 110, never Type 3 with AD 90."
+          }
+        },
+        {
+          "id": "B2.2-Q5",
+          "source": "bonus_enarsi_generated",
+          "question": "Which two design practices together provide complete protection against *both* permanent forwarding loops and local suboptimal routing in a dual-ASBR OSPF <-> EIGRP mutual redistribution topology? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure identical `set tag` and `match tag` deny/permit route-maps on BOTH boundary routers so redistributed routes cannot re-enter their originating domain.",
+            "B": "Configure route-maps on the primary ASBR only so the backup ASBR remains unrestricted for failover.",
+            "C": "Configure `distance ospf external 175` under `router ospf 1` on BOTH boundary routers so native EIGRP `D EX` (AD 170) beats OSPF external routes locally.",
+            "D": "Increase EIGRP internal AD to 180 (`distance eigrp 180 170`) so OSPF always wins across the entire network.",
+            "E": "Enable `passive-interface default` on all transit links connecting the two boundary routers."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Symmetric route-tagging (`set tag` + `match tag` `deny`) on **all** boundary routers permanently blocks routes from looping back into their origin domain, while `distance ospf external 175` on **all** boundary routers ensures native `D EX` (AD 170) routes remain preferred locally over `O E1`/`O E2` (AD 175) so neither ASBR hairpins across the OSPF domain.",
+          "why_others_fail": {
+            "B": "Leaving one ASBR unfiltered allows the second ASBR to feed redistributed routes straight back into the originating protocol, creating a loop.",
+            "D": "Raising EIGRP internal AD to 180 causes OSPF (AD 110) to overwrite *all* native internal EIGRP routes too, making suboptimal routing worse.",
+            "E": "Making transit interfaces passive tears down the routing adjacencies completely instead of controlling redistribution."
+          }
+        },
+        {
+          "id": "B2.2-Q6",
+          "source": "bonus_enarsi_generated",
+          "question": "R2 and R3 perform mutual redistribution between OSPF Area 0 and EIGRP AS 100 using symmetric route tagging (`tag 100` for EIGRP->OSPF, `tag 110` for OSPF->EIGRP). Neither router has modified any Administrative Distances. Prefix `192.168.50.0/24` is redistributed into EIGRP as `D EX` by R1. Which path does R3 install in its RIB for `192.168.50.0/24`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The direct EIGRP `D EX` path from R1, because EIGRP is native to R1.",
+            "B": "The OSPF `O E2` path learned via R2, because OSPF AD `110` is lower than EIGRP external AD `170`.",
+            "C": "Neither path; R3 drops `192.168.50.0/24` because it carries `tag 100`.",
+            "D": "Both paths are installed via Equal-Cost Multipath (ECMP) load balancing."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Route tagging in a redistribution `route-map` only filters what is **redistributed** outbound—it does **not** filter what R3 installs in its own RIB. Because OSPF `O E2` has AD `110` and EIGRP `D EX` has AD `170`, R3 installs the suboptimal OSPF path via R2.",
+          "why_others_fail": {
+            "A": "R3 compares ADs (`110` vs `170`) regardless of which protocol is 'native'; `110` wins over `170`.",
+            "C": "The `deny` clause for `tag 100` only blocks R3 from redistributing `192.168.50.0/24` back into EIGRP; R3 still installs `O E2` in its own RIB.",
+            "D": "ECMP never occurs across two different routing protocols with different Administrative Distances."
+          }
+        },
+        {
+          "id": "B2.2-Q7",
+          "source": "bonus_enarsi_generated",
+          "question": "An engineer adds `distance ospf external 175` on both R2 and R3 (which also run symmetric route tagging between OSPF and EIGRP). What is the effect on internal OSPF routes (`O` and `O IA`) versus external OSPF routes (`O E1` and `O E2`)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "All OSPF routes (`O`, `O IA`, `O E1`, `O E2`) change to AD 175.",
+            "B": "Only `O E1` and `O E2` routes change to AD 175, allowing EIGRP `D EX` (AD 170) to win while preserving AD 110 for internal OSPF routes.",
+            "C": "Only `O E2` changes to AD 175; `O E1` remains at AD 110.",
+            "D": "OSPF stops advertising Type-5 external LSAs to neighbor routers."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The `distance ospf external 175` command selectively raises the Administrative Distance of OSPF external routes (`O E1`, `O E2`, and NSSA `O N1`/`O N2`) to `175`, leaving intra-area (`O`) and inter-area (`O IA`) routes at `110`.",
+          "why_others_fail": {
+            "A": "Only `distance 175` (without `ospf external`) would change all OSPF route types.",
+            "C": "`distance ospf external` applies to both `E1` and `E2` external OSPF routes.",
+            "D": "AD is strictly local to the router's RIB selection and does not stop LSA flooding."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "B2.2-LAB1",
+          "title": "Eliminate Multi-Point OSPF-EIGRP Feedback Loops Using Symmetric Route Tagging",
+          "difficulty": "Advanced",
+          "scenario": "Branch `PC1` (`10.50.0.0/24`) connects via `R1` (EIGRP AS 100, redistributing `10.50.0.0/24` as `D EX`) to two redundant boundary routers, `R2` (`ASBR 1`) and `R3` (`ASBR 2`), which both connect to `R4` (OSPF Area 0). Currently, mutual redistribution on `R2` and `R3` has no route filtering, causing `10.50.0.0/24` and OSPF core prefixes (`172.16.0.0/24`) to bounce back and forth across domains. Implement symmetric route-tagging (`tag 90` for EIGRP-originated routes, `tag 110` for OSPF-originated routes) identically on both `R2` and `R3` to block all feedback loops.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.50.0.10/24)\"] --> R1[\"R1 (EIGRP AS 100: D EX 10.50.0.0/24)\"]\n    R1 --> R2[\"R2 (ASBR 1: EIGRP + OSPF)\"]\n    R1 --> R3[\"R3 (ASBR 2: EIGRP + OSPF)\"]\n    R2 -->|\"OSPF Area 0\"| R4[\"R4 (OSPF Core: 172.16.0.0/24)\"]\n    R3 -->|\"OSPF Area 0\"| R4",
+          "task_requirements": [
+            "On BOTH `R2` and `R3`, create `route-map EIGRP-TO-OSPF` that denies routes carrying `tag 110` (`deny 10`), and permits all other routes while stamping `set tag 90` (`permit 20`).",
+            "On BOTH `R2` and `R3`, create `route-map OSPF-TO-EIGRP` that denies routes carrying `tag 90` (`deny 10`), and permits all other routes while stamping `set tag 110` (`permit 20`).",
+            "Apply `EIGRP-TO-OSPF` to `redistribute eigrp 100 subnets route-map EIGRP-TO-OSPF` under `router ospf 1` on both `R2` and `R3`.",
+            "Apply `OSPF-TO-EIGRP` to `redistribute ospf 1 metric 100000 10 255 1 1500 route-map OSPF-TO-EIGRP` under `router eigrp 100` on both `R2` and `R3`.",
+            "Verify tags inside `show ip ospf database external` and `show ip eigrp topology`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": {
+              "R2": [
+                "route-map EIGRP-TO-OSPF deny 10",
+                " match tag 110",
+                "route-map EIGRP-TO-OSPF permit 20",
+                " set tag 90",
+                "route-map OSPF-TO-EIGRP deny 10",
+                " match tag 90",
+                "route-map OSPF-TO-EIGRP permit 20",
+                " set tag 110",
+                "router ospf 1",
+                " redistribute eigrp 100 subnets route-map EIGRP-TO-OSPF",
+                "router eigrp 100",
+                " redistribute ospf 1 metric 100000 10 255 1 1500 route-map OSPF-TO-EIGRP"
+              ],
+              "R3": [
+                "route-map EIGRP-TO-OSPF deny 10",
+                " match tag 110",
+                "route-map EIGRP-TO-OSPF permit 20",
+                " set tag 90",
+                "route-map OSPF-TO-EIGRP deny 10",
+                " match tag 90",
+                "route-map OSPF-TO-EIGRP permit 20",
+                " set tag 110",
+                "router ospf 1",
+                " redistribute eigrp 100 subnets route-map EIGRP-TO-OSPF",
+                "router eigrp 100",
+                " redistribute ospf 1 metric 100000 10 255 1 1500 route-map OSPF-TO-EIGRP"
+              ]
+            },
+            "required_syntax_elements": [
+              "deny 10",
+              "match tag",
+              "permit 20",
+              "set tag",
+              "subnets route-map",
+              "metric 100000 10 255 1 1500 route-map"
+            ],
+            "verification_commands": [
+              "show route-map",
+              "show ip ospf database external",
+              "show ip route 10.50.0.0",
+              "show ip route 172.16.0.0",
+              "show ip eigrp topology 172.16.0.0/24"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring the route-maps on only `R2` and forgetting `R3` (leaving an open loop path through `R3`).",
+              "Omitting `permit 20` after `deny 10`, causing the implicit deny at the end of the route-map to drop all valid routes.",
+              "Swapping tags (`match tag 90` inside `EIGRP-TO-OSPF` instead of `match tag 110`), which blocks nothing or drops native routes.",
+              "Omitting `subnets` under OSPF or the 5-part seed metric under EIGRP."
+            ],
+            "grading_instructions": "Award full credit if BOTH `R2` and `R3` define symmetric `deny 10` (`match tag`) + `permit 20` (`set tag`) route-maps for both directions and attach them to `redistribute eigrp 100 subnets` and `redistribute ospf 1 metric ...`. Deduct 40% if applied to only one ASBR, 30% if `permit 20` is missing, and 20% if tags are mismatched between the two directions."
+          }
+        },
+        {
+          "id": "B2.2-LAB2",
+          "title": "Fix Suboptimal Domain-Hopping via OSPF & EIGRP Administrative Distance Tuning",
+          "difficulty": "Expert",
+          "scenario": "Even after symmetric route-tagging is deployed on `R2` and `R3` in the dual-ASBR topology (`R1` EIGRP <-> `R2`/`R3` ASBRs <-> `R4` OSPF), `R3` is still routing traffic bound for `PC1` (`10.50.0.0/24`, injected into EIGRP at `R1` as `D EX`) inefficiently through `R4 -> R2 -> R1` instead of taking the direct EIGRP link `R3 -> R1`. Inspection confirms `O E2` (AD 110) from `R4` is beating `D EX` (AD 170) from `R1` in `R3`'s local RIB. Resolve this suboptimal routing cleanly on both `R2` and `R3` without altering internal EIGRP (90) or internal OSPF (110) route preference.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.50.0.10/24)\"] --> R1[\"R1 (EIGRP AS 100: D EX 10.50.0.0/24 AD 170)\"]\n    R1 -->|\"Direct Link (Preferred)\"| R3[\"R3 (ASBR 2: Picks O E2 AD 110 Over D EX 170)\"]\n    R1 --> R2[\"R2 (ASBR 1: Redistributes D EX to O E2)\"]\n    R2 -->|\"O E2 AD 110\"| R4[\"R4 (OSPF Area 0)\"]\n    R4 -->|\"O E2 AD 110\"| R3",
+          "task_requirements": [
+            "Raise the Administrative Distance of OSPF external routes (`O E1`, `O E2`, `O N1`, `O N2`) to `175` on BOTH `R2` and `R3` (`distance ospf external 175`) while leaving OSPF intra-area (`110`) and inter-area (`110`) AD unchanged.",
+            "Confirm you do NOT rely on `distance <ad> <ip> <mask> <acl>` under `router eigrp 100` (which IOS ignores for `D EX` routes).",
+            "Verify on `R3` that `show ip route 10.50.0.0` installs the direct EIGRP `D EX` path via `R1` (`10.1.13.1`) with AD `170` instead of the suboptimal OSPF `O E2` path via `R4`.",
+            "Verify on both `R2` and `R3` via `show ip route 192.168.50.0` that `D EX` (`AD 170`) is preferred over `O E2` (`AD 175`) and no domain-hopping occurs."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": {
+              "R2": [
+                "router ospf 1",
+                " distance ospf external 175"
+              ],
+              "R3": [
+                "router ospf 1",
+                " distance ospf external 175"
+              ]
+            },
+            "required_syntax_elements": [
+              "router ospf 1",
+              "distance ospf external 175"
+            ],
+            "verification_commands": [
+              "show ip protocols",
+              "show ip route 10.50.0.0",
+              "show ip route ospf",
+              "traceroute 10.50.0.10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `distance 175` globally under `router ospf 1` without `ospf external`, which demotes internal OSPF routes (`O`, `O IA`) to AD 175 too.",
+              "Attempting `distance <ad> <src> <mask> <acl>` under `router eigrp 100` (IOS ignores per-source AD on EIGRP external `D EX` prefixes).",
+              "Applying `distance ospf external 175` on `R3` only while omitting `R2` (creating asymmetric suboptimal routing on failover)."
+            ],
+            "grading_instructions": "Award full credit when `distance ospf external 175` (or another value >170, e.g., 171–199) is configured under `router ospf 1` on BOTH `R2` and `R3`, preserving OSPF internal AD `110` and EIGRP internal/external ADs `90`/`170`. Deduct 50% if global `distance 175` is used without `ospf external` (breaking internal OSPF AD 110), 100% if an ineffective per-neighbor `distance` command is placed under `router eigrp 100`, and 25% if applied to only one ASBR."
+          }
+        }
+      ]
+    },
+    {
+      "id": "B2.3",
+      "title": "Selective Redistribution with Route-Maps & Prefix-Lists",
+      "page_range": {
+        "book": "N/A (CCNP Advanced Notes)",
+        "pdf": "Chapter18_Redistribution.pdf (pp. 10-12)"
+      },
+      "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Prefix-List (`ip prefix-list`) vs. Standard/Extended ACL Matching in Redistribution",
+        "Route-Map Evaluation Logic (Implicit Deny, Empty `permit`, `match` AND/OR Semantics)",
+        "Setting Granular Attributes (`set metric`, `set metric-type`, `set tag`) & Connected Interface Filtering",
+        "Verification Workflow (`show route-map`, `show ip prefix-list`, `show ip ospf database external`)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Airport Customs Multi-Lane Inspection Rules",
+          "story": "Think of a **Prefix-List** as a precision passport scanner that checks both the traveler's nationality (network prefix) and exact visa duration (`ge`/`le` subnet mask length)—something an old paper ACL guest list struggles to express cleanly. A **Route-Map** is the full customs checkpoint rulebook arranged in numbered lanes (`seq 10`, `seq 20`, `seq 30`).\n\nEach traveler walks up to Lane 10 first: if their passport matches the `match` criteria and Lane 10 says `deny`, they are turned away immediately without checking Lane 20. If Lane 10 says `permit` and matches, customs stamps their passport with special instructions (`set metric`, `set tag`, `set metric-type`) and waves them through—**stopping evaluation right there**. And if a traveler walks past *every* numbered lane without matching any rule, the unwritten locked door at the end (**implicit deny all**) blocks them unless you explicitly add an empty `permit` lane at the bottom!"
+        },
+        "what_it_is": "In production networks, blind full-table redistribution (`redistribute ospf 1` or `redistribute connected subnets`) leaks internal transit subnets, management loopbacks, and unwanted prefixes across domains. Selective redistribution pairs IP Prefix-Lists (or ACLs) with multi-sequence Route-Maps to filter exact prefixes and mask lengths, apply per-prefix seed metrics, OSPF E1/E2 types, and loop-prevention tags, and restrict connected-interface injection.",
+        "diagram_mermaid": "flowchart TD\n    R1[\"R1 (RIB Prefix + Mask)\"] --> S1[\"S1 (Seq 10: deny MATCH TAG_90)\"]\n    S1 -->|\"Matches Tag 90\"| D1[\"DROP (Do Not Redistribute)\"]\n    S1 -->|\"No Match\"| R2[\"R2 (Seq 20: permit MATCH PFX_CORP)\"]\n    R2 -->|\"Matches 10.10.0.0/16 ge 24\"| A1[\"ALLOW + set metric-type type-1 + set tag 110\"]\n    R2 -->|\"No Match\"| R3[\"R3 (Seq 30: permit MATCH PFX_DMZ)\"]\n    R3 -->|\"Matches 172.16.0.0/16 le 24\"| A2[\"ALLOW + set metric 50 + set tag 110\"]\n    R3 -->|\"No Match\"| PC1[\"PC1 / Implicit Deny: DROP Remaining Prefixes\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Prefix-Lists vs. ACLs for Route Matching\n\nWhen performing selective redistribution, **IP Prefix-Lists (`ip prefix-list`)** are strongly preferred over standard or extended ACLs because prefix-lists match both the **network prefix** and an exact **subnet mask length range** (`ge` / `le`), and use a fast internal radix-tree lookup:\n\n| Feature | Standard ACL | Extended ACL (in Route-Map / Distribute-List) | IP Prefix-List (`ip prefix-list`) |\n| :--- | :--- | :--- | :--- |\n| **Matches Network + Exact Mask?** | **No** (prefix/wildcard only) | **Yes** (source = prefix, dest = mask) | **Yes** (native prefix + `ge` / `le` mask range) |\n| **Readability & Editing** | Poor for CIDR ranges | Confusing (BGP vs IGP syntax differs!) | **High** (explicit sequence numbers & mask bounds) |\n| **Default Implicit Action** | `deny any` | `deny ip any any` | `deny 0.0.0.0/0 le 32` |\n\n**Prefix-List `ge` / `le` Rules:**\n* `ip prefix-list ALLOWED seq 10 permit 10.10.0.0/16` -> Matches **only** the exact `/16` prefix `10.10.0.0/16`.\n* `ip prefix-list ALLOWED seq 20 permit 172.16.0.0/16 ge 24 le 26` -> Matches any `/24`, `/25`, or `/26` subnet inside `172.16.0.0/16` (does **not** match `172.16.0.0/16` itself).\n* `ip prefix-list DEFAULT_ONLY seq 5 permit 0.0.0.0/0` -> Matches **only** the default route `0.0.0.0/0`.\n* `ip prefix-list ALL_ROUTES seq 5 permit 0.0.0.0/0 le 32` -> Matches **every** IPv4 prefix (`0` to `32` bits).\n\n### Route-Map Evaluation Semantics (Top-Down First-Match)\n\nA `route-map` is an ordered policy script evaluated **top-down** by sequence number (`seq 10`, `seq 20`, ...). The **first** matching sequence determines the outcome (`permit` or `deny`), and evaluation stops immediately:\n\n1. **Boolean `OR` vs. `AND` Inside a Sequence:**\n   * Multiple values on the **same `match` line** = **Logical `OR`** (e.g., `match ip address prefix-list NET_A NET_B` matches if **either** `NET_A` or `NET_B` matches).\n   * Separate **`match` lines** in the same sequence = **Logical `AND`** (e.g., `match ip address prefix-list NET_A` AND `match route-type external` requires **both** to match).\n2. **`deny` Sequence Trap:** If a `route-map` sequence is `deny 10` and references a `prefix-list` with a `permit` entry (e.g., `ip prefix-list LOOPBACK permit 192.168.100.1/32`), the `route-map deny 10` **blocks** `192.168.100.1/32`! Never put a `deny` inside the `prefix-list` *and* a `deny` in the `route-map` (double-negative logic).\n3. **Implicit `deny` at the End:** Every `route-map` ends with an implicit `deny`! If you want remaining routes to be redistributed, you **must** add a final empty `route-map <NAME> permit 99` sequence (an empty `permit` with no `match` clause matches everything).\n4. **Protocol-Specific `match` Clauses:**\n   * `match route-type external type-1` (or `type-2`, `internal`, `nssa-external`): Filters OSPF routes by LSA type.\n   * `match tag <value>`: Matches routes carrying a specific 32-bit route tag.\n   * `match interface <int>`: Matches connected routes on a specific interface (commonly used with `redistribute connected`).\n\n### End-to-End Selective Redistribution Configuration & Verification\n\nSuppose an ASBR (`R2`) must redistribute EIGRP AS 100 into OSPF Area 0 while:\n* Blocking `Loopback0` (`192.168.255.2/32`).\n* Allowing only `/24`–`/26` subnets in `10.10.0.0/16` as **`O E1`** with metric `50` and `tag 100`.\n* Allowing `172.16.0.0/16` exact `/16` as **`O E2`** with metric `100` and `tag 200`.\n* Dropping all other EIGRP prefixes.\n\n```ios\nip prefix-list PL_BLOCK_LO0 seq 5 permit 192.168.255.2/32\n!\nip prefix-list PL_CORP_SUBNETS seq 10 permit 10.10.0.0/16 ge 24 le 26\n!\nip prefix-list PL_LEGACY_SUMMARY seq 10 permit 172.16.0.0/16\n!\nroute-map RM_EIGRP_TO_OSPF deny 10\n match ip address prefix-list PL_BLOCK_LO0\n!\nroute-map RM_EIGRP_TO_OSPF permit 20\n match ip address prefix-list PL_CORP_SUBNETS\n set metric 50\n set metric-type type-1\n set tag 100\n!\nroute-map RM_EIGRP_TO_OSPF permit 30\n match ip address prefix-list PL_LEGACY_SUMMARY\n set metric 100\n set metric-type type-2\n set tag 200\n!\nrouter ospf 1\n redistribute eigrp 100 subnets route-map RM_EIGRP_TO_OSPF\n```\n\nVerifying prefix-list hit counts and route-map matches on `R2`:\n\n```text\nR2# show ip prefix-list\nip prefix-list PL_BLOCK_LO0: 1 entries\n   seq 5 permit 192.168.255.2/32\nip prefix-list PL_CORP_SUBNETS: 1 entries\n   seq 10 permit 10.10.0.0/16 ge 24 le 26\nip prefix-list PL_LEGACY_SUMMARY: 1 entries\n   seq 10 permit 172.16.0.0/16\n\nR2# show route-map RM_EIGRP_TO_OSPF\nroute-map RM_EIGRP_TO_OSPF, deny, sequence 10\n  Match clauses:\n    ip address prefix-lists: PL_BLOCK_LO0\n  Set clauses:\n  Policy routing matches: 0 packets, 0 bytes\nroute-map RM_EIGRP_TO_OSPF, permit, sequence 20\n  Match clauses:\n    ip address prefix-lists: PL_CORP_SUBNETS\n  Set clauses:\n    metric 50\n    metric-type type-1\n    tag 100\n  Policy routing matches: 0 packets, 0 bytes\nroute-map RM_EIGRP_TO_OSPF, permit, sequence 30\n  Match clauses:\n    ip address prefix-lists: PL_LEGACY_SUMMARY\n  Set clauses:\n    metric 100\n    metric-type type-2\n    tag 200\n  Policy routing matches: 0 packets, 0 bytes\n```\n\nBecause `RM_EIGRP_TO_OSPF` has no trailing catch-all `permit` sequence, any EIGRP prefix not matched by `seq 10`–`30` hits the implicit `deny` at the end and is excluded from OSPF.\n\n### Standard vs. Extended ACLs in Redistribution & Distribute-Lists\n\nAlthough `ip prefix-list` is the modern standard, legacy IOS configs and exam questions still test **Extended ACLs** inside `route-map` or `distribute-list` statements, where the syntax behaves very differently from data-plane packet filtering:\n* **In a `route-map` (`match ip address <ext-acl>`):** The *source* field matches the **network address**, and the *destination* field matches the **wildcard of the network** (ignoring mask length—use a prefix-list instead!).\n* **In a BGP `distribute-list`:** An Extended ACL's *source* field matches the **prefix**, and its *destination* field matches the **subnet mask** (e.g., `access-list 101 permit ip 10.10.0.0 0.0.255.255 255.255.255.0 0.0.0.0`).\n* **In an IGP `distribute-list <acl> in/out`:** The *source* field in an Extended ACL matches the **advertising neighbor's IP**, and the *destination* field matches the **prefix**! Because of these three conflicting interpretations, always prefer **`ip prefix-list`** whenever possible.\n\n### Verifying Policy Impact Before & After Applying Route-Maps\n\nBefore applying a `route-map` to a live production ASBR, verify which routes are currently in the RIB (`show ip route eigrp`), inspect `show ip ospf database external` for existing tags and metric types, and after applying `redistribute eigrp 100 subnets route-map RM_EIGRP_TO_OSPF`, confirm on a downstream OSPF neighbor (`R1`) that blocked loopbacks (`192.168.255.2/32`) are absent while permitted prefixes appear with the exact expected `E1`/`E2` metric and tag.",
+        "exam_traps": [
+          "Writing `ip prefix-list PL_DENY deny 192.168.99.0/24` inside a `route-map ... deny 10` sequence—the `deny` in the prefix-list means 'not matched by seq 10', so the packet falls through to `seq 20 permit` and gets **permitted** (double-negative trap)!",
+          "Forgetting that `0.0.0.0/0` in a prefix-list without `le 32` matches **only** the default route (`0.0.0.0/0`), not all IPv4 routes.",
+          "Putting two `match` statements on **separate lines** expecting an `OR`—separate `match` lines in the same `route-map` sequence are evaluated as logical **`AND`**; multiple items on the **same** line are **`OR`**.",
+          "Omitting a trailing empty `route-map <NAME> permit 99` when you only intended to block one prefix—the implicit `deny` at the end of the route-map will drop all other routes.",
+          "Confusing `ip prefix-list 10.0.0.0/8 ge 24` with 'match `/8` and `/24`+'—`ge 24` excludes `/8` through `/23` and matches only `/24` through `/32`."
+        ],
+        "key_takeaways": [
+          "IP Prefix-Lists match both network address and mask length (`ge`/`le`), making them superior to ACLs for selective route redistribution.",
+          "`0.0.0.0/0` matches only the default route; `0.0.0.0/0 le 32` matches all IPv4 prefixes.",
+          "Route-maps evaluate top-down, first-match; always end with an empty `permit` sequence if unmatched routes should still be redistributed.",
+          "Multiple items on the same `match` line = `OR`; separate `match` lines in the same sequence = `AND`.",
+          "Always use `permit` inside an ACL/prefix-list referenced by a `route-map deny` sequence to avoid double-negative filtering bugs.",
+          "Use `route-map` `set` clauses during redistribution to simultaneously assign per-prefix `metric`, `metric-type`, and `tag`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "B2.3-Q1",
+          "source": "bonus_enarsi_generated",
+          "question": "Examine the prefix-list configured on an ASBR for selective redistribution into OSPF. Which prefix from the routing table matches `ip prefix-list PFX_CORP seq 5 permit 10.10.0.0/16 ge 24 le 26`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "ip prefix-list PFX_CORP seq 5 permit 10.10.0.0/16 ge 24 le 26",
+          "options": {
+            "A": "10.10.0.0/16",
+            "B": "10.10.4.64/26",
+            "C": "10.10.5.0/28",
+            "D": "10.20.1.0/24"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`10.10.0.0/16 ge 24 le 26` checks two conditions: (1) the first 16 bits must match `10.10`, and (2) the prefix length must be between `/24` and `/26` inclusive. `10.10.4.64/26` matches `10.10` in the first 16 bits and has a `/26` mask within `[24, 26]`.",
+          "why_others_fail": {
+            "A": "`10.10.0.0/16` has mask length `/16`, which fails the `ge 24` minimum mask-length constraint.",
+            "C": "`10.10.5.0/28` has mask length `/28`, which fails the `le 26` maximum mask-length constraint.",
+            "D": "`10.20.1.0/24` has `/24` length, but fails the initial `10.10.0.0/16` bit-pattern match (`10.20` != `10.10`)."
+          }
+        },
+        {
+          "id": "B2.3-Q2",
+          "source": "bonus_enarsi_generated",
+          "question": "An engineer modifies a redistribution route-map so sequence 10 denies `192.168.99.0/24` and sequence 20 uses `ip prefix-list ALL_OTHERS seq 5 permit 0.0.0.0/0` to allow every remaining EIGRP route into OSPF. After applying the policy, only `0.0.0.0/0` (if present) is redistributed and all `/24` corporate subnets vanish from OSPF. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "ip prefix-list PFX_BLOCK seq 5 permit 192.168.99.0/24\nip prefix-list ALL_OTHERS seq 5 permit 0.0.0.0/0\n!\nroute-map RM_FILTER deny 10\n match ip address prefix-list PFX_BLOCK\nroute-map RM_FILTER permit 20\n match ip address prefix-list ALL_OTHERS",
+          "options": {
+            "A": "`0.0.0.0/0` without `le 32` matches **only** an exact `/0` default route; `0.0.0.0/0 le 32` is required to match all IPv4 prefixes.",
+            "B": "`0.0.0.0/0` in a prefix-list acts as a `deny any` when placed in sequence 20.",
+            "C": "Prefix-lists cannot match `/24` subnets unless `ge 24` is explicitly added to `0.0.0.0/0`.",
+            "D": "Sequence 10 matched `PFX_BLOCK` using `permit`, which inverted the route-map `deny 10` logic."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In Cisco IOS prefix-lists, omitting `ge` and `le` requires an **exact** prefix-length match. Therefore `0.0.0.0/0` alone matches *only* the default route (`0.0.0.0/0`). To match any IPv4 prefix of any mask length, you must write `0.0.0.0/0 le 32` (or omit the `match` clause in `permit 20`).",
+          "why_others_fail": {
+            "B": "`0.0.0.0/0` is a valid permit entry for the `/0` default route, not a `deny any`.",
+            "C": "`0.0.0.0/0 le 32` matches all prefix lengths from `/0` through `/32` without needing `ge 24`.",
+            "D": "Using `permit` inside the referenced `ip prefix-list` paired with `route-map ... deny 10` is the standard, correct way to specify which prefixes to deny in the route-map."
+          }
+        },
+        {
+          "id": "B2.3-Q3",
+          "source": "bonus_enarsi_generated",
+          "question": "Analyze the route-map snippet below applied to `redistribute eigrp 100 subnets route-map RM_POLICY` under `router ospf 1`. Which two statements accurately describe how IOS evaluates a prefix against `RM_POLICY`? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": "route-map RM_POLICY permit 10\n match ip address prefix-list PFX_A PFX_B\n match tag 50\n set metric 40\n set metric-type type-1\nroute-map RM_POLICY permit 20\n match ip address prefix-list PFX_C\n set metric 80",
+          "options": {
+            "A": "Sequence 10 matches if a prefix matches (`PFX_A` OR `PFX_B`) AND carries `tag 50`.",
+            "B": "Sequence 10 matches only if a prefix matches `PFX_A` AND `PFX_B` simultaneously on the same line.",
+            "C": "If a prefix matches sequence 10, IOS sets metric 40 / E1 and continues to sequence 20 to also apply metric 80.",
+            "D": "Any EIGRP prefix matching neither sequence 10 nor sequence 20 is blocked by the route-map's implicit `deny all`.",
+            "E": "Because `PFX_A` and `PFX_B` are on the same line, sequence 10 matches `PFX_A` OR `PFX_B` OR `tag 50`."
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "Inside a route-map sequence, multiple items on the **same `match` line** (`PFX_A PFX_B`) are evaluated with logical **OR**, whereas **separate `match` lines** (`match ip address ...` + `match tag 50`) are evaluated with logical **AND**. Evaluation stops on the first matching sequence, and any unmatched prefix hits the trailing **implicit deny**.",
+          "why_others_fail": {
+            "B": "Multiple prefix-lists/ACLs listed on a single `match` line are ORed, not ANDed.",
+            "C": "Route-maps use top-down first-match semantics (without `continue`); once sequence 10 matches, evaluation terminates immediately.",
+            "E": "Separate `match` lines are always ANDed together, so `tag 50` is mandatory in addition to matching `PFX_A` or `PFX_B`."
+          }
+        },
+        {
+          "id": "B2.3-Q4",
+          "source": "bonus_enarsi_generated",
+          "question": "An administrator wants to redistribute all connected subnets EXCEPT Loopback0 (`192.168.255.2/32`) into OSPF using `redistribute connected subnets route-map RM_NO_LO0`. After entering the config below, NO connected routes appear in OSPF. What caused this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "route-map RM_NO_LO0 deny 10\n match interface Loopback0\n!\nrouter ospf 1\n redistribute connected subnets route-map RM_NO_LO0",
+          "options": {
+            "A": "`match interface Loopback0` is unsupported in OSPF route-maps.",
+            "B": "Because `RM_NO_LO0` has no trailing `permit` sequence (e.g., `route-map RM_NO_LO0 permit 20`), all non-Loopback0 connected interfaces hit the implicit `deny any`.",
+            "C": "`redistribute connected` requires `default-metric` when paired with a route-map.",
+            "D": "Loopback0 is `/32`, which cannot be matched in `route-map` unless `subnets` is placed inside the route-map."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Every route-map ends with an implicit `deny all`. Sequence 10 explicitly denies `Loopback0`, and because no `route-map RM_NO_LO0 permit 20` follows, every other connected interface falls into the implicit deny and is dropped.",
+          "why_others_fail": {
+            "A": "`match interface` is the canonical IOS mechanism for filtering `redistribute connected` inside a route-map.",
+            "C": "OSPF already defaults to seed metric `20` for connected redistribution and never requires `default-metric`.",
+            "D": "`subnets` belongs on `redistribute connected subnets`, never inside a `route-map`."
+          }
+        },
+        {
+          "id": "B2.3-Q5",
+          "source": "bonus_enarsi_generated",
+          "question": "Which two statements accurately describe route-matching options when filtering selective redistribution in Cisco IOS-XE? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A standard ACL referenced in a redistribution route-map matches only the network address bits and cannot differentiate between `10.1.0.0/16` and `10.1.0.0/24`.",
+            "B": "An IP prefix-list supports `ge` and `le` mask-length operators and uses fast trie/hash lookup.",
+            "C": "An extended ACL in redistribution matches `source = next-hop IP` and `destination = prefix`, making subnet mask matching impossible.",
+            "D": "Creating an empty `route-map FILTER deny 10` with no `match` statement skips sequence 10 and passes all routes to sequence 20.",
+            "E": "An IP prefix-list `10.0.0.0/8` without `ge` or `le` automatically permits all `/24` subnets inside `10.0.0.0/8`."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Standard ACLs evaluate only address bits (ignoring prefix length, so they cannot separate `/16` from `/24`), whereas `ip prefix-list` uses trie/hash indexing and cleanly checks both network bits and `ge`/`le` mask-length boundaries.",
+          "why_others_fail": {
+            "C": "In redistribution route-maps, an extended ACL's *source* field matches the network prefix and its *destination* field matches the **subnet mask** (not next-hop IP), though syntax is unintuitive compared to prefix-lists.",
+            "D": "An empty `route-map FILTER deny 10` with no `match` clause matches **everything** and immediately denies all routes.",
+            "E": "Without `ge`/`le`, `10.0.0.0/8` matches *only* the exact `/8` supernet `10.0.0.0/8`, never `/24` subnets."
+          }
+        },
+        {
+          "id": "B2.3-Q6",
+          "source": "bonus_enarsi_generated",
+          "question": "An engineer wants to redistribute OSPF Type-1 external routes (`O E1`) that match prefix-list `PL_BRANCH` (`10.20.0.0/16 ge 24 le 24`) into EIGRP, while blocking all other OSPF routes. Which route-map configuration accomplishes this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`route-map RM_FILTER permit 10` with `match ip address prefix-list PL_BRANCH` and `match route-type external type-1` on separate lines.",
+            "B": "`route-map RM_FILTER permit 10` with `match ip address prefix-list PL_BRANCH` followed by `route-map RM_FILTER permit 20` with `match route-type external type-1`.",
+            "C": "`route-map RM_FILTER deny 10` with `match route-type external type-2` followed by `route-map RM_FILTER permit 20`.",
+            "D": "`route-map RM_FILTER permit 10` with `match ip address prefix-list PL_BRANCH` and a trailing `route-map RM_FILTER permit 99`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Two `match` statements on separate lines within the **same** `route-map` sequence are evaluated with logical **AND**, requiring the prefix to match both `PL_BRANCH` AND `external type-1`. Unmatched routes hit the implicit `deny` at the end.",
+          "why_others_fail": {
+            "B": "Putting the two `match` clauses in separate sequences (`10` and `20`) creates a logical **OR**, permitting any `PL_BRANCH` route (even internal) and any `E1` route (even outside `10.20.0.0/16`).",
+            "C": "This would permit internal OSPF routes and `E1` routes for **all** prefixes, not just `PL_BRANCH`.",
+            "D": "This ignores the `E1` requirement and the trailing `permit 99` allows all other OSPF routes through."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "B2.3-LAB1",
+          "title": "Granular Prefix-List & Route-Map Policy Redistribution on an Enterprise ASBR",
+          "difficulty": "Advanced",
+          "scenario": "Boundary router `R2` connects EIGRP AS 100 (`R1` -> `S1` -> `PC1`) to OSPF Area 0 (`R3`). `R1` advertises five EIGRP prefixes: `10.10.1.0/24`, `10.10.2.0/24`, `10.10.99.0/24` (quarantine LAN), `172.16.10.0/26`, and `172.16.20.0/29`. Additionally, `R2` has two connected interfaces not in OSPF: `GigabitEthernet0/2` (`172.31.1.0/24` DMZ) and `Loopback0` (`192.168.255.2/32`). Configure selective redistribution into OSPF Process 1 on `R2` using prefix-lists and route-maps according to strict security and metric policies.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.10.1.10/24)\"] --> S1[\"S1 (Branch Access)\"]\n    S1 --> R1[\"R1 (EIGRP AS 100)\"]\n    R1 -->|\"Gi0/0\"| R2[\"R2 (ASBR: Selective Redistribution)\"]\n    R2 -->|\"Gi0/1 - OSPF Area 0\"| R3[\"R3 (OSPF Core)\"]",
+          "task_requirements": [
+            "Block `10.10.99.0/24` from entering OSPF using `ip prefix-list PFX-BLOCK` and a `deny 10` sequence in `route-map RM-EIGRP-TO-OSPF`.",
+            "Permit `10.10.0.0/16` `/24` subnets (`ge 24 le 24`, matching `10.10.1.0/24` and `10.10.2.0/24`) in `seq 20` of `RM-EIGRP-TO-OSPF`, setting `metric 50`, `metric-type type-1` (`E1`), and `tag 100`.",
+            "Permit `172.16.0.0/16` subnets between `/24` and `/28` (`ge 24 le 28`, matching `172.16.10.0/26` while excluding `172.16.20.0/29`) in `seq 30` of `RM-EIGRP-TO-OSPF`, setting `metric 100`, `metric-type type-2` (`E2`), and `tag 100`.",
+            "Create `route-map RM-CONN-TO-OSPF` matching ONLY `interface GigabitEthernet0/2` (`172.31.1.0/24`), excluding `Loopback0`, and apply both policies under `router ospf 1` with `subnets`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": {
+              "R2": [
+                "ip prefix-list PFX-BLOCK seq 5 permit 10.10.99.0/24",
+                "ip prefix-list PFX-CORP seq 5 permit 10.10.0.0/16 ge 24 le 24",
+                "ip prefix-list PFX-PARTNER seq 5 permit 172.16.0.0/16 ge 24 le 28",
+                "route-map RM-EIGRP-TO-OSPF deny 10",
+                " match ip address prefix-list PFX-BLOCK",
+                "route-map RM-EIGRP-TO-OSPF permit 20",
+                " match ip address prefix-list PFX-CORP",
+                " set metric 50",
+                " set metric-type type-1",
+                " set tag 100",
+                "route-map RM-EIGRP-TO-OSPF permit 30",
+                " match ip address prefix-list PFX-PARTNER",
+                " set metric 100",
+                " set metric-type type-2",
+                " set tag 100",
+                "route-map RM-CONN-TO-OSPF permit 10",
+                " match interface GigabitEthernet0/2",
+                "router ospf 1",
+                " redistribute eigrp 100 subnets route-map RM-EIGRP-TO-OSPF",
+                " redistribute connected subnets route-map RM-CONN-TO-OSPF"
+              ]
+            },
+            "required_syntax_elements": [
+              "ip prefix-list",
+              "ge 24 le 24",
+              "ge 24 le 28",
+              "deny 10",
+              "set metric 50",
+              "set metric-type type-1",
+              "set tag 100",
+              "match interface GigabitEthernet0/2",
+              "redistribute eigrp 100 subnets route-map",
+              "redistribute connected subnets route-map"
+            ],
+            "verification_commands": [
+              "show ip prefix-list detail",
+              "show route-map RM-EIGRP-TO-OSPF",
+              "show route-map RM-CONN-TO-OSPF",
+              "show ip ospf database external",
+              "show ip route ospf"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `le 32` instead of `le 28` on `172.16.0.0/16`, accidentally leaking `172.16.20.0/29` into OSPF.",
+              "Forgetting `subnets` on `redistribute eigrp 100` or `redistribute connected`.",
+              "Adding an unrestricted trailing `permit 99` to `RM-EIGRP-TO-OSPF` (which would leak `172.16.20.0/29` instead of letting the implicit deny drop it).",
+              "Using `0.0.0.0/0` without `le 32` or standard ACLs unable to enforce `/24`–`/28` mask bounds."
+            ],
+            "grading_instructions": "Full credit requires exact prefix-list mask bounds (`10.10.99.0/24`, `10.10.0.0/16 ge 24 le 24` or equivalent exact matches, and `172.16.0.0/16 ge 24 le 28`), proper `deny 10` before `permit 20`/`30` with no catch-all `permit` leaking `/29`, accurate `set metric`/`set metric-type`/`set tag` clauses, `match interface GigabitEthernet0/2` for connected redistribution, and `subnets` on both `redistribute` commands. Deduct 25% for mask-length leaks (`/29` allowed), 25% for missing `subnets`, and 20% for missing `RM-CONN-TO-OSPF` filtering."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,739 @@
+{
+  "chapter_id": "B1",
+  "part": "Bonus Track — ENARSI",
+  "title": "MPLS Architecture & Label Switching",
+  "page_range": {
+    "book": "N/A (CCNP Advanced Notes)",
+    "pdf": "Chapter8_MPLS.pdf (pp. 1-41)"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": false,
+    "track": "bonus_enarsi",
+    "domains": [
+      "Bonus ENARSI Track (Supplementary to ENCOR v1.2)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter8_MPLS.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "B1.1",
+      "title": "MPLS Fundamentals & Architecture",
+      "page_range": {
+        "book": "N/A (CCNP Advanced Notes)",
+        "pdf": "Chapter8_MPLS.pdf (pp. 1-19, 36-37)"
+      },
+      "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "MPLS as a Layer 2.5 Shim Technology & BGP-Free Core",
+        "Router Roles: CE, PE (Ingress/Egress LER), and P (Core LSR)",
+        "Label Switched Path (LSP) & Forwarding Equivalence Class (FEC)",
+        "Overlay vs. Peer-to-Peer VPN Models & MPLS Applications (L3VPN, AToM, VPLS, TE)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Airport Express Baggage Routing Tags Bypassing Customs at Layovers",
+          "story": "Imagine a multinational package courier moving crates from Boston to Tokyo through three intermediate sorting hubs. Without express tagging, every single sorting hub along the route has to crack open the manifest, read the recipient's street address, look up international postal treaties (a full Internet BGP routing table), and figure out which flight goes next.\n\nWith **MPLS**, the origin departure desk (the **Ingress PE / LER**) checks the full street address **once**, slaps a simple neon color-coded routing sticker (`Label 24`) onto the crate, and sends it down the conveyor belt. Every mid-route sorting warehouse (**P / Core LSR**) never opens the manifest or knows anything about Boston or Tokyo street addresses (a **BGP-free core**)—workers simply scan the neon sticker, trade it for the next hub's sticker, and toss the crate onto the matching plane until the arrival desk (**Egress PE / LER**) peels off the last sticker and hands the crate to the local courier (**CE**)."
+        },
+        "what_it_is": "Multiprotocol Label Switching (MPLS, RFC 3031) is a Layer 2.5 packet-forwarding architecture that inserts a compact 32-bit label shim between Layer 2 and Layer 3 headers so core routers switch packets by fixed-length label lookups rather than full IP routing lookups. In service provider and large enterprise cores, MPLS enables a BGP-free core, scalable Peer-to-Peer L3VPNs (using VRFs, Route Distinguishers, and Route Targets), Layer 2 pseudowires (AToM/VPLS), and MPLS Traffic Engineering with sub-50ms Fast Reroute.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Site A Host)\"] --> S1[\"S1 (Access Switch)\"]\n    S1 --> CE1[\"R1 (CE1 Unlabeled IP)\"]\n    CE1 -->|\"IPv4 Packet\"| PE1[\"R2 (PE1 / Ingress LER: Push Label)\"]\n    PE1 -->|\"LSP: Label 26\"| P1[\"R3 (P1 / Core LSR: Swap 26 to 36)\"]\n    P1 -->|\"LSP: Label 36\"| PE2[\"R4 (PE2 / Egress LER: Pop Label)\"]\n    PE2 -->|\"IPv4 Packet\"| CE2[\"R5 (CE2 Unlabeled IP)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Why MPLS Exists: From Speed to BGP-Free Core & Unified Services\n\nMultiprotocol Label Switching (MPLS) was originally conceived in the late 1990s to accelerate packet forwarding by replacing longest-prefix-match (LPM) routing lookups with fixed-length, exact-match label lookups—similar to ATM/Frame Relay switching. While modern hardware ASICs (such as Cisco Express Forwarding in TCAM) now perform IP LPM at line rate, MPLS remains the foundational backbone technology for service providers and large enterprises because it decouples **packet forwarding** from **routing awareness** and unifies multiple transport services over a single IP/MPLS core:\n\n1. **BGP-Free Core:** Provider (P) core routers do not need to carry the full Internet routing table (950,000+ IPv4 prefixes) or millions of customer VPN routes. P routers only run an IGP (OSPF or IS-IS) and a label distribution protocol (LDP or RSVP-TE) to reach Provider Edge (PE) loopbacks. Transit forwarding relies solely on the outer MPLS transport label.\n2. **MPLS Layer 3 VPNs (L3VPN):** Combines Virtual Routing and Forwarding (VRF) instances on PE routers with Multiprotocol BGP (MP-BGP VPNv4/VPNv6) to support overlapping customer IPv4/IPv6 address spaces without building full-mesh GRE/IPsec overlay tunnels.\n3. **Layer 2 VPNs & Unified Transport:** Carries Ethernet, Frame Relay, or ATM frames over an IP/MPLS backbone using Pseudowires (EoMPLS / AToM) or multipoint Virtual Private LAN Service (VPLS) and EVPN.\n4. **Traffic Engineering (MPLS-TE) & Fast Reroute (FRR):** Enables explicit, constraint-based path steering (bandwidth reservation, link affinity) and sub-50ms local protection around failed links/nodes, overcoming IGP shortest-path-only limitations.\n\n### MPLS Router Roles & Architecture\n\nMPLS operates as a **Layer 2.5 shim header** inserted between the Layer 2 frame header (Ethernet, PPP, HDLC) and the Layer 3 packet header (IPv4, IPv6). Every router in an MPLS domain plays one of three distinct architectural roles:\n\n| Router Role | Alias | Position in Domain | Control Plane Protocols | Data Plane Action | Aware of Customer/BGP Routes? |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **Ingress LER** | Ingress PE | Edge (IP-to-MPLS boundary) | IGP, LDP, MP-BGP, Customer PE-CE routing | Classifies packet into a **FEC**; **Pushes** 1 or more MPLS labels | **Yes** (holds customer VRFs & BGP) |\n| **Core LSR** | P Router | Interior backbone | IGP + LDP (or RSVP-TE) **only** | Inspects top label in **LFIB**; **Swaps** (or PHP **Pops**) label | **No** (BGP-free core) |\n| **Egress LER** | Egress PE | Edge (MPLS-to-IP boundary) | IGP, LDP, MP-BGP, Customer PE-CE routing | **Pops** remaining label(s) and forwards native IP via VRF/RIB | **Yes** (holds customer VRFs & BGP) |\n\n### Forwarding Equivalence Class (FEC) & Label Switched Path (LSP)\n\nA **Forwarding Equivalence Class (FEC)** is a group of packets that are forwarded in the exact same manner—over the same path and with the same QoS treatment. In standard Frame-Mode MPLS with LDP, each IGP-learned IPv4 prefix (most critically, each PE's `/32` loopback address) represents a distinct FEC.\n\n* **Ingress Classification:** Only the **Ingress LER (PE)** maps an incoming IP packet to a FEC (via its FIB/CEF table or VRF routing table) and imposes the corresponding label stack.\n* **Unidirectional LSPs:** A **Label Switched Path (LSP)** is the sequence of LSRs traversed by packets belonging to a single FEC. Every LSP is strictly **unidirectional**. Forward traffic from `PE1 -> PE2` follows `LSP_12`, while return traffic from `PE2 -> PE1` follows an independent `LSP_21`. Because LDP relies on underlying IGP shortest paths, asymmetric IGP link metrics can cause `LSP_12` and `LSP_21` to traverse completely different physical P routers.\n* **Label Stacking:** MPLS supports an arbitrary stack of 32-bit shim headers. In MPLS L3VPNs, packets carry at least a **two-label stack**:\n  * **Outer (Top) Label:** Transport label distributed by LDP (or RSVP-TE), identifying the **Egress PE's `/32` loopback**. P routers swap only this top label.\n  * **Inner (Bottom) Label:** VPN service label distributed by MP-BGP (`VPNv4`), identifying the **egress VRF** (or specific CE interface) on the Egress PE. The `S` (Bottom-of-Stack) bit is set to `1` on this inner label.\n\n### Overlay VPN vs. Peer-to-Peer VPN vs. MPLS L3VPN\n\nUnderstanding why MPLS L3VPN replaced legacy VPN models is a core ENARSI architecture topic:\n\n| Architecture | Routing Model | Overlapping Customer IPs? | Core Scalability & Management |\n| :--- | :--- | :--- | :--- |\n| **Overlay VPN (GRE / IPsec / Frame Relay)** | Customer routers peer directly over point-to-point virtual circuits; provider core sees only tunnel endpoints | **Yes** (isolated per tunnel) | **Poor** ($N(N-1)/2$ full-mesh tunnels; suboptimal hub-and-spoke routing) |\n| **Shared-Router Peer-to-Peer VPN** | Provider PE routers peer at L3 with customers using a **single shared global routing table** and ACLs | **No** (global RIB collision) | **Poor** (complex per-interface ACLs; zero address isolation) |\n| **MPLS L3VPN** | PE routers isolate each customer into a **VRF** (using Route Distinguishers `RD` and Route Targets `RT`) and exchange routes via MP-BGP | **Yes** (RD makes `VPNv4` prefixes globally unique) | **Excellent** ($O(N)$ peering to PE/RR; BGP-free P core) |\n\n### IOS-XE Configuration & Verification: BGP-Free MPLS Core\n\nBelow is a representative PE (`PE1`) and P (`P1`) configuration demonstrating VRF isolation, MP-BGP VPNv4 peering, and a BGP-free MPLS core:\n\n```ios\n! === PE1 (Ingress/Egress LER) ===\nip cef\nip vrf CUST_A\n rd 65000:100\n route-target export 65000:100\n route-target import 65000:100\n!\ninterface Loopback0\n ip address 10.0.0.1 255.255.255.255\n!\ninterface GigabitEthernet0/0\n description Core Link to P1\n ip address 10.1.12.1 255.255.255.252\n mpls ip\n!\ninterface GigabitEthernet0/1\n description Customer CE1 Link\n ip vrf forwarding CUST_A\n ip address 172.16.1.1 255.255.255.252\n!\nrouter ospf 1\n router-id 10.0.0.1\n network 10.0.0.1 0.0.0.0 area 0\n network 10.1.12.0 0.0.0.3 area 0\n!\nrouter bgp 65000\n bgp log-neighbor-changes\n neighbor 10.0.0.4 remote-as 65000\n neighbor 10.0.0.4 update-source Loopback0\n !\n address-family vpnv4\n  neighbor 10.0.0.4 activate\n  neighbor 10.0.0.4 send-community extended\n exit-address-family\n !\n address-family ipv4 vrf CUST_A\n  neighbor 172.16.1.2 remote-as 65101\n  neighbor 172.16.1.2 activate\n exit-address-family\n\n! === P1 (Core LSR - No BGP, No VRFs) ===\nip cef\nmpls label protocol ldp\nmpls ldp router-id Loopback0 force\n!\ninterface Loopback0\n ip address 10.0.0.2 255.255.255.255\n!\ninterface GigabitEthernet0/0\n ip address 10.1.12.2 255.255.255.252\n mpls ip\n!\ninterface GigabitEthernet0/1\n ip address 10.1.24.1 255.255.255.252\n mpls ip\n!\nrouter ospf 1\n router-id 10.0.0.2\n network 10.0.0.2 0.0.0.0 area 0\n network 10.1.12.0 0.0.0.3 area 0\n network 10.1.24.0 0.0.0.3 area 0\n```\n\nVerifying the BGP-free core on `P1` and the VRF/VPNv4 plane on `PE1`:\n\n```text\nP1# show ip bgp summary\n% BGP not active\n\nP1# show mpls interfaces\nInterface              IP            Tunnel   BGP Static Operational\nGigabitEthernet0/0     Yes (ldp)     No       No  No     Yes\nGigabitEthernet0/1     Yes (ldp)     No       No  No     Yes\n\nP1# show mpls forwarding-table\nLocal      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n16         Pop Label  10.0.0.1/32      42180         Gi0/0      10.1.12.1\n17         Pop Label  10.0.0.4/32      98400         Gi0/1      10.1.24.4\n\nPE1# show bgp vpnv4 unicast all summary\nNeighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd\n10.0.0.4        4        65000      48      45        6    0    0 00:38:12        2\n\nPE1# show ip cef vrf CUST_A 172.16.20.0/24 detail\n172.16.20.0/24, epoch 0, flags [rib defined all labels]\n  recursive via 10.0.0.4 label 29\n    nexthop 10.1.12.2 GigabitEthernet0/0 label 17\n```\n\nNotice how `PE1` imposes a two-label stack (`17` outer transport label toward `10.0.0.4` + `29` inner VPNv4 label), while `P1` has zero BGP state and simply swaps/pops outer label `17`.",
+        "exam_traps": [
+          "Assuming P (Core LSR) routers run BGP to forward customer or Internet packets—P routers run only an IGP + LDP/MPLS and forward strictly by label lookup in the LFIB (BGP-free core).",
+          "Believing an LSP is bidirectional—every LSP is strictly unidirectional; forward and return traffic travel along two separate LSPs that may follow asymmetric paths if IGP metrics differ.",
+          "Confusing which router assigns a packet to a Forwarding Equivalence Class (FEC)—the **Ingress LER (PE)** performs initial IP/VRF classification and pushes the label stack, whereas core LSRs never re-classify FECs.",
+          "Confusing Route Distinguishers (RD) with Route Targets (RT)—an **RD** only makes an overlapping IPv4 prefix globally unique as a 96-bit VPNv4 prefix; **RT** extended communities control VRF import/export policy.",
+          "Summarizing PE `/32` loopback addresses in the core IGP (OSPF/IS-IS)—summarization breaks end-to-end LDP LSP continuity for MP-BGP next-hops and black-holes MPLS L3VPN traffic."
+        ],
+        "key_takeaways": [
+          "MPLS operates as a Layer 2.5 shim header between L2 and L3, enabling protocol-independent transport (IPv4, IPv6, L2 frames via EoMPLS/VPLS/EVPN).",
+          "Ingress and Egress LERs (PE routers) transition traffic between IP/VRF routing and label switching, while Core LSRs (P routers) switch solely on top labels.",
+          "A Forwarding Equivalence Class (FEC) defines packets receiving identical forwarding treatment; an LSP is the unidirectional path across LSRs for that FEC.",
+          "MPLS enables a BGP-free core: P routers hold zero BGP/customer routes and forward using only the outer transport label bound to the Egress PE's `/32` loopback.",
+          "MPLS L3VPNs combine VRF isolation (RD + RT) with MP-BGP VPNv4 to support overlapping customer IP addressing without full-mesh overlay tunnels.",
+          "Never summarize PE `/32` loopbacks in the core IGP; LDP requires exact `/32` FECs to stitch an unbroken end-to-end transport LSP."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "B1.1-Q1",
+          "source": "bonus_enarsi_generated",
+          "question": "A service provider operates an MPLS L3VPN backbone where customer Site A (172.16.10.0/24) communicates with Site B (172.16.20.0/24). You log in to core router P1 and execute `show ip route 172.16.20.0` and `show ip bgp summary`, and neither table contains any customer prefixes or BGP sessions. Yet pings between Site A and Site B succeed across P1. How does P1 forward these transit packets?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "P1# show ip route 172.16.20.0\n% Network not in table\nP1# show ip bgp summary\n% BGP not active\nP1# show mpls forwarding-table\nLocal      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n24         31         10.0.0.4/32      184920        Gi0/1      10.1.24.4",
+          "options": {
+            "A": "P1 performs deep packet inspection on the inner IPv4 header and uses a hidden default route pointing toward PE2.",
+            "B": "P1 inspects only the top MPLS transport label (24) in its LFIB, swaps it to label 31 associated with PE2's loopback FEC (10.0.0.4/32), and forwards the frame without consulting IP routing or BGP.",
+            "C": "P1 strips all MPLS labels, forwards the packet via CEF using PE2's loopback route in the global RIB, and lets PE2 re-impose the VPN label.",
+            "D": "P1 dynamically queries PE1 via LDP on demand to learn the customer's 172.16.20.0/24 prefix and caches it in the global FIB."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In a BGP-free MPLS core, P (Core LSR) routers run only an IGP and LDP/RSVP to reach PE loopbacks. P1 never inspects the inner customer IPv4 header or VPN label; it looks up only the outer top label (24) in its LFIB, swaps it to the downstream label (31) for the egress PE's loopback FEC (10.0.0.4/32), and forwards toward PE2.",
+          "why_others_fail": {
+            "A": "Core LSRs do not perform DPI on inner IP headers and do not rely on a hidden default route; forwarding is strictly label-based via the LFIB.",
+            "C": "Stripping all labels on P1 would expose an unlabeled customer IP packet (or lose the outer label prematurely on a multi-hop core) that P1 cannot route because P1 has no customer VRF routes.",
+            "D": "LDP distributes labels for IGP/connected/static prefixes (such as PE loopbacks), never customer BGP/VPNv4 prefixes, and does not query PE1 on demand for customer IP routes."
+          }
+        },
+        {
+          "id": "B1.1-Q2",
+          "source": "bonus_enarsi_generated",
+          "question": "In an MPLS L3VPN topology (`CE1 -> PE1 -> P1 -> PE2 -> CE2`), which two statements accurately describe the router roles and forwarding tables consulted for transit customer data? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "CE1 classifies unlabeled IP packets into an MPLS Forwarding Equivalence Class (FEC) and pushes the initial VPN service label.",
+            "B": "PE1 (Ingress LER) classifies incoming unlabeled IP packets into a FEC via the VRF FIB/CEF and pushes the MPLS label stack.",
+            "C": "P1 (Core LSR) consults both the global IP RIB and the LFIB on every transit packet to verify the inner destination IP.",
+            "D": "PE2 (Egress LER) removes the remaining MPLS label and uses its LFIB/VRF FIB binding to deliver the unlabeled IP packet to CE2.",
+            "E": "P1 assigns a new Forwarding Equivalence Class (FEC) per hop based on the packet's DSCP value."
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "The Ingress LER (PE1) transitions packets from IP/VRF routing into the MPLS domain by classifying traffic into a FEC via its FIB and pushing labels. The Egress LER (PE2) pops the remaining label and delivers the exposed IP packet using its VRF FIB toward CE2.",
+          "why_others_fail": {
+            "A": "CE routers are standard IP routers completely unaware of MPLS labels and never classify FECs or push labels in an enterprise-SP MPLS L3VPN.",
+            "C": "Core P routers consult strictly the LFIB for labeled transit packets and never perform IP RIB lookups on customer inner IP addresses.",
+            "E": "FEC classification happens once at the Ingress LER upon entering the MPLS domain; core LSRs simply switch based on the top label."
+          }
+        },
+        {
+          "id": "B1.1-Q3",
+          "source": "bonus_enarsi_generated",
+          "question": "A network architect verifies MPLS forwarding between PE1 and PE2 and notices that forward traffic from PE1 to PE2 traverses P1 (`PE1 -> P1 -> PE2`), whereas return traffic from PE2 to PE1 traverses P2 (`PE2 -> P2 -> PE1`). What MPLS architectural principle explains this behavior?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MPLS LSPs are strictly unidirectional, so forward and return traffic travel along two independent LSPs that can follow asymmetric IGP/TE paths.",
+            "B": "MPLS requires symmetric bidirectional LSPs by default, indicating an asymmetric LDP Router ID mismatch on P1.",
+            "C": "PE1 and PE2 are running Cell-Mode MPLS on one direction and Frame-Mode MPLS on the reverse direction.",
+            "D": "A Forwarding Equivalence Class (FEC) automatically binds both source and destination prefixes into a single bidirectional label."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Every Label Switched Path (LSP) is strictly unidirectional from Ingress LER to Egress LER for a given FEC (e.g., PE2's /32 loopback). Return traffic targets PE1's /32 loopback FEC along a completely separate reverse LSP, which follows whatever path the IGP or TE calculates in that direction.",
+          "why_others_fail": {
+            "B": "LSPs are never inherently bidirectional in LDP or standard RSVP-TE; asymmetric paths are completely normal when link metrics differ or ECMP hashes differently.",
+            "C": "Frame-Mode vs. Cell-Mode describes L2 encapsulation (shim header vs. ATM VPI/VCI), not forward-versus-reverse LSP path symmetry.",
+            "D": "A FEC groups packets sharing forwarding treatment toward a destination class; each direction uses distinct local labels along separate unidirectional LSPs."
+          }
+        },
+        {
+          "id": "B1.1-Q4",
+          "source": "bonus_enarsi_generated",
+          "question": "When inspecting a packet capture on an Ethernet trunk between PE1 and P1 carrying MPLS-encapsulated unicast IPv4 traffic, which Layer 2 EtherType indicates that an MPLS Layer 2.5 shim header immediately follows the Ethernet header?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "0x0800",
+            "B": "0x8100",
+            "C": "0x8847",
+            "D": "0x8848"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Ethernet frames carrying unicast MPLS labeled packets use EtherType `0x8847` so the receiving LSR passes the frame to the MPLS LFIB engine instead of the IPv4 (`0x0800`) FIB engine.",
+          "why_others_fail": {
+            "A": "`0x0800` identifies an unlabeled IPv4 packet directly inside the Ethernet frame.",
+            "B": "`0x8100` is the IEEE 802.1Q VLAN tag TPID, which precedes the inner payload EtherType (`0x8847` if MPLS-labeled over a VLAN trunk).",
+            "D": "`0x8848` is reserved for MPLS multicast packets (such as P2MP LSPs), whereas the scenario specifies unicast traffic."
+          }
+        },
+        {
+          "id": "B1.1-Q5",
+          "source": "bonus_enarsi_generated",
+          "question": "An enterprise is migrating from a legacy GRE/IPsec Overlay VPN and an ACL-filtered shared-table Peer-to-Peer VPN to a provider-managed MPLS L3VPN. Which two advantages does MPLS L3VPN provide over those legacy models? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Eliminates the need for any Layer 3 routing protocol exchange between CE and PE routers.",
+            "B": "Allows multiple customers to use identical overlapping RFC 1918 IPv4 address spaces via isolated VRFs and 64-bit Route Distinguishers.",
+            "C": "Removes the O(N^2) full-mesh tunnel provisioning overhead on customer sites without sacrificing site-to-site routing scalability.",
+            "D": "Requires customer CE routers to establish MP-BGP VPNv4 peerings directly with every remote CE router.",
+            "E": "Forces core P routers to maintain full customer IPv4 routing tables for faster hardware ACL filtering."
+          },
+          "correct_options": [
+            "B",
+            "C"
+          ],
+          "why_correct": "MPLS L3VPN isolates each customer inside a PE VRF and prepends a 64-bit Route Distinguisher (RD) in MP-BGP to make overlapping IPv4 prefixes globally unique VPNv4 routes, while eliminating full-mesh overlay tunnel management on CE routers.",
+          "why_others_fail": {
+            "A": "MPLS L3VPN is a Peer-to-Peer VPN model where each CE still peers at Layer 3 with its directly connected PE (via eBGP, OSPF, EIGRP, or static routes).",
+            "D": "MP-BGP VPNv4 peerings run strictly between PE routers (or PE-to-Route-Reflector), never on CE routers.",
+            "E": "MPLS L3VPN keeps core P routers completely BGP-free with zero customer routes in their RIB/FIB."
+          }
+        },
+        {
+          "id": "B1.1-Q6",
+          "source": "bonus_enarsi_generated",
+          "question": "Examine the `show ip cef vrf CUST_A` output captured on Ingress PE1 for remote customer prefix `172.16.20.0/24` advertised by Egress PE2 (`10.0.0.4/32`). Which label stack does PE1 push onto packets destined to `172.16.20.5`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "PE1# show ip cef vrf CUST_A 172.16.20.0/24 detail\n172.16.20.0/24, epoch 0, flags [rib defined all labels]\n  recursive via 10.0.0.4 label 29\n    nexthop 10.1.12.2 GigabitEthernet0/0 label 17",
+          "options": {
+            "A": "Top (outer) label 29, bottom (inner) label 17.",
+            "B": "Top (outer) label 17, bottom (inner) label 29.",
+            "C": "Only label 29, because PE1's directly connected P1 router already knows 172.16.20.0/24.",
+            "D": "Only label 17, because the VPN label 29 is pushed by P1 when it reaches the core."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "PE1 resolves the recursive BGP next-hop `10.0.0.4` (label 29 VPNv4 service label) via the IGP/LDP transport next-hop `10.1.12.2` (label 17 LDP transport label). Therefore, label 17 is pushed as the outer (top) label for P-router switching, and label 29 is the inner (bottom, S=1) VPN label.",
+          "why_others_fail": {
+            "A": "Putting VPN label 29 on top would cause P1 to look up 29 in its LFIB (which either fails or belongs to an unrelated FEC) instead of switching toward PE2 (`10.0.0.4`).",
+            "C": "P1 is a BGP-free core LSR and has no knowledge of customer VRF prefix `172.16.20.0/24`; it requires the outer LDP transport label 17.",
+            "D": "Core LSR P1 never runs MP-BGP and never pushes VPN labels; both labels are pushed by Ingress PE1."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "B1.2",
+      "title": "LDP, LIB/LFIB & Label Stack Operations",
+      "page_range": {
+        "book": "N/A (CCNP Advanced Notes)",
+        "pdf": "Chapter8_MPLS.pdf (pp. 12-26, 36-41)"
+      },
+      "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "32-Bit MPLS Shim Header (20-bit Label, 3-bit EXP/TC, 1-bit BoS, 8-bit TTL)",
+        "Control Plane (RIB, LIB, LDP TCP/UDP 646) vs. Data Plane (FIB, LFIB) & CEF Dependency",
+        "Frame-Mode vs. Cell-Mode MPLS & Push / Swap / Pop Operations",
+        "Downstream Unsolicited Label Distribution & Local Significance"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Train Station Ticket Window vs. Platform Switchman",
+          "story": "Picture an intercity rail network where each station prints its own local platform numbers rather than using a single global track map. At night, every stationmaster calls neighboring stations (the **Control Plane / LDP**) to share a master directory of every platform number they accept for every city (**LIB**). Then, each stationmaster checks the official railway timetable (**RIB / CEF FIB**) to pick the single best outbound track toward each city and writes a small laminated cheat-sheet for the platform switchman (**LFIB**).\n\nWhen a train arrives at a hub during rush hour (**Data Plane**), the switchman never reads the master directory or timetables. He only checks the cheat-sheet (`Inbound Platform -> Outbound Platform + Next Track`), swaps the train's destination placard (**Swap**), and waves it through. At the starting depot, the conductor attaches the placard (**Push**); at the final depot, the porter removes it (**Pop**)."
+        },
+        "what_it_is": "MPLS separates control-plane label distribution from data-plane forwarding using four interconnected tables: RIB, FIB (CEF), LIB, and LFIB. Label Distribution Protocol (LDP) discovers neighbors via UDP port 646 (multicast `224.0.0.2`) and establishes TCP port 646 sessions to exchange locally significant 20-bit label bindings stored in the LIB, while CEF's best next-hop selection populates the LFIB for wire-speed Push, Swap, and Pop forwarding.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (10.10.10.10)\"] --> S1[\"S1 (Access Switch)\"]\n    S1 --> R1[\"R1 (Ingress PE: FIB Lookup -> PUSH 26)\"]\n    R1 -->|\"Eth 0x8847 + Label 26\"| R2[\"R2 (P1 LSR: LFIB 26 -> SWAP 36)\"]\n    R2 -->|\"Eth 0x8847 + Label 36\"| R3[\"R3 (P2 LSR: LFIB 36 -> POP / PHP)\"]\n    R3 -->|\"Unlabeled IPv4\"| R4[\"R4 (Egress PE: FIB Lookup -> Deliver)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 32-Bit MPLS Shim Header Structure (Frame-Mode MPLS)\n\nIn Frame-Mode MPLS (Ethernet, PPP, HDLC), a 4-byte (32-bit) shim header is inserted between the Layer 2 header and the Layer 3 payload. On Ethernet, the Layer 2 **EtherType** changes from `0x0800` (IPv4) or `0x86DD` (IPv6) to **`0x8847`** for MPLS Unicast (or **`0x8848`** for MPLS Multicast):\n\n```text\n 0                   1                   2                   3\n 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1\n+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+\n|                Label                  | EXP |S|      TTL      |\n|               (20 bits)               |(3b) |1|   (8 bits)    |\n+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+\n```\n\n* **Label (20 bits):** Unsigned integer (`0`–`1,048,575`). Values `0`–`15` are reserved by IANA; Cisco IOS dynamically allocates user labels starting at `16` (`16`–`100000` by default, tunable with `mpls label range`). Labels have **local significance only** between adjacent LSRs.\n* **EXP / TC (3 bits):** Experimental (officially renamed **Traffic Class** in RFC 5462). Carries DiffServ QoS markings (0–7, mirroring IP Precedence / DSCP class selector) across the MPLS core without requiring LSRs to inspect the inner IP header.\n* **Bottom of Stack (`S`, 1 bit):** Set to `1` on the **innermost** label (immediately preceding the Layer 3 payload) and `0` on all outer labels.\n* **TTL (8 bits):** Time-to-Live (`0`–`255`). Decremented by 1 at each LSR hop to prevent infinite forwarding loops when the control plane is converging.\n\n### Control Plane vs. Data Plane Databases & Mandatory CEF Dependency\n\nMPLS strictly separates control-plane label learning from data-plane switching using three tables:\n\n| Table | IOS Command | Plane | Contents & Role |\n| :--- | :--- | :--- | :--- |\n| **FIB** | `show ip cef` | Data (Ingress) | CEF table built from the IP RIB. Maps IP prefixes to outgoing interfaces/next-hops—and on an Ingress LER, triggers the initial **Push** action. |\n| **LIB** | `show mpls ldp bindings` | Control | **Label Information Base.** Stores the locally generated label plus **all** remote labels received from every LDP neighbor for each IGP prefix (Liberal Retention). |\n| **LFIB** | `show mpls forwarding-table` | Data (Transit/Egress) | **Label Forwarding Information Base.** Built by cross-referencing the LIB with the **CEF FIB**: for each prefix, only the remote label from the **CEF-selected next-hop** is installed as the Outgoing Label. |\n\n**Mandatory CEF Dependency:** On Cisco IOS/IOS-XE, MPLS **cannot** populate the LFIB or switch labeled packets unless **Cisco Express Forwarding (`ip cef`)** is enabled globally. If `no ip cef` is configured, LDP control-plane sessions may still come up and populate the LIB, but `show mpls forwarding-table` will show missing/unusable forwarding entries and labeled traffic will drop.\n\n### LDP Mechanics & Label Distribution Modes\n\n**Label Distribution Protocol (LDP, RFC 5036)** dynamically binds labels to IGP, connected, and static IP prefixes:\n\n1. **Discovery (UDP Port 646):** Routers with `mpls ip` on an interface send LDP Link Hellos to multicast **`224.0.0.2` (All-Routers)** on **UDP 646** every 5 seconds (15s holdtime). Targeted LDP sessions (for AToM/TE) use unicast UDP 646.\n2. **Session Establishment (TCP Port 646):** Once Hellos discover a neighbor's **Transport Address** (by default, the **LDP Router ID**, which selects the highest loopback IP, or highest physical IP if no loopback exists), the routers establish a **TCP 646** session. The router with the **higher** Transport IP acts as the **Active** peer (initiating the TCP SYN); the lower IP acts as **Passive**.\n3. **Default Cisco IOS LDP Modes:**\n   * **Distribution:** *Downstream Unsolicited (DU)* — every LSR proactively advertises its local label bindings to all LDP peers without waiting for a request.\n   * **Retention:** *Liberal Label Retention (LLR)* — LSRs keep bindings from *all* neighbors in the LIB (even non-best-path peers) for instant failover when the IGP converges.\n   * **Allocation:** *Independent Control* — an LSR allocates and advertises a local label for an IGP prefix immediately, without waiting to receive a downstream label first.\n4. **LDP vs. Legacy TDP:** Legacy Cisco **TDP** used TCP/UDP **711** (`255.255.255.255` broadcast Hellos). Modern IOS-XE defaults to `mpls label protocol ldp`.\n5. **BGP Prefix Exception:** Cisco IOS LDP **never** allocates labels for BGP-learned routes. BGP routes rely on recursive resolution to the label of their **BGP next-hop IP** (the Egress PE's `/32` loopback).\n\n### Label Operations: Push, Swap, Pop\n\n* **Push (Imposition):** Performed at the **Ingress LER** when an unlabeled IP packet enters the MPLS domain. CEF looks up the destination in the FIB and pushes one or more labels.\n* **Swap:** Performed at **Core LSRs (P routers)**. The LSR looks up the incoming top label in the LFIB, replaces it with the downstream neighbor's outgoing label, decrements TTL, and forwards out the egress interface.\n* **Pop (Disposition):** Removes the top label. Performed either at the **Penultimate Hop** (PHP, when the downstream peer advertised Implicit Null / `Pop Label`) or at the **Egress LER** (when Explicit Null `0` or a VPN label is popped).\n\n### Core IOS-XE Configuration & Verification\n\n```ios\nip cef\nmpls label protocol ldp\nmpls ldp router-id Loopback0 force\n!\ninterface Loopback0\n ip address 10.0.0.2 255.255.255.255\n!\ninterface GigabitEthernet0/0\n ip address 10.1.12.2 255.255.255.252\n mpls ip\n!\ninterface GigabitEthernet0/1\n ip address 10.1.23.1 255.255.255.252\n mpls ip\n```\n\nKey verification outputs on `R2`:\n\n```text\nR2# show mpls ldp neighbor\n    Peer LDP Ident: 10.0.0.1:0; Local LDP Ident 10.0.0.2:0\n        TCP connection: 10.0.0.1.646 - 10.0.0.2.41822\n        State: Oper; Msgs sent/rcvd: 24/25; Downstream\n        Up time: 00:18:42\n        LDP discovery sources:\n          GigabitEthernet0/0, Src IP addr: 10.1.12.1\n        Addresses bound to peer LDP Ident:\n          10.0.0.1        10.1.12.1\n\nR2# show mpls ldp bindings 10.0.0.4 32\n  lib entry: 10.0.0.4/32, rev 14\n        local binding:  label: 22\n        remote binding: lsr: 10.0.0.1:0, label: 19\n        remote binding: lsr: 10.0.0.3:0, label: 27\n\nR2# show mpls forwarding-table 10.0.0.4 32\nLocal      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n22         27         10.0.0.4/32      152400        Gi0/1      10.1.23.2\n```\n\nNotice in `show mpls ldp bindings` that `R2` holds remote bindings from *both* `10.0.0.1` (label `19`) and `10.0.0.3` (label `27`) in its LIB, but `show mpls forwarding-table` installs **only** outgoing label `27` because CEF selects `10.1.23.2` (`10.0.0.3`) as the best next-hop.",
+        "exam_traps": [
+          "Forgetting that LDP requires TCP 646 reachability to the peer's **LDP Router ID** (default: highest loopback IP). If `Loopback0` is not advertised into the IGP or is filtered, LDP Hellos (UDP 646) succeed while the TCP session stays stuck!",
+          "Thinking the LIB and LFIB hold identical label sets: the **LIB** (`show mpls ldp bindings`) stores local labels plus remote labels from *all* neighbors (Liberal Retention), while the **LFIB** (`show mpls forwarding-table`) installs only the single best outgoing label matching the **CEF FIB** next hop.",
+          "Assuming MPLS can label BGP prefixes with LDP by default: Cisco IOS LDP only allocates labels for **IGP, connected, and static** routes—never BGP prefixes (BGP prefixes rely on the label of their **BGP next-hop IP**).",
+          "Forgetting `force` on `mpls ldp router-id Loopback0 force`: without `force`, IOS waits until the existing LDP process restarts or an interface flaps before changing the LDP Router ID.",
+          "Expecting `show mpls forwarding-table` to populate when `ip cef` is disabled: LDP neighbor sessions and the LIB still come up, but the LFIB remains empty and labeled packets are dropped."
+        ],
+        "key_takeaways": [
+          "The 32-bit Frame-Mode MPLS shim header contains a 20-bit Label, 3-bit EXP/TC (QoS), 1-bit Bottom-of-Stack (S), and 8-bit TTL; Ethernet EtherType is `0x8847` (unicast) / `0x8848` (multicast).",
+          "LDP uses UDP 646 (`224.0.0.2`) for neighbor discovery and TCP 646 for label session exchange; the peer with the higher Transport IP initiates the TCP session (Active role).",
+          "MPLS strictly depends on CEF (`ip cef`): without CEF, the LFIB is never populated and labeled forwarding cannot operate.",
+          "Default Cisco IOS LDP uses Downstream Unsolicited distribution, Liberal Label Retention, and Independent Control.",
+          "Labels are locally significant, stored for all peers in the LIB, and narrowed to the CEF-best outgoing label in the LFIB.",
+          "Always pin the LDP Router ID to a `/32` loopback advertised in the IGP (`mpls ldp router-id Loopback0 force`) for deterministic TCP 646 peering."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "B1.2-Q1",
+          "source": "bonus_enarsi_generated",
+          "question": "You enable `mpls ip` on GigabitEthernet0/0 between R1 and R2. `show mpls ldp discovery` confirms both routers are exchanging LDP Hellos over UDP 646, yet `show mpls ldp neighbor` remains completely empty. Review the partial output below. What is the root cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R1# show mpls ldp discovery\n Local LDP Identifier:\n    10.255.255.1:0\n    Discovery Sources:\n    Interfaces:\n        GigabitEthernet0/0 (ldp): xmit/recv\n            LDP Id: 10.255.255.2:0\nR1# show ip route 10.255.255.2\n% Network not in table",
+          "options": {
+            "A": "R1 and R2 are running incompatible label protocols (TDP on port 711 versus LDP on port 646).",
+            "B": "R1 has no route to R2's LDP Router ID (10.255.255.2), preventing the mandatory TCP port 646 session from establishing.",
+            "C": "LDP Hello packets require BGP peering before TCP port 646 can initiate.",
+            "D": "R1's `mpls label range` overlaps with R2's local label range, causing a collision."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "LDP discovers neighbors using link-local multicast Hellos (UDP 646 to 224.0.0.2), which advertise each router's LDP Transport/Router ID (`10.255.255.2`). However, the LDP session itself runs over **TCP port 646** between those LDP Router IDs. Because `10.255.255.2` is missing from R1's RIB, the TCP handshake fails.",
+          "why_others_fail": {
+            "A": "The `show mpls ldp discovery` output explicitly shows `(ldp)` and `LDP Id: 10.255.255.2:0`, proving both routers are using LDP rather than legacy TDP.",
+            "C": "LDP relies on an IGP (or static route) for transport address reachability, never BGP.",
+            "D": "MPLS labels are locally significant per router; overlapping label ranges between neighboring routers are completely normal and never prevent LDP adjacency."
+          }
+        },
+        {
+          "id": "B1.2-Q2",
+          "source": "bonus_enarsi_generated",
+          "question": "Examine the outputs captured on core LSR R2 for prefix `10.4.4.4/32`. R2 has active LDP sessions with both R3 (10.0.0.3) and R4 (10.0.0.4). Which outgoing label and next hop does R2 install into its LFIB (`show mpls forwarding-table`) for incoming label `22`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R2# show ip cef 10.4.4.4 255.255.255.255\n10.4.4.4/32\n  nexthop 10.1.24.4 GigabitEthernet0/2\n!\nR2# show mpls ldp bindings 10.4.4.4 32\n  lib entry: 10.4.4.4/32, rev 14\n        local binding:  label: 22\n        remote binding: lsr: 10.0.0.3:0, label: 35\n        remote binding: lsr: 10.0.0.4:0, label: 41",
+          "options": {
+            "A": "Outgoing label 35 via Gi0/1 (10.1.23.3), because lower numerical label values are preferred.",
+            "B": "Outgoing label 41 via Gi0/2 (10.1.24.4), because the LFIB selects the remote binding whose advertising LSR matches the CEF FIB best next hop.",
+            "C": "Both outgoing labels 35 and 41 are installed simultaneously in the LFIB for per-packet ECMP load-sharing.",
+            "D": "No outgoing label is installed unless `ip cef` is disabled so LDP can manage forwarding directly."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Due to Cisco's default Liberal Label Retention mode, the LIB (`show mpls ldp bindings`) stores remote bindings from *all* LDP peers (both 35 from R3 and 41 from R4). However, the data-plane LFIB cross-references the CEF FIB (`10.1.24.4` via Gi0/2) and installs only the remote label advertised by that winning next-hop LSR (`41`).",
+          "why_others_fail": {
+            "A": "Label numbers have no routing metric significance; R2 never picks a lower label number over the CEF-selected IGP next hop.",
+            "C": "CEF shows only a single best next hop (`10.1.24.4`), not ECMP; therefore only R4's label (`41`) enters the active LFIB entry.",
+            "D": "Disabling CEF (`no ip cef`) actually *breaks* the LFIB completely; CEF is mandatory in IOS/IOS-XE for MPLS forwarding."
+          }
+        },
+        {
+          "id": "B1.2-Q3",
+          "source": "bonus_enarsi_generated",
+          "question": "A packet leaves Ingress PE1 in an MPLS L3VPN with a two-label stack (outer LDP transport label `29` and inner MP-BGP VPN service label `501`) followed by an IPv4 payload. Which two statements accurately describe the 32-bit MPLS shim headers on the wire? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The outer label (29) has its Bottom-of-Stack (S) bit set to 0, while the inner label (501) has its S bit set to 1.",
+            "B": "Both the outer label and inner label have their S bit set to 1 so core P routers know an IPv4 payload is inside.",
+            "C": "Each 32-bit shim header consists of a 20-bit Label, 3-bit EXP/TC, 1-bit Bottom-of-Stack (S), and 8-bit TTL.",
+            "D": "The 20-bit Label field allows globally unique label assignment up to 16,777,215 across the entire MPLS domain.",
+            "E": "The 8-bit TTL field is present only on the outermost label; inner stacked labels omit TTL to save bytes."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Every Frame-Mode MPLS shim header is exactly 32 bits: 20-bit Label (`0–1,048,575`), 3-bit EXP/TC, 1-bit `S` (Bottom-of-Stack), and 8-bit TTL. Only the innermost label immediately preceding the Layer 3 payload sets `S=1`; all outer stacked labels set `S=0`.",
+          "why_others_fail": {
+            "B": "If the outer label had `S=1`, a P router popping it would wrongly assume the inner label bytes are an IPv4/IPv6 header; only the innermost label carries `S=1`.",
+            "D": "20 bits yield `2^20 = 1,048,576` possible values (`0–1,048,575`), not 24-bit `16,777,215`, and labels are locally significant rather than globally unique.",
+            "E": "Every 32-bit MPLS shim header in a stack contains the full 4 fields, including its own 8-bit TTL."
+          }
+        },
+        {
+          "id": "B1.2-Q4",
+          "source": "bonus_enarsi_generated",
+          "question": "On PE1, you inspect `show mpls ldp bindings` for an Internet BGP prefix `198.51.100.0/24` learned from PE2 (loopback `10.0.0.4/32`), and notice there is NO local or remote LDP label bound to `198.51.100.0/24`. However, `show ip cef 198.51.100.0/24` shows traffic is being label-switched. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "PE1# show mpls ldp bindings 198.51.100.0 24\nPE1#\nPE1# show ip cef 198.51.100.0 24\n198.51.100.0/24\n  nexthop 10.1.12.2 GigabitEthernet0/0 label 26",
+          "options": {
+            "A": "Cisco IOS LDP allocates labels only for IGP, connected, and static routes, so CEF resolves `198.51.100.0/24` recursively onto the LDP label of its BGP next-hop (`10.0.0.4/32`).",
+            "B": "LDP silently hides BGP labels from `show mpls ldp bindings` unless `mpls ldp bgp-advertise` is configured.",
+            "C": "PE1 is running Cell-Mode MPLS, which does not populate the LIB.",
+            "D": "Because `198.51.100.0/24` is a `/24`, LDP only allocates labels for `/32` host routes by default."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "By design (enabling a BGP-free core), Cisco IOS LDP never allocates labels for BGP prefixes. Instead, CEF performs recursive resolution from the BGP prefix to the BGP next-hop (`10.0.0.4/32`), which *is* an IGP route with an LDP label (`26`), and pushes that transport label onto packets destined to `198.51.100.0/24`.",
+          "why_others_fail": {
+            "B": "There is no `mpls ldp bgp-advertise` feature hiding BGP labels; LDP intentionally skips BGP prefixes to keep core P routers BGP-free.",
+            "C": "GigabitEthernet uses Frame-Mode MPLS, and Cell-Mode MPLS still uses control-plane label bindings.",
+            "D": "Cisco IOS LDP allocates local labels for all non-BGP RIB prefixes regardless of mask length (`/24`, `/30`, `/32`), unless filtered by `mpls ldp label allocate`."
+          }
+        },
+        {
+          "id": "B1.2-Q5",
+          "source": "bonus_enarsi_generated",
+          "question": "Which two statements describe default Cisco IOS LDP label distribution behavior and LFIB error handling? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco IOS uses Downstream Unsolicited distribution, proactively advertising local label bindings to all LDP peers without waiting for requests.",
+            "B": "Cisco IOS uses Conservative Label Retention, discarding remote bindings from non-best-path neighbors immediately.",
+            "C": "If an LSR receives a labeled packet whose top incoming label is absent from its LFIB, it immediately drops the packet rather than stripping the label and forwarding via IP.",
+            "D": "Cisco IOS uses Ordered Control, forcing edge routers to wait for downstream remote labels before generating local labels.",
+            "E": "Neighboring LSRs cannot allocate identical local label numbers (such as `label 18`) for different prefixes."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Cisco IOS defaults to **Downstream Unsolicited** (proactive advertisement), **Liberal Retention** (retains all peers' bindings in LIB for fast failover), and **Independent Control**. For security and protocol safety (since an LSR cannot safely guess whether a payload is IPv4, IPv6, or L2 AToM without an LFIB entry), any packet arriving with an unknown incoming label is **dropped immediately**.",
+          "why_others_fail": {
+            "B": "Cisco IOS Frame-Mode MPLS uses **Liberal** Label Retention (retaining all neighbors' remote labels in the LIB), not Conservative Retention.",
+            "D": "Cisco IOS Frame-Mode MPLS uses **Independent** Label Control, assigning local labels immediately for RIB prefixes without waiting for downstream peers.",
+            "E": "Because labels are strictly locally significant to each router, R1 and R2 can independently pick the exact same numeric label (e.g., `18`) for completely different prefixes."
+          }
+        },
+        {
+          "id": "B1.2-Q6",
+          "source": "bonus_enarsi_generated",
+          "question": "A pair of core routers R1 (`Loopback0`: `10.0.0.1/32`, `Gi0/0`: `10.1.12.1/30`) and R2 (`Loopback0`: `10.0.0.2/32`, `Gi0/0`: `10.1.12.2/30`) form an LDP neighbor relationship over `Gi0/0`. Neither router specifies `mpls ldp discovery transport-address`. Which router initiates the TCP port 646 connection, and to which destination IP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 initiates TCP 646 to 10.1.12.2 because R1 has the lower Router ID.",
+            "B": "R2 initiates TCP 646 to 10.0.0.1 because R2 has the higher LDP Transport IP (10.0.0.2 > 10.0.0.1).",
+            "C": "Both routers initiate simultaneous TCP 646 connections to 224.0.0.2.",
+            "D": "R1 initiates TCP 646 to 10.0.0.2 because 10.0.0.1 is numerically preferred as the active peer."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "By default, the LDP Transport Address equals the LDP Router ID (highest loopback IP: `10.0.0.1` on R1 and `10.0.0.2` on R2). The router with the **higher** Transport Address (`10.0.0.2`, R2) acts as the Active peer and initiates the TCP port 646 session to R1's Transport Address (`10.0.0.1`).",
+          "why_others_fail": {
+            "A": "The higher Transport IP—not the lower—takes the Active TCP role, and connections target the Transport IP (Loopback0), not the physical interface IP.",
+            "C": "TCP cannot connect to multicast `224.0.0.2`; `224.0.0.2` is used only for UDP 646 LDP Link Hellos.",
+            "D": "The lower Transport IP (`10.0.0.1`) is Passive and listens on TCP 646; the higher IP (`10.0.0.2`) is Active."
+          }
+        },
+        {
+          "id": "B1.2-Q7",
+          "source": "bonus_enarsi_generated",
+          "question": "You inspect `show mpls ldp bindings 10.0.0.4 32` on R2 and see local label `22` plus remote labels `19` (from R1) and `27` (from R3). However, `show mpls forwarding-table 10.0.0.4 32` shows `Local Label 22 -> Outgoing Label 27` via `Gi0/1` (`10.1.23.2`). What happens if the link to R3 (`Gi0/1`) fails and OSPF reconverges to reach `10.0.0.4/32` via R1 (`Gi0/0`)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R2 must send an LDP Label Request to R1 and wait for a Label Mapping before updating the LFIB.",
+            "B": "R2 immediately updates its LFIB to use remote label `19` via `Gi0/0` because Liberal Label Retention already cached R1's binding in the LIB.",
+            "C": "R2 drops all traffic to 10.0.0.4/32 until it allocates a brand-new local label.",
+            "D": "R2 continues using label 27 over Gi0/0 because labels are globally significant across the IGP."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Because Cisco IOS uses **Liberal Label Retention (LLR)** and **Downstream Unsolicited (DU)** mode, R2 already stored R1's remote label (`19`) in its LIB. As soon as OSPF/CEF updates the FIB next-hop to R1 (`Gi0/0`), R2 immediately programs label `19` into its LFIB without additional LDP signaling.",
+          "why_others_fail": {
+            "A": "Label Request/Downstream-on-Demand signaling is not required; R2 already has R1's binding in the LIB due to Liberal Retention.",
+            "C": "R2's local label (`22`) represents its own FEC binding and does not need to be reallocated when the downstream next-hop changes.",
+            "D": "Labels are strictly locally significant per neighbor; label `27` was allocated by R3 and is meaningless to R1."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "B1.2-LAB1",
+          "title": "Configure & Verify Frame-Mode MPLS LDP Core with Deterministic Router IDs",
+          "difficulty": "Intermediate",
+          "scenario": "A service provider has configured OSPF Area 0 across a four-router core (`R1` PE1, `R2` P1, `R3` P2, `R4` PE2) so all `Loopback0` `/32` addresses (`10.0.0.1/32` through `10.0.0.4/32`) are reachable. On `R2`, a previous engineer ran `no ip cef` during troubleshooting, and LDP has not yet been activated on `R1`–`R4`. Configure Frame-Mode MPLS LDP across all core transit links (`R1 Gi0/0 <-> R2 Gi0/0`, `R2 Gi0/1 <-> R3 Gi0/0`, `R3 Gi0/1 <-> R4 Gi0/0`) using `Loopback0` as the forced LDP Router ID on every router, and verify label switching end-to-end toward `PC1`'s subnet (`192.168.40.0/24` behind `R4`).",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (PE1: Lo0 10.0.0.1/32)\"] -->|\"Gi0/0 - 10.1.12.0/30\"| R2[\"R2 (P1: Lo0 10.0.0.2/32 / CEF Disabled)\"]\n    R2 -->|\"Gi0/1 - 10.1.23.0/30\"| R3[\"R3 (P2: Lo0 10.0.0.3/32)\"]\n    R3 -->|\"Gi0/1 - 10.1.34.0/30\"| R4[\"R4 (PE2: Lo0 10.0.0.4/32)\"]\n    R4 --> S1[\"S1 (Access Switch)\"]\n    S1 --> PC1[\"PC1 (192.168.40.10/24)\"]",
+          "task_requirements": [
+            "Restore Cisco Express Forwarding globally on `R2` (`ip cef`) and verify CEF is enabled on `R1`, `R3`, and `R4`.",
+            "Configure LDP as the global MPLS label protocol (`mpls label protocol ldp`) on `R1`, `R2`, `R3`, and `R4`.",
+            "Force each router's LDP Router ID to `Loopback0` (`mpls ldp router-id Loopback0 force`) so LDP TCP 646 sessions peer over OSPF-advertised `/32` loopbacks.",
+            "Enable Frame-Mode MPLS (`mpls ip`) strictly on the core router-to-router transit interfaces (`R1 Gi0/0`, `R2 Gi0/0` & `Gi0/1`, `R3 Gi0/0` & `Gi0/1`, `R4 Gi0/0`), keeping customer-facing `R4 Gi0/2 -> S1` unlabeled.",
+            "Verify LDP neighbor establishment, LIB bindings, and LFIB forwarding entries for `192.168.40.0/24` and `10.0.0.4/32`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": {
+              "R1": [
+                "ip cef",
+                "mpls label protocol ldp",
+                "mpls ldp router-id Loopback0 force",
+                "interface GigabitEthernet0/0",
+                " mpls ip"
+              ],
+              "R2": [
+                "ip cef",
+                "mpls label protocol ldp",
+                "mpls ldp router-id Loopback0 force",
+                "interface GigabitEthernet0/0",
+                " mpls ip",
+                "interface GigabitEthernet0/1",
+                " mpls ip"
+              ],
+              "R3": [
+                "ip cef",
+                "mpls label protocol ldp",
+                "mpls ldp router-id Loopback0 force",
+                "interface GigabitEthernet0/0",
+                " mpls ip",
+                "interface GigabitEthernet0/1",
+                " mpls ip"
+              ],
+              "R4": [
+                "ip cef",
+                "mpls label protocol ldp",
+                "mpls ldp router-id Loopback0 force",
+                "interface GigabitEthernet0/0",
+                " mpls ip"
+              ]
+            },
+            "required_syntax_elements": [
+              "ip cef",
+              "mpls label protocol ldp",
+              "mpls ldp router-id Loopback0 force",
+              "mpls ip"
+            ],
+            "verification_commands": [
+              "show mpls interfaces",
+              "show mpls ldp neighbor",
+              "show mpls ldp bindings",
+              "show mpls forwarding-table",
+              "show mpls forwarding-table 192.168.40.0 24 detail"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `ip cef` on R2 (leaving the LFIB unpopulated while LIB bindings still appear).",
+              "Omitting `force` or `Loopback0` on `mpls ldp router-id Loopback0 force`, allowing a physical interface IP to become the LDP Router ID.",
+              "Enabling `mpls ip` on the customer-facing interface `R4 Gi0/2` toward `S1`/`PC1`.",
+              "Using legacy `mpls label protocol tdp` instead of standard `ldp`."
+            ],
+            "grading_instructions": "Award full credit if all 4 routers enable `ip cef`, explicitly configure `mpls label protocol ldp` and `mpls ldp router-id Loopback0 force`, activate `mpls ip` strictly on the core transit interfaces (`R1 Gi0/0`, `R2 Gi0/0` & `Gi0/1`, `R3 Gi0/0` & `Gi0/1`, `R4 Gi0/0`), and include LDP neighbor and LFIB verification commands. Deduct 25% if `ip cef` is missed on R2, 15% if `Loopback0` Router ID pinning is omitted, and 10% if `mpls ip` is wrongly applied to customer edge port `R4 Gi0/2`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "B1.3",
+      "title": "Reserved Labels, Penultimate Hop Popping (PHP), MPLS TTL & MTU",
+      "page_range": {
+        "book": "N/A (CCNP Advanced Notes)",
+        "pdf": "Chapter8_MPLS.pdf (pp. 27-36)"
+      },
+      "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Reserved Labels (0–15): Label 0 (Explicit Null), Label 1 (Router Alert), Label 3 (Implicit Null), Label 14 (OAM)",
+        "Penultimate Hop Popping (PHP) Mechanics & QoS EXP Preservation",
+        "MPLS TTL Propagation, Loop Safeguard & `no mpls ip propagate-ttl`",
+        "MPLS MTU, Baby Giant Frames (1508+ bytes) & Switch Jumbo MTU"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Unwrapping a Courier Pouch One Stop Early & Oversized Envelope Slots",
+          "story": "Suppose a VIP courier hands an armored pouch to your building's security lobby (**Egress PE**). If the pouch still wears a locked outer shipping sleeve, the lobby guard has to unlock and strip the sleeve first (lookup #1 in the LFIB) and *then* read the internal office envelope inside (lookup #2 in the IP FIB)—wasting time on a double check! Instead, the lobby tells the last courier truck **one stop before the building** (**Penultimate Hop Popping**): 'Tear off the outer sleeve before you pull up to our dock (`Implicit Null = Label 3`), so the envelope arrives ready for immediate single-step sorting.'\n\nHowever, if that outer sleeve carries a bright red 'FRAGILE / PRIORITY' sticker (**MPLS EXP QoS bits**), tearing it off early would lose the priority stamp—so the lobby instead uses a dummy transparent sticker (`Explicit Null = Label 0`) to preserve priority until the final door. Meanwhile, wrapping extra sleeves around a maximum-size legal folder makes it slightly thicker than a standard mailbox slot (**Baby Giant Frame / MPLS MTU**), requiring wider slots (`mpls mtu 1508`) across every switch along the corridor."
+        },
+        "what_it_is": "MPLS reserves labels 0–15 for special control and forwarding behaviors, most critically Label 3 (Implicit Null) for Penultimate Hop Popping (PHP) and Label 0 (Explicit Null) for preserving end-to-end MPLS QoS EXP markings. Operational MPLS engineering also depends on understanding how IP TTL propagates into MPLS labels (and how `no mpls ip propagate-ttl` hides core hops in traceroute) and how added 4-byte label stacks require adjusting MPLS MTU and L2 switch jumbo/baby-giant frame support.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Traceroute TTL=1,2,3)\"] --> R1[\"R1 (Ingress PE: Propagate vs. 255)\"]\n    R1 -->|\"MPLS TTL = IP_TTL-1 (or 255)\"| R2[\"R2 (Core P: TTL-- ; If 0 -> ICMP Type 11 along LSP)\"]\n    R2 -->|\"Pop Label (PHP)\"| R3[\"R3 (Egress PE: IP_TTL = min of MPLS,IP)\"]\n    R3 --> S1[\"S1 (MTU >= 1508 Baby Giant)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### MPLS Reserved Labels (0–15)\n\nRFC 3032 and subsequent IETF specifications reserve labels `0` through `15` for special signaling and forwarding behaviors. Four reserved labels appear frequently on CCNP ENARSI and CCIE exams:\n\n| Label | Name | Appears on Wire? | Purpose & Behavior |\n| :---: | :--- | :---: | :--- |\n| **`0`** | **IPv4 Explicit Null** | **Yes** | Signals the penultimate hop to swap the transport label to `0` (not pop it), preserving the 3-bit **EXP** QoS field across the final hop to the Egress PE. |\n| **`1`** | **Router Alert** | **Yes** | Alerts transit LSRs to inspect the packet in software (similar to IP Router Alert); cannot be the bottom-of-stack label for IP payloads. |\n| **`2`** | **IPv6 Explicit Null** | **Yes** | IPv6 equivalent of Label `0` (used in 6PE / 6VPE) so the Egress PE sees an explicit IPv6 transport label and retains EXP markings. |\n| **`3`** | **Implicit Null** | **No** (Control Plane Only) | Advertised in LDP Label Mapping messages to trigger **Penultimate Hop Popping (PHP)**. The penultimate LSR **Pops** the top label instead of pushing `3`. |\n| **`14`** | **OAM Alert** | **Yes** | Identifies MPLS Operations, Administration, and Maintenance (OAM) packets (e.g., BFD/LSP ping diagnostics). |\n\n### Penultimate Hop Popping (PHP) vs. Explicit Null\n\nWithout PHP, an **Egress LER (PE)** receiving a labeled packet for a connected or local-interface FEC would have to perform **two lookups**:\n1. Look up the outer MPLS label in the **LFIB** (discovering it is local and must be popped).\n2. Look up the exposed inner IP header (or inner VPN label) in the **FIB / VRF FIB** to forward to the CE.\n\n**Penultimate Hop Popping (PHP)** eliminates this double lookup:\n* By default on Cisco IOS, the Egress PE advertises **Label `3` (Implicit Null)** via LDP to its upstream neighbors for its directly connected and loopback prefixes.\n* When the **Penultimate Hop (last P router)** receives Implicit Null (`3`), it installs **`Pop Label`** in its LFIB (`show mpls forwarding-table`).\n* In the data plane, the penultimate P router strips the outer transport label before transmitting to the Egress PE. For pure IPv4-over-MPLS, the Egress PE receives an unlabeled IP packet and performs a single FIB lookup. For MPLS L3VPN, the Egress PE receives the packet with **only the inner VPN label** on top and performs a single LFIB lookup on that VPN label.\n\n**When PHP Breaks QoS (Explicit Null to the Rescue):**\nIn **DiffServ Pipe or Short-Pipe** QoS models, the customer's inner DSCP is untouched across the provider core while the provider marks the outer MPLS **EXP** bits. If PHP strips the outer label on the penultimate hop, the Egress PE never sees the outer EXP bits! Configuring `mpls ldp explicit-null` on the Egress PE instructs it to advertise **Label `0`** (IPv4 Explicit Null) instead of Label `3`. The penultimate router swaps the transport label to `0` (keeping the 3-bit EXP field intact on the wire), and the Egress PE pops Label `0` while honoring its EXP value for egress queuing.\n\n### MPLS TTL Propagation, Loop Safeguard & Traceroute Hiding\n\nBy default (`mpls ip propagate-ttl`), Cisco IOS copies the IP TTL into the MPLS shim TTL during **Push** at the Ingress PE, decrements the MPLS TTL by 1 at each P router, and copies `(MPLS TTL - 1)` back into the IP TTL upon **Pop** at the Egress PE.\n\n* **Why P-Router Traceroutes Still Work Without Customer Routes:** When an MPLS packet's TTL expires (`TTL == 0`) on a core P router, the P router generates an ICMP *Time Exceeded* message—but P routers lack customer VRF return routes! Instead of dropping the reply, the P router pushes the **original MPLS label stack** back onto the ICMP *Time Exceeded* packet and forwards it **forward along the LSP** to the Egress PE, which then routes it back to the customer source.\n* **Hiding the Provider Core:** Running **`no mpls ip propagate-ttl`** on **all PE routers** (not P routers!) sets the MPLS shim TTL to **`255`** during Ingress Push. Core P routers decrement the MPLS TTL (`255 -> 254 -> 253...`), so it never expires inside the core, and `traceroute` sees only the Ingress PE and Egress PE (single core hop). Note that `no mpls ip propagate-ttl local` hides only router-generated traffic, whereas `no mpls ip propagate-ttl` (or `forwarded`) hides customer transit traffic.\n* **TTL Loop Safeguard:** If an LSR pops a label and the resulting IP (or inner label) TTL is `<= 1`, or if a misconfigured core loops packets, Cisco IOS drops the packet if `TTL` reaches `0` to prevent infinite forwarding loops.\n\n### MPLS MTU & Baby Giant Frames\n\nEach 32-bit MPLS shim header adds **4 bytes** to the Layer 2 payload:\n* Standard IPv4 packet: `1500 bytes`\n* + 1 LDP Transport Label: `1504 bytes`\n* + 1 VPNv4 Service Label (L3VPN): `1508 bytes`\n* + 1 MPLS-TE / FRR Backup Label: `1512 bytes` (or `1516+` with CsC / EoMPLS + 802.1Q VLAN tags)\n\nIf an intermediate Layer 2 Ethernet switch between two LSRs only supports a standard `1500`-byte MTU, small ICMP pings succeed while large TCP/HTTPS transfers with the **DF (Don't Fragment)** bit set are **silently dropped** at Layer 2! Always configure **`mpls mtu 1512`** (or `mtu 1512+`) on router interfaces and enable jumbo/baby-giant frames (e.g., `system mtu jumbo 1520` or `9000`) on all intermediate Layer 2 switches.\n\n### IOS-XE Configuration & Verification\n\n```ios\n! === PE2 (Egress LER: Explicit Null + Hide Core Hops + Baby-Giant MTU) ===\nno mpls ip propagate-ttl\nmpls ldp explicit-null\n!\ninterface GigabitEthernet0/0\n description Core Link via L2 Switch S1 to P1\n ip address 10.1.24.2 255.255.255.252\n mpls ip\n mpls mtu 1512\n\n! === PE1 (Ingress LER: Hide Core Hops + Baby-Giant MTU) ===\nno mpls ip propagate-ttl\n!\ninterface GigabitEthernet0/0\n ip address 10.1.12.1 255.255.255.252\n mpls ip\n mpls mtu 1512\n```\n\nInspecting Explicit Null vs. Implicit Null on penultimate router `P1`:\n\n```text\nP1# show mpls ldp bindings 10.0.0.4 32\n  lib entry: 10.0.0.4/32, rev 18\n        local binding:  label: 24\n        remote binding: lsr: 10.0.0.4:0, label: exp-null (0)\n\nP1# show mpls forwarding-table 10.0.0.4 32\nLocal      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n24         0          10.0.0.4/32      64200         Gi0/1      10.1.24.2\n\nP1# show mpls interfaces GigabitEthernet0/1 detail\nInterface GigabitEthernet0/1:\n        IP labeling enabled (ldp)\n        LSP Tunnel labeling not enabled\n        BGP labeling not enabled\n        MPLS operational\n        MTU = 1512\n```\n\nCompare `Outgoing Label: 0` above (with `mpls ldp explicit-null` on `PE2`) against `Outgoing Label: Pop Label` when default PHP (Implicit Null `3`) is active.",
+        "exam_traps": [
+          "Expecting to see Label `3` (Implicit Null) in a Wireshark packet capture—Label 3 is purely a **control-plane signal** in LDP; it instructs the penultimate hop to **Pop** and never appears in an actual MPLS shim header (unlike Label `0` Explicit Null, which *does* appear on the wire).",
+          "Configuring `no mpls ip propagate-ttl` on P routers instead of PE routers—TTL propagation/non-propagation happens during **Push** at the Ingress PE, so the command must be configured on all **PE** routers.",
+          "Troubleshooting why small pings succeed across an MPLS VPN while large web/file transfers hang: **MPLS MTU / L2 switch baby-giant drops** (each 4-byte label pushes a 1500-byte IP packet to 1504–1512+ bytes, exceeding standard 1500-byte switch port limits).",
+          "Configuring `mpls ldp explicit-null` on the Ingress PE instead of the Egress PE—Explicit Null is advertised **upstream by the Egress PE** (replacing Implicit Null `3` with `0`) so the penultimate hop preserves EXP bits toward that Egress PE.",
+          "Assuming P routers drop ICMP Time Exceeded packets because they have no customer VRF return route—P routers forward the ICMP Time Exceeded **along the LSP** to the Egress PE, which then routes it back to the customer."
+        ],
+        "key_takeaways": [
+          "Labels 0–15 are reserved: 0 (IPv4 Explicit Null), 1 (Router Alert), 2 (IPv6 Explicit Null), 3 (Implicit Null for PHP), and 14 (OAM).",
+          "PHP (Label 3) eliminates a double lookup on the Egress PE; Explicit Null (Label 0) appears on the wire to preserve MPLS EXP QoS markings across the final hop.",
+          "P routers forward ICMP Time Exceeded messages forward along the LSP because they lack customer VRF return routes.",
+          "Configuring `no mpls ip propagate-ttl` on all PE routers sets the MPLS TTL to 255 at Ingress Push, hiding core P-router hops from customer `traceroute`.",
+          "Always verify end-to-end MPLS MTU (`mpls mtu 1512+`) and intermediate Layer 2 switch baby-giant/jumbo frame support to prevent silent DF-bit black-holing.",
+          "When an LSR pops a label whose TTL has reached 0 (or is <= 1 on egress), IOS drops the packet as a TTL loop safeguard."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "B1.3-Q1",
+          "source": "bonus_enarsi_generated",
+          "question": "Examine the LDP and LFIB output captured on core router R2 (`P1`) for prefix `172.16.30.0/24` connected to egress router R3 (`PE2`). Which label value appears in the Ethernet frame's MPLS shim header as the packet travels on the wire from R2 to R3?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "R2# show mpls ldp bindings 172.16.30.0 24\n  lib entry: 172.16.30.0/24, rev 10\n        local binding:  label: 20\n        remote binding: lsr: 10.0.0.3:0, label: imp-null\nR2# show mpls forwarding-table 172.16.30.0 24\nLocal      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n20         Pop Label  172.16.30.0/24   48210         Gi0/1      10.1.23.3",
+          "options": {
+            "A": "Label 3 (Implicit Null)",
+            "B": "Label 0 (Explicit Null)",
+            "C": "Label 20",
+            "D": "No outer transport MPLS label appears on the wire for this hop because R2 pops the top label via PHP."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "R3 advertises `imp-null` (Reserved Label 3) in the LDP control plane to signal Penultimate Hop Popping (PHP). Label 3 **never** appears on the wire; instead, R2 installs `Pop Label` in its LFIB, strips the outer transport label `20`, and sends either an unlabeled IP packet (plain MPLS) or the exposed inner VPN label (L3VPN) to R3.",
+          "why_others_fail": {
+            "A": "Label 3 (Implicit Null) is strictly a control-plane LDP signaling value and is never encoded inside a data-plane MPLS shim header.",
+            "B": "Label 0 (Explicit Null) only appears on the wire if R3 explicitly configures `mpls ldp explicit-null`, which would show `exp-null` / outgoing label `0` instead of `imp-null` / `Pop Label`.",
+            "C": "Label 20 is R2's *local* incoming label from upstream R1, which R2 removes before transmitting out Gi0/1 toward R3."
+          }
+        },
+        {
+          "id": "B1.3-Q2",
+          "source": "bonus_enarsi_generated",
+          "question": "An enterprise MPLS backbone uses DiffServ QoS Pipe mode, requiring Egress PE3 to read the core MPLS 3-bit EXP markings on arriving packets in order to enforce egress queuing policies toward CE3. Under default IOS-XE LDP behavior, EXP bits are lost at the penultimate hop. What configuration fixes this while avoiding a full IP+LFIB double-lookup penalty on PE3?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure `mpls ldp explicit-null` on PE3 so it advertises Reserved Label 0 instead of Label 3.",
+            "B": "Configure `no mpls ip propagate-ttl` on P2 so the outer shim header remains intact to PE3.",
+            "C": "Configure `mpls ldp router-id Loopback0 force` on P2 to disable Penultimate Hop Popping globally.",
+            "D": "Apply Reserved Label 1 (Router Alert) on PE3's core-facing interface so hardware ASICs preserve EXP."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Configuring `mpls ldp explicit-null` on Egress PE3 replaces Implicit Null (Label 3) advertisements with **Explicit Null (Label 0)**. The penultimate hop P2 swaps the transport label to Label 0 (preserving the 3-bit EXP QoS field across the final hop), and PE3 strips Label 0 directly without a costly full double-lookup.",
+          "why_others_fail": {
+            "B": "`no mpls ip propagate-ttl` only sets MPLS TTL to 255 at Ingress PE push; it does not prevent PHP at the penultimate hop.",
+            "C": "`mpls ldp router-id` only selects the LDP session identifier and has zero effect on PHP or Explicit Null advertisement.",
+            "D": "Reserved Label 1 (Router Alert) forces packets to be punted to the router CPU/software for inspection—it is not used for QoS EXP preservation and degrades hardware forwarding."
+          }
+        },
+        {
+          "id": "B1.3-Q3",
+          "source": "bonus_enarsi_generated",
+          "question": "A customer runs `traceroute` from Site A across a service provider's MPLS L3VPN core (`PE1 -> P1 -> P2 -> PE2`) where P1 and P2 carry zero customer VRF routes. Which two statements accurately describe MPLS TTL behavior and traceroute visibility? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": "CE1# traceroute 172.16.20.10\n  1 192.168.1.1 2 msec\n  2 10.1.12.2 [MPLS: Labels 24/501 Exp 0] 8 msec\n  3 10.1.23.3 [MPLS: Labels 31/501 Exp 0] 10 msec\n  4 172.16.20.1 12 msec",
+          "options": {
+            "A": "When the MPLS TTL expires at P1, P1 generates an ICMP Time Exceeded (Type 11) message and routes it directly back to CE1 via P1's customer VRF.",
+            "B": "When the MPLS TTL expires at P1 on an IPv4/IPv6 payload, P1 generates an ICMP Time Exceeded message and forwards it *forward along the LSP* to PE2, which routes it back to CE1.",
+            "C": "To hide P1 and P2 hops from customer traceroutes, configure `no mpls ip propagate-ttl` on P1 and P2.",
+            "D": "To hide P1 and P2 hops from customer traceroutes, configure `no mpls ip propagate-ttl` on all PE routers (PE1 and PE2) so MPLS TTL is initialized to 255 on Push.",
+            "E": "By default, PE1 initializes the MPLS TTL to 255 regardless of the incoming IP TTL."
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "Because core P routers have no route back to customer source IPs, Cisco IOS forwards ICMP Time Exceeded (Type 11) replies **forward along the LSP** to the Egress PE (PE2), which then routes the ICMP reply back to CE1 across the customer VRF. To hide core hops, `no mpls ip propagate-ttl` must be configured on the **PE** routers (where labels are pushed with TTL=255 instead of copying `IP TTL - 1`).",
+          "why_others_fail": {
+            "A": "P1 is BGP-free and has no customer VRF or return route to CE1's IP address, so it cannot route the ICMP Time Exceeded directly backward.",
+            "C": "TTL propagation occurs during label **Push** at the Ingress PE; configuring `no mpls ip propagate-ttl` on P routers has no effect on labels already pushed by PE1.",
+            "E": "By default, IOS *propagates* IP TTL (`IP TTL - 1` -> MPLS TTL); setting MPLS TTL to `255` happens only when `no mpls ip propagate-ttl` is configured."
+          }
+        },
+        {
+          "id": "B1.3-Q4",
+          "source": "bonus_enarsi_generated",
+          "question": "Why does Cisco IOS implement a TTL loop-safeguard check when an LSR pops an MPLS label and copies the MPLS TTL back into the exposed inner IP header?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "If the outgoing MPLS TTL is greater than the existing inner IP TTL (for example, when `no mpls ip propagate-ttl` sets MPLS TTL to 255), IOS refuses to overwrite the smaller IP TTL so a looped packet cannot have its lifetime revived.",
+            "B": "If the MPLS TTL reaches 0, IOS adds 64 to the IP TTL so ICMP Time Exceeded packets survive the return journey.",
+            "C": "IOS forces the MPLS TTL to equal the 3-bit EXP value on pop to guarantee QoS alignment.",
+            "D": "IOS always overwrites the IP TTL with 255 upon popping to prevent asymmetric routing drops."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When popping a label (or at PHP), IOS only copies the decremented MPLS TTL back to the exposed IP TTL if `MPLS_TTL < IP_TTL`. If `MPLS_TTL > IP_TTL` (e.g., MPLS TTL started at 255 via `no mpls ip propagate-ttl` while IP TTL was 10), overwriting IP TTL with 254 would artificially increase the packet's TTL and risk an infinite forwarding loop.",
+          "why_others_fail": {
+            "B": "When MPLS TTL reaches 0, an ICMP Time Exceeded is generated (for IP payloads) and the original packet is dropped; IOS never adds 64 to an expired TTL.",
+            "C": "EXP (3-bit QoS) and TTL (8-bit hop limit) are completely independent fields in the 32-bit shim header.",
+            "D": "Resetting IP TTL to 255 on pop would defeat IP loop prevention entirely."
+          }
+        },
+        {
+          "id": "B1.3-Q5",
+          "source": "bonus_enarsi_generated",
+          "question": "Across an MPLS L3VPN core traversing an intermediate Layer 2 switch (`S1`) between PE1 and P1, small 64-byte pings between customer sites succeed, but HTTP file transfers and `ping 172.16.20.10 size 1500 df-bit` fail silently. Which two actions resolve this issue? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": "CE1# ping 172.16.20.10 size 1472 df-bit\n!!!!! (Success rate is 100 percent)\nCE1# ping 172.16.20.10 size 1500 df-bit\n..... (Success rate is 0 percent)",
+          "options": {
+            "A": "Configure jumbo/baby-giant frame support on intermediate switch `S1` (e.g., `system mtu jumbo 9216` or `system jumbomtu 9216`) so 1508–1530 byte labeled frames are not dropped.",
+            "B": "Ensure the physical/MPLS MTU on PE1, P1, and PE2 core interfaces accommodates at least `1508+` bytes (e.g., `mtu 1530` and/or `mpls mtu 1508`).",
+            "C": "Enable `mpls ldp explicit-null` on PE2 to reduce the label stack size by 4 bytes.",
+            "D": "Disable `ip cef` on P1 so MPLS packets fragment automatically inside the LFIB.",
+            "E": "Configure `ip mtu 1400` on customer CE1's LAN interface facing PC1 while leaving `S1` at 1500 bytes."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "An MPLS L3VPN pushes two 4-byte labels (+8 bytes) onto a 1500-byte IP packet, creating a 1508-byte baby-giant payload (1526–1530 bytes on Ethernet with 802.1Q + FCS). Intermediate L2 switches at default 1500 MTU silently drop baby-giant frames, and router interfaces must also support `mpls mtu 1508+` (with interface `mtu >= mpls mtu` on modern IOS-XE).",
+          "why_others_fail": {
+            "C": "Explicit Null *keeps* a Label 0 shim header on the wire on the final hop instead of popping it; it never reduces label stack overhead.",
+            "D": "Disabling CEF halts MPLS forwarding completely and does not fragment MPLS packets inside the LFIB.",
+            "E": "Lowering `ip mtu` on CE1 without Path MTU Discovery or MSS clamping does not prevent 1500-byte DF-bit packets or oversized core frames from failing; the core L2/MPLS MTU must accommodate 1508+ bytes."
+          }
+        },
+        {
+          "id": "B1.3-Q6",
+          "source": "bonus_enarsi_generated",
+          "question": "Examine the `show mpls ldp bindings` and `show mpls forwarding-table` outputs captured on penultimate router P1 for Egress PE2's loopback `10.0.0.4/32`. Which statement accurately describes the packet P1 transmits toward PE2?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "P1# show mpls ldp bindings 10.0.0.4 32\n  lib entry: 10.0.0.4/32, rev 18\n        local binding:  label: 24\n        remote binding: lsr: 10.0.0.4:0, label: exp-null (0)\nP1# show mpls forwarding-table 10.0.0.4 32\nLocal      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n24         0          10.0.0.4/32      64200         Gi0/1      10.1.24.2",
+          "options": {
+            "A": "P1 strips the outer transport label completely and forwards either native IPv4 or a single inner VPN label.",
+            "B": "P1 swaps incoming label 24 to outer label 0 (IPv4 Explicit Null), preserving the 3-bit EXP QoS marking on the wire to PE2.",
+            "C": "P1 swaps incoming label 24 to Implicit Null label 3 on the wire so PE2 knows to pop it.",
+            "D": "P1 drops the packet because label 0 is an invalid outgoing label in an MPLS LFIB."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "PE2 is configured with `mpls ldp explicit-null`, so it advertises `exp-null (0)` instead of `imp-null (3)`. P1 swaps label `24` to outgoing label `0` on the wire, preserving the 3-bit EXP QoS bits across the final hop to PE2.",
+          "why_others_fail": {
+            "A": "Stripping the outer transport label (`Pop Label`) occurs with Implicit Null (label 3), not Explicit Null (label 0).",
+            "C": "Label 3 (Implicit Null) is strictly a control-plane signal and never appears on the wire.",
+            "D": "Label 0 (IPv4 Explicit Null) is a valid reserved MPLS label used specifically to preserve EXP QoS markings on the final hop."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "B1.3-LAB1",
+          "title": "Implement Explicit Null QoS Preservation, Core Hop Concealment, and Baby-Giant MPLS MTU",
+          "difficulty": "Advanced",
+          "scenario": "An MPLS L3VPN provider core connects `R1` (Ingress PE1) through Layer 2 transit switch `S2` to `R2` (P1) and `R3` (Egress PE2), serving `R4` (CE2) and `PC1`. Three operational issues have been reported: (1) DiffServ Pipe-mode QoS EXP bits on the outer label are stripped by `R2` PHP before reaching `R3`; (2) customer `traceroute` exposes internal `R2` core IP addresses; and (3) 1500-byte DF-bit packets carrying a 2-label stack (8 bytes) plus an 802.1Q tag fail silently across `S2` and the core router links. Remediate all three issues on IOS-XE / Catalyst IOS.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (172.16.10.10/24)\"] --> S1[\"S1 (Customer Access)\"]\n    S1 --> R1[\"R1 (PE1: Ingress LER)\"]\n    R1 -->|\"Gi0/0 (802.1Q + 2-Label MPLS)\"| S2[\"S2 (SP L2 Switch: Default 1500 MTU)\"]\n    S2 -->|\"Gi0/0\"| R2[\"R2 (Core P1)\"]\n    R2 -->|\"Gi0/1\"| R3[\"R3 (PE2: Egress LER)\"]\n    R3 --> R4[\"R4 (CE2: 172.16.40.0/24)\"]",
+          "task_requirements": [
+            "Configure `R1` and `R3` (PE routers) to advertise Reserved Label `0` (Explicit Null) instead of Implicit Null so 3-bit EXP QoS markings remain intact through the final hop.",
+            "Configure `R1` and `R3` so customer traceroutes do not reveal internal `R2` core hops (`MPLS TTL = 255` on label imposition).",
+            "Increase the system jumbo/baby-giant MTU on transit switch `S2` to `9216` (or `>= 1530`) so 2-label 802.1Q MPLS frames are not dropped.",
+            "Raise the interface MTU and MPLS MTU on `R1 Gi0/0`, `R2 Gi0/0` & `Gi0/1`, and `R3 Gi0/0` to accommodate at least `1508` MPLS payload bytes (`mtu 1530` and `mpls mtu 1508`).",
+            "Verify Explicit Null bindings (`exp-null` / `0`), MPLS MTU values, and DF-bit 1500-byte ping / traceroute results."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": {
+              "R1": [
+                "mpls ldp explicit-null",
+                "no mpls ip propagate-ttl",
+                "interface GigabitEthernet0/0",
+                " mtu 1530",
+                " mpls mtu 1508"
+              ],
+              "S2": [
+                "system mtu jumbo 9216"
+              ],
+              "R2": [
+                "interface GigabitEthernet0/0",
+                " mtu 1530",
+                " mpls mtu 1508",
+                "interface GigabitEthernet0/1",
+                " mtu 1530",
+                " mpls mtu 1508"
+              ],
+              "R3": [
+                "mpls ldp explicit-null",
+                "no mpls ip propagate-ttl",
+                "interface GigabitEthernet0/0",
+                " mtu 1530",
+                " mpls mtu 1508"
+              ]
+            },
+            "required_syntax_elements": [
+              "mpls ldp explicit-null",
+              "no mpls ip propagate-ttl",
+              "system mtu jumbo",
+              "mtu 1530",
+              "mpls mtu 1508"
+            ],
+            "verification_commands": [
+              "show mpls ldp bindings",
+              "show mpls forwarding-table",
+              "show mpls interfaces detail",
+              "show system mtu",
+              "ping 172.16.40.1 size 1500 df-bit",
+              "traceroute 172.16.40.1"
+            ],
+            "common_mistakes_to_penalize": [
+              "Applying `no mpls ip propagate-ttl` on core router `R2` instead of PE routers `R1` and `R3` (TTL imposition happens on PEs).",
+              "Forgetting `system mtu jumbo` (or `system jumbomtu`) on intermediate switch `S2`, leaving baby-giant frames silently dropped at Layer 2.",
+              "Setting `mpls mtu 1508` on IOS-XE without first raising physical interface `mtu` to `>= 1508` (modern IOS-XE rejects `mpls mtu > interface mtu`).",
+              "Confusing `mpls ldp explicit-null` with `mpls ldp igp sync` or forgetting `R3`."
+            ],
+            "grading_instructions": "Full credit requires `mpls ldp explicit-null` and `no mpls ip propagate-ttl` on both PE routers (`R1` and `R3`), `system mtu jumbo 9216` (or `system jumbomtu`) on `S2`, and physical `mtu >= 1520` + `mpls mtu >= 1508` across all core router links (`R1 Gi0/0`, `R2 Gi0/0`, `R2 Gi0/1`, `R3 Gi0/0`). Deduct 25% if `no mpls ip propagate-ttl` is placed only on `R2`, 25% if `S2` MTU is neglected, and 20% if `mpls ldp explicit-null` is missing on `R3`."
+          }
+        }
+      ]
+    }
+  ]
+}

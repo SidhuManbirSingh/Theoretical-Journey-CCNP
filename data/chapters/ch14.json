@@ -1,0 +1,1491 @@
+{
+  "chapter_id": "14",
+  "part": "Part IV — Services",
+  "title": "Quality of Service (QoS)",
+  "page_range": {
+    "book": "370-417",
+    "pdf": "423-470"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "1.4 Interpret QoS configurations (15% Architecture)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter12_QoS.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "14.1",
+      "title": "The Need for QoS, QoS Models & MQC",
+      "page_range": {
+        "book": "374-380",
+        "pdf": "427-433"
+      },
+      "exam_domain": "1.4 Interpret QoS configurations",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Lack of Bandwidth, Propagation/Serialization/Processing Delay, Jitter & Packet Loss",
+        "QoS Models (Best Effort, IntServ/RSVP, DiffServ)",
+        "Modular QoS CLI (MQC): class-map, policy-map, service-policy"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Emergency Ambulance Lanes on a Congested Highway",
+          "story": "Think of QoS not as magically widening a two-lane bridge, but as traffic management when the bridge hits rush hour. When traffic is light, nobody needs QoS. The instant congestion hits, **Best Effort** turns the highway into a chaotic parking lot where urgent ambulances (VoIP) sit stuck behind massive gravel trucks (file backups). **IntServ (RSVP)** tries to close off an entire private lane across the country for every single car—impossible to scale. **DiffServ** instead paints standardized priority symbols on windshields (`DSCP`), and **MQC** is the three-part highway rulebook: identify the vehicle type (`class-map`), decide its lane/speed rule (`policy-map`), and post that rulebook at a specific on-ramp or off-ramp (`service-policy`)."
+        },
+        "what_it_is": "Quality of Service (QoS) manages packet loss, delay, and jitter during network congestion so delay-sensitive traffic (voice, video, control plane) remains predictable across shared links. Cisco IOS-XE implements the scalable DiffServ architecture through the Modular QoS CLI (MQC), separating traffic matching (`class-map`), QoS actions (`policy-map`), and interface attachment (`service-policy`).",
+        "diagram_mermaid": "flowchart LR\n    CM[\"1. class-map (Match: DSCP / ACL / NBAR2, default match-all)\"] -->|\"Feeds Traffic Classes\"| PM[\"2. policy-map (Top-Down Actions: set, police, shape, priority, bandwidth)\"]\n    PM -->|\"Attached via\"| SP[\"3. service-policy (input: Mark/Police | output: Queue/Shape/WRED)\"]\n    SP --> R1[\"R1 (Interface Enforcement)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. The Need for QoS: Bandwidth, Latency, Jitter & Packet Loss\n\nQuality of Service (QoS) is the set of mechanisms that manage **bandwidth, delay (latency), delay variation (jitter), and packet loss** across a network. Real-time interactive media (VoIP, TelePresence/video conferencing) and mission-critical transactions cannot tolerate the same network impairments as bulk file transfers.\n\n#### Delay Components & Serialization Math\nEnd-to-end one-way latency is the sum of four distinct delay components:\n\n1. **Propagation Delay:** The physical time required for a signal to travel across fiber or copper (`~5 µs/km` in optical fiber, `~6 ms` per 1,000 miles). **Fixed** by distance and physics; QoS cannot reduce it.\n2. **Serialization Delay:** The time required to clock every bit of a frame onto the physical wire:\n   - `Serialization Delay = Frame Size (bits) / Link Bandwidth (bps)`\n   - **Worked Example:** A `1,500-byte` (`12,000-bit`) data packet on a `1.544 Mbps` T1 link takes `12,000 / 1,544,000 = 7.77 ms` to serialize. On a `10 Gbps` Ethernet link, it takes `12,000 / 10,000,000,000 = 1.2 µs`. Even a tiny `200-byte` VoIP packet behind a `1,500-byte` MTU packet on a slow WAN link suffers serialization blocking unless Link Fragmentation and Interleaving (LFI) or higher-speed links are used.\n3. **Processing & Queuing Delay:** Time spent by the router CPU/ASIC performing CEF lookup, ACL/NAT inspection, and waiting in egress **TX queues** during congestion. **Queuing delay is the primary component QoS controls** via prioritization (LLQ) and bandwidth guarantees (CBWFQ).\n4. **Delay Variation (Jitter):** Fluctuation in inter-packet arrival times caused by variable queue depths. Voice endpoints use a **de-jitter buffer** (typically 20–60 ms) to smooth arrival; jitter exceeding the buffer causes audio drops/clipping.\n\n#### VoIP Codec Bandwidth & Packet Overhead Math\nReal-time voice bandwidth calculations must include **Layer 2, IP (20B), UDP (8B), and RTP (12B)** headers (`40 bytes` of IP/UDP/RTP overhead per 20 ms packet = 50 packets/sec):\n- **G.711 (64 kbps payload):** `160 bytes` payload + `40 bytes` IP/UDP/RTP + `18 bytes` Ethernet = `218 bytes/pkt * 50 pps * 8 bits = 87.2 kbps` (plus 802.1Q tag = `88.8 kbps`).\n- **G.729 (8 kbps payload):** `20 bytes` payload + `40 bytes` IP/UDP/RTP + `18 bytes` Ethernet = `78 bytes/pkt * 50 pps * 8 bits = 31.2 kbps`.\n\n#### Enterprise Real-Time SLA Targets (Cisco Validated Design)\n\n| Application Class | One-Way Latency | Jitter (Max) | Packet Loss (Max) | Transport & Sensitivity |\n|---|---|---|---|---|\n| **Interactive Voice (VoIP)** | `<= 150 ms` | `<= 30 ms` | `<= 1%` | UDP/RTP (G.711 ~87.2 kbps w/ L2/L3/L4 headers; G.729 ~31.2 kbps) |\n| **Interactive Video** | `<= 150 ms` | `<= 30 ms` | `<= 1%` | UDP/RTP; large I-frames sensitive to burst loss |\n| **Streaming Video** | `<= 4–5 s` | Buffered | `<= 5%` | TCP/HLS or UDP; buffered playback |\n| **Transactional Data** | `< 200 ms` | N/A | `0%` (retransmitted) | TCP; sensitive to tail-drop global sync |\n\n---\n\n### 2. QoS Architecture Models: Best Effort, IntServ & DiffServ\n\n| Model | Signaling & State | Scalability | Deployment Reality |\n|---|---|---|---|\n| **Best Effort** | None (FIFO) | Infinite | Default IP forwarding; zero guarantees |\n| **IntServ (RFC 1633)** | **RSVP** path reservation per flow (`Path` / `Resv`) | **Poor** (`O(flows)` state on every core router) | Rarely used end-to-end; seen in MPLS-TE |\n| **DiffServ (RFC 2474/2475)** | **Per-Hop Behavior (PHB)** via 6-bit **DSCP** in IP header | **Excellent** (stateless in core; edge classifies/marks) | **Standard enterprise QoS model** |\n\n**Why DiffServ Dominates:** In **IntServ**, every intermediate router must maintain per-flow state via **RSVP (Resource Reservation Protocol)**—an enterprise with 50,000 concurrent flows would crush core router memory. **DiffServ** pushes complex classification and marking to the **network edge** (access switches, WLCs, WAN edge) and stamps a **DSCP** value into every packet. Core routers simply inspect DSCP and apply a stateless **Per-Hop Behavior (PHB)**.\n\n---\n\n### 3. Modular QoS CLI (MQC) Three-Step Architecture\n\nCisco IOS-XE standardizes QoS configuration using the **Modular QoS CLI (MQC)**, which separates *what traffic to match*, *what action to take*, and *where to apply it*:\n\n1. **`class-map [match-all | match-any] <NAME>`** — Defines traffic classes.\n   - **`match-all` (default):** Logical **AND**; packet must satisfy *every* `match` statement in the class-map.\n   - **`match-any`:** Logical **OR**; packet matches if it satisfies *at least one* `match` statement.\n   - **`class-default`:** Built-in implicit catch-all class at the bottom of every policy-map.\n2. **`policy-map <NAME>`** — Binds classes to QoS actions (`set`, `police`, `shape`, `bandwidth`, `priority`, `random-detect`).\n   - Classes are evaluated **top-down** (first match wins!).\n   - Supports **Hierarchical QoS (HQoS)**: a parent policy shapes to the ISP CIR while a child policy applies LLQ/CBWFQ inside the shaped tunnel/sub-rate circuit.\n3. **`service-policy [input | output] <NAME>`** — Attaches the policy-map to an interface, subinterface, SVI, or control-plane.\n   - **Directionality Rule:** Queuing/scheduling (`bandwidth`, `priority`, `shape`, `random-detect`) is **outbound-only** (`output`). Classification, marking, and policing work inbound or outbound.\n\n---\n\n### 4. Cisco IOS-XE MQC Example & Verification\n\n```ios\n! Step 1: Define Traffic Classes (match-any for voice + signaling, match-all default)\nclass-map match-any VOICE_RTP\n match dscp ef\n match protocol rtp audio\n\nclass-map match-all BULK_BACKUP\n match access-group name ACL_BACKUP\n\n! Step 2: Define Policy-Map (top-down evaluation)\npolicy-map WAN_EGRESS_QOS\n class VOICE_RTP\n  priority percent 20\n class BULK_BACKUP\n  bandwidth remaining percent 10\n  random-detect dscp-based\n class class-default\n  fair-queue\n\n! Step 3: Attach to Interface\ninterface GigabitEthernet0/0/0\n description WAN Uplink\n service-policy output WAN_EGRESS_QOS\n```\n\n```ios\nR1# show policy-map interface GigabitEthernet0/0/0\n GigabitEthernet0/0/0\n\n  Service-policy output: WAN_EGRESS_QOS\n\n    queue stats for all priority classes:\n      Queueing\n      priority level 1\n      (total drops) 0\n      (bytes output) 4829104\n\n    Class-map: VOICE_RTP (match-any)\n      31200 packets, 4829104 bytes\n      5 minute offered rate 64000 bps, drop rate 0000 bps\n      Match: dscp ef (46)\n      Match: protocol rtp audio\n      Priority: 20% (200000 kbps), burst bytes 5000000, b/w exceed drops: 0\n\n    Class-map: BULK_BACKUP (match-all)\n      14500 packets, 21750000 bytes\n      5 minute offered rate 320000 bps, drop rate 12000 bps\n      Match: access-group name ACL_BACKUP\n      Queueing\n      queue limit 64 packets\n      (queue drops) 18\n      bandwidth remaining 10%\n      Exp-weight-constant: 9 (1/512)\n      Mean queue depth: 12 packets\n\n    Class-map: class-default (match-any)\n      84120 packets, 91204000 bytes\n      5 minute offered rate 1120000 bps, drop rate 0000 bps\n      Match: any\n      Queueing\n      fair-queue\n```",
+        "exam_traps": [
+          "MQC Default Match Logic Trap: 'class-map <name>' without a keyword defaults to 'match-all' (logical AND), NOT 'match-any'. Putting two 'match dscp' statements in a 'match-all' class-map will match ZERO packets!",
+          "Service-Policy Direction Trap: Queuing and shaping ('priority', 'bandwidth', 'shape', 'random-detect') are valid ONLY on 'service-policy output' and will be rejected on 'input'.",
+          "Serialization vs. Propagation Trap: QoS cannot reduce propagation delay (fixed by speed of light in fiber) and only controls queuing delay (and indirectly jitter/loss).",
+          "IntServ vs. DiffServ Trap: IntServ uses RSVP per-flow reservations (poor core scalability); DiffServ uses stateless DSCP PHBs (enterprise standard).",
+          "Policy-Map Evaluation Order Trap: Classes inside a policy-map are evaluated sequentially top-down; a broad class placed above a specific class shadows the specific class."
+        ],
+        "key_takeaways": [
+          "End-to-end latency = propagation + serialization + processing + queuing delay; QoS primarily manages queuing delay, jitter, and loss.",
+          "Voice/interactive video SLAs require <= 150 ms one-way latency, <= 30 ms jitter, and <= 1% packet loss.",
+          "DiffServ scales across large enterprises by classifying/marking at the edge and applying stateless DSCP Per-Hop Behaviors in the core.",
+          "MQC uses class-map (defaults to match-all), policy-map (top-down first-match), and service-policy (input/output).",
+          "Verify live packet/drop counters per class using 'show policy-map interface <intf>'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "14.1-q1",
+          "source": "encor_v8_quiz",
+          "question": "Which statement describes a network that supports QoS?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The fewest possible devices are affected by a failure.",
+            "B": "The network should be able to expand to keep up with user demand.",
+            "C": "The network provides predictable levels of service to different types of traffic.",
+            "D": "Data sent over the network is not altered in transmission."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "QoS enables a network to manage bandwidth, delay, jitter, and packet loss so critical traffic receives predictable, measurable service levels during congestion.",
+          "why_others_fail": {
+            "A": "Fault isolation / minimal blast radius describes network resiliency and high availability, not QoS traffic prioritization.",
+            "B": "Scaling capacity to accommodate growth describes network scalability rather than QoS differentiation.",
+            "D": "Ensuring data is not altered in transit describes data integrity (hashing/HMAC in security), not QoS."
+          }
+        },
+        {
+          "id": "14.1-q2",
+          "source": "encor_v8_quiz",
+          "question": "Which QoS model is very resource intensive and provides the highest guarantee of QoS?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "DiffServ",
+            "B": "best-effort",
+            "C": "IntServ",
+            "D": "soft QoS"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Integrated Services (IntServ) provides the strictest end-to-end QoS guarantees by using RSVP to signal and reserve per-flow resources across every router in the path, making it resource-intensive and hard to scale.",
+          "why_others_fail": {
+            "A": "DiffServ is stateless and highly scalable because routers process packets per class (PHB) using DSCP markings without storing per-flow state.",
+            "B": "Best-effort provides zero QoS guarantees and uses minimal resources (FIFO).",
+            "D": "Soft QoS is not a standard Cisco/IETF QoS architecture model (sometimes informally used for DiffServ relative prioritization, which is low-overhead rather than resource-intensive)."
+          }
+        },
+        {
+          "id": "14.1-q3",
+          "source": "encor_v8_quiz",
+          "question": "In network design, which technology can be implemented to prioritize traffic based on its importance and technical requirements?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "STP",
+            "B": "QoS",
+            "C": "RTP",
+            "D": "TCP",
+            "E": "VPN"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Quality of Service (QoS) classifies, marks, schedules, and conditions packets so delay-sensitive and business-critical applications receive priority over bulk traffic.",
+          "why_others_fail": {
+            "A": "STP prevents Layer 2 switching loops and does not prioritize IP traffic classes.",
+            "C": "RTP is a real-time transport protocol used for voice/video media streams, not a network traffic prioritization framework.",
+            "D": "TCP provides reliable transport and congestion window control, not multi-class network prioritization.",
+            "E": "VPN provides confidentiality and tunneling over transit networks, not traffic prioritization."
+          }
+        },
+        {
+          "id": "14.1-q4",
+          "source": "encor_v8_quiz",
+          "question": "What functionality is required on routers to provide remote workers with VoIP and videoconferencing capabilities?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IPsec",
+            "B": "QoS",
+            "C": "VPN",
+            "D": "PPPoE"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "QoS must be enabled on routers (especially WAN edge links) to prioritize latency- and jitter-sensitive VoIP and videoconferencing streams ahead of bursty bulk data.",
+          "why_others_fail": {
+            "A": "IPsec encrypts VPN payloads for confidentiality/integrity but does not prevent voice/video queuing delay or jitter.",
+            "C": "VPN establishes secure remote connectivity but does not guarantee low delay/jitter without QoS.",
+            "D": "PPPoE encapsulates PPP frames over Ethernet for broadband subscriber access and provides no traffic prioritization."
+          }
+        },
+        {
+          "id": "14.1-q5",
+          "source": "encor_v8_quiz",
+          "question": "What are the three categories of tools that can be used in IP networks to implement QoS? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "classification and marking",
+            "B": "congestion management",
+            "C": "congestion avoidance",
+            "D": "integrated services",
+            "E": "differentiated services",
+            "F": "best effort"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "The three operational categories of IP QoS tools are classification and marking, congestion management (queuing), and congestion avoidance (such as WRED).",
+          "why_others_fail": {
+            "D": "Integrated Services (IntServ) is a QoS architectural model, not a category of QoS implementation tools.",
+            "E": "Differentiated Services (DiffServ) is a QoS architectural model, not a tool category.",
+            "F": "Best Effort is the absence of QoS differentiation (default FIFO forwarding), not a QoS tool category."
+          }
+        },
+        {
+          "id": "14.1-q6",
+          "source": "encor_v8_quiz",
+          "question": "What role do network devices play in the IntServ QoS model?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Network devices ensure that resources are available before traffic is allowed to be sent by a host through the network.",
+            "B": "Network devices provide a best-effort approach to forwarding traffic.",
+            "C": "Network devices are configured to service multiple classes of traffic and handle traffic as it may arrive.",
+            "D": "Network devices use QoS on a hop-by-hop basis to provide excellent scalability."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In the IntServ model, every router along the end-to-end path participates in RSVP signaling and Call Admission Control (CAC) to verify and reserve sufficient resources before a flow is permitted.",
+          "why_others_fail": {
+            "B": "Best-effort forwarding describes the Best-Effort model, not IntServ.",
+            "C": "Class-based hop-by-hop treatment without per-flow signaling describes DiffServ, not IntServ.",
+            "D": "Stateless hop-by-hop PHB enforcement for high scalability is the defining characteristic of DiffServ."
+          }
+        },
+        {
+          "id": "14.1-q7",
+          "source": "encor_v8_quiz",
+          "question": "Which QoS model uses the DSCP bits to mark packets and provides 64 possible classes of service?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IntServ",
+            "B": "best-effort",
+            "C": "DiffServ",
+            "D": "FIFO"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "DiffServ (RFC 2474) uses the 6-bit DSCP field in the IP header to define up to 64 (2^6) Per-Hop Behavior classes of service without per-flow state in the core.",
+          "why_others_fail": {
+            "A": "IntServ uses per-flow RSVP signaling rather than 6-bit DSCP class markings.",
+            "B": "Best-effort ignores DSCP markings and treats all traffic equally in a single FIFO queue.",
+            "D": "FIFO is a simple queuing mechanism, not a QoS architectural model using 64 DSCP classes."
+          }
+        },
+        {
+          "id": "14.1-q8",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are the leading causes of quality of service issues? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Bad hardware",
+            "B": "Lack of bandwidth",
+            "C": "Latency and jitter",
+            "D": "Copper cables",
+            "E": "Packet loss"
+          },
+          "correct_options": [
+            "B",
+            "C",
+            "E"
+          ],
+          "why_correct": "QoS impairments stem from lack of bandwidth (offered load exceeding link capacity), latency and jitter (queuing/serialization delay and delay variation), and packet loss (buffer/tail drops).",
+          "why_others_fail": {
+            "A": "Defective hardware causes link errors/outages rather than traffic-engineering QoS contention.",
+            "D": "Copper cabling imposes physical distance/EMI limits, not the primary packet-switched QoS impairments."
+          }
+        },
+        {
+          "id": "14.1-q9",
+          "source": "encor_v8_dikta",
+          "question": "Network latency can be broken down into which of the following types? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Propagation delay (fixed)",
+            "B": "Time delay (variable)",
+            "C": "Serialization delay (fixed)",
+            "D": "Processing delay (fixed)",
+            "E": "Packet delay (fixed)",
+            "F": "Delay variation (variable)"
+          },
+          "correct_options": [
+            "A",
+            "C",
+            "D",
+            "F"
+          ],
+          "why_correct": "Total network latency comprises fixed propagation delay (medium/distance), fixed serialization delay (frame size / link speed), fixed processing delay (switching/lookup), and variable delay variation (queuing/jitter).",
+          "why_others_fail": {
+            "B": "'Time delay (variable)' is not a standard Cisco QoS latency component term.",
+            "E": "'Packet delay (fixed)' is not one of the four defined QoS latency components."
+          }
+        },
+        {
+          "id": "14.1-q10",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is not a QoS implementation model?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IntServ",
+            "B": "Expedited forwarding",
+            "C": "Best effort",
+            "D": "DiffServ"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Expedited Forwarding (EF) is a DiffServ Per-Hop Behavior (PHB / DSCP 46), whereas Best Effort, IntServ, and DiffServ are the three QoS implementation models.",
+          "why_others_fail": {
+            "A": "IntServ is one of the three standard QoS implementation models.",
+            "C": "Best Effort is one of the three standard QoS implementation models.",
+            "D": "DiffServ is one of the three standard QoS implementation models."
+          }
+        },
+        {
+          "id": "14.1-q11",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is the QoS implementation model that requires a signaling protocol?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IntServ",
+            "B": "Best Effort",
+            "C": "DiffServ",
+            "D": "RSVP"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "IntServ is the QoS implementation model that requires an explicit end-to-end signaling protocol (RSVP) to reserve bandwidth and provide Call Admission Control per flow.",
+          "why_others_fail": {
+            "B": "Best Effort uses no signaling and no reservations.",
+            "C": "DiffServ is stateless and uses packet markings (DSCP) rather than per-flow signaling.",
+            "D": "RSVP is the signaling protocol used by IntServ, not the QoS implementation model itself."
+          }
+        },
+        {
+          "id": "14.1-q12",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is the most popular QoS implementation model?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IntServ",
+            "B": "Best effort",
+            "C": "DiffServ",
+            "D": "RSVP"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "DiffServ is the most widely deployed QoS model because classifying/marking at the edge and enforcing stateless PHBs in the core scales cleanly across enterprise and service provider networks.",
+          "why_others_fail": {
+            "A": "IntServ does not scale well in large cores due to per-flow state and RSVP overhead on every hop.",
+            "B": "Best effort provides no QoS differentiation at all.",
+            "D": "RSVP is a signaling protocol used within IntServ, not a QoS model."
+          }
+        },
+        {
+          "id": "14.1-q13",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer configures the MQC policy below and applies `service-policy output PM_MARK_QUEUE` on GigabitEthernet0/0/1. Why do EF and AF41 packets both fall into `class-default`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "class-map CM_REALTIME\n match dscp ef\n match dscp af41\n!\npolicy-map PM_MARK_QUEUE\n class CM_REALTIME\n  bandwidth percent 30\n class class-default\n  fair-queue",
+          "options": {
+            "A": "`class-map` defaults to `match-all` (logical AND), so a single packet cannot simultaneously carry both DSCP EF and DSCP AF41.",
+            "B": "`bandwidth percent` is an inbound-only action and cannot be used inside `service-policy output`.",
+            "C": "MQC evaluates `class class-default` before user-defined classes when `fair-queue` is present.",
+            "D": "IOS-XE prohibits matching more than one DSCP value inside any `class-map`, even with `match-any`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When neither `match-all` nor `match-any` is specified, `class-map` defaults to `match-all` (logical AND). Because a packet only has one 6-bit DSCP value, it can never match both `ef` and `af41` at once; changing the header to `class-map match-any CM_REALTIME` resolves the bug.",
+          "why_others_fail": {
+            "B": "Queuing (`bandwidth`, `priority`), `shape`, and `random-detect` are strictly outbound (`output`) actions—never inbound.",
+            "C": "MQC always evaluates user-defined classes top-down and only falls through to `class-default` when no explicit class matches.",
+            "D": "Multiple DSCP values can be matched cleanly in one `class-map` by specifying `match-any` (or listing multiple values on `match dscp ef af41`)."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "14.1-lab1",
+          "title": "Modular QoS CLI (MQC) Policy Pipeline & DiffServ Attachment",
+          "difficulty": "Foundational",
+          "scenario": "On branch router R1, configure a complete MQC DiffServ ingress classification/marking policy on LAN interface `GigabitEthernet0/0/1` (matching voice DSCP `EF` OR RTP audio via NBAR2, plus SSH TCP port 22 via ACL) and an egress queuing policy on WAN interface `GigabitEthernet0/0/0` protecting voice and management traffic.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (LAN Host & Voice / SSH)\"] -->|\"Ingress Mark (Gi0/0/1)\"| R1[\"R1 (MQC Ingress + Egress)\"]\n    R1 -->|\"Egress Queue (Gi0/0/0)\"| R2[\"R2 (WAN Core)\"]",
+          "task_requirements": [
+            "Create extended ACL `ACL_SSH` permitting `tcp any any eq 22`.",
+            "Create `class-map match-any CM_VOICE` matching `dscp ef` and `protocol rtp audio`.",
+            "Create `class-map match-all CM_MGMT` matching `access-group name ACL_SSH`.",
+            "Create ingress `policy-map PM_LAN_IN` marking `CM_VOICE` to `dscp ef`, `CM_MGMT` to `dscp cs2`, and `class-default` to `dscp default`, and attach it inbound on `Gi0/0/1`.",
+            "Create egress `policy-map PM_WAN_OUT` giving `CM_VOICE` `priority percent 20`, `CM_MGMT` `bandwidth remaining percent 10`, and `class-default` `fair-queue`, and attach it outbound on `Gi0/0/0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended ACL_SSH",
+              " permit tcp any any eq 22",
+              "class-map match-any CM_VOICE",
+              " match dscp ef",
+              " match protocol rtp audio",
+              "class-map match-all CM_MGMT",
+              " match access-group name ACL_SSH",
+              "policy-map PM_LAN_IN",
+              " class CM_VOICE",
+              "  set dscp ef",
+              " class CM_MGMT",
+              "  set dscp cs2",
+              " class class-default",
+              "  set dscp default",
+              "policy-map PM_WAN_OUT",
+              " class CM_VOICE",
+              "  priority percent 20",
+              " class CM_MGMT",
+              "  bandwidth remaining percent 10",
+              " class class-default",
+              "  fair-queue",
+              "interface GigabitEthernet0/0/1",
+              " service-policy input PM_LAN_IN",
+              "interface GigabitEthernet0/0/0",
+              " service-policy output PM_WAN_OUT"
+            ],
+            "required_syntax_elements": [
+              "class-map match-any CM_VOICE",
+              "match access-group name ACL_SSH",
+              "policy-map PM_LAN_IN",
+              "policy-map PM_WAN_OUT",
+              "service-policy input PM_LAN_IN",
+              "service-policy output PM_WAN_OUT"
+            ],
+            "verification_commands": [
+              "show class-map",
+              "show policy-map",
+              "show policy-map interface GigabitEthernet0/0/1",
+              "show policy-map interface GigabitEthernet0/0/0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Leaving `CM_VOICE` as default `match-all` instead of `match-any` (requires logical OR between `dscp ef` and `protocol rtp audio`).",
+              "Attaching queuing actions (`priority` / `bandwidth`) in the `input` direction instead of `output`.",
+              "Omitting `class-default` re-marking to `default` in `PM_LAN_IN`."
+            ],
+            "grading_instructions": "Confirm `CM_VOICE` explicitly uses `match-any`, ACL/class-maps match accurately, `PM_LAN_IN` is attached `input` on `Gi0/0/1`, and `PM_WAN_OUT` is attached `output` on `Gi0/0/0`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "14.2",
+      "title": "Classification & L2/L3 Marking",
+      "page_range": {
+        "book": "381-386",
+        "pdf": "434-439"
+      },
+      "exam_domain": "1.4 Interpret QoS configurations",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Classification & Layer 7 NBAR2 Deep Packet Inspection",
+        "MQC Classification Configuration",
+        "Layer 2 Marking (802.1Q CoS / 802.1p PCP)",
+        "Layer 3 Marking (IP Precedence vs. DSCP)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Reading Luggage Contents vs. Stamping Express Stickers on the Box vs. Inside the Container",
+          "story": "At the airport check-in desk, **Classification** opens the bag or scans the manifest (**NBAR2 Deep Packet Inspection**) to tell whether a parcel contains live medical organs (Zoom video) or vacation souvenirs (YouTube). Once identified, you slap a priority sticker on it (**Marking**). A **Layer 2 CoS sticker** sits only on the removable airport shuttle crate (`802.1Q` trunk tag)—the moment the crate crosses a city router (`Layer 3 hop`) or reaches an access gate, that L2 crate is swapped or thrown away! By contrast, a **Layer 3 DSCP stamp** is tattooed directly onto the IP packet itself so every router all the way to the final destination can read it."
+        },
+        "what_it_is": "Classification inspects packet headers or Layer 7 payloads (via NBAR2) inside MQC `class-map`s to group traffic into classes, while Marking writes priority bits into Layer 2 (`802.1Q` 3-bit PCP/CoS) or Layer 3 (`IPv4 ToS` / `IPv6 Traffic Class` 6-bit DSCP) headers so downstream switches and routers can apply consistent QoS treatment without re-inspecting payloads.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Untagged Access Traffic)\"] -->|\"Access Port\"| S1[\"S1 (Access Switch: NBAR2/ACL Classify -> Trunk CoS 5 / DSCP EF 46)\"]\n    S1 -->|\"802.1Q Trunk (Carries L2 CoS + L3 DSCP)\"| R1[\"R1 (L3 Router: Strips L2 CoS, Preserves 6-bit L3 DSCP EF 46 End-to-End)\"]\n    R1 -->|\"Routed Core Hop (L3 DSCP + 2-bit ECN Intact)\"| R2[\"R2 (Downstream Router)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Classification: Traditional vs. Layer 7 NBAR2 Deep Packet Inspection\n\n**Classification** is the process of identifying packets so a QoS policy can mark, police, shape, or queue them.\n\n- **Traditional L2–L4 Classification:** Matches Ethernet CoS, IP DSCP/Precedence, or ACLs (source/dest IP, TCP/UDP port). Fails against modern applications that use **dynamic ports** (RTP, BitTorrent) or multiplex diverse traffic over **TCP 443** (HTTPS SaaS, Zoom web, file downloads).\n- **Layer 7 Classification — NBAR2 (Network-Based Application Recognition 2):** Cisco's Deep Packet Inspection (DPI) engine inspects packet payloads (L4–L7) and **SSL/TLS ClientHello SNI** / Server Certificates to classify 1,000+ applications—even when encrypted—such as `ms-teams-audio`, `webex-media`, `zoom`, `youtube`, or `salesforce`.\n  - **Protocol Discovery (`ip nbar protocol-discovery`):** Enables passive traffic visibility on an interface (`show ip nbar protocol-discovery`) without altering forwarding.\n  - **Performance/Placement Note:** NBAR2 consumes extra CPU/memory on older platforms and **cannot** classify traffic encrypted inside an IPsec tunnel until after decryption.\n\n---\n\n### 2. Layer 2 Marking: 802.1Q CoS / 802.1p Priority Code Point (PCP)\n\nLayer 2 Ethernet frames carry QoS markings **only** when an **802.1Q VLAN tag** (4 bytes) is present:\n\n- **16-bit Tag Control Information (TCI)** inside the 4-byte 802.1Q header:\n  - **3 bits — PCP (Priority Code Point) / CoS:** Values **`0` through `7`** (`802.1p`).\n    - `CoS 5`: Voice (EF)\n    - `CoS 4`: Interactive Video (AF41)\n    - `CoS 3`: Call Signaling (CS3) / Mission-Critical\n    - `CoS 6 & 7`: Reserved for Network Control / Spanning Tree / Routing\n    - `CoS 0`: Best Effort (Default)\n  - **1 bit — DEI (Drop Eligible Indicator, formerly CFI):** Indicates frame can be dropped first during congestion.\n  - **12 bits — VID (VLAN Identifier):** `1–4094`.\n\n**Critical L2 Marking Limitations:**\n1. **Untagged Access Ports & Native VLANs:** Untagged frames have **no 802.1Q header** and therefore **no CoS field**! (Exception: IP phones send tagged frames on the Voice VLAN even on an access port.)\n2. **Layer 3 Boundary Loss:** Routers strip the Layer 2 Ethernet header (and 802.1Q tag) at every Layer 3 hop. CoS is **link-local to a single Layer 2 domain** unless copied to/from DSCP.\n\n---\n\n### 3. Layer 3 Marking: IP Precedence vs. DSCP (DiffServ Field)\n\nInside the IPv4 header (Byte 2) and IPv6 header (Traffic Class), the legacy 8-bit **Type of Service (ToS)** byte was redefined by RFC 2474 as the **Differentiated Services (DiffServ / DS) Field**:\n\n- **Legacy IP Precedence (IPP, RFC 791):** Used only the **most significant 3 bits** (`0–7`), giving 8 coarse classes.\n- **Modern DSCP (RFC 2474):** Uses the **most significant 6 bits** (`0–63`), giving **64 distinct values**, while the **least significant 2 bits** are reserved for **ECN (Explicit Congestion Notification, RFC 3168)**.\n\n```text\n 0   1   2   3   4   5   6   7   (8-bit ToS / DiffServ Byte)\n+---+---+---+---+---+---+---+---+\n|         DSCP (6 bits) |  ECN  |\n+---+---+---+---+---+---+---+---+\n| IPP (3)   |   |   |   |       |  <-- Top 3 bits = IP Precedence / Class Selector\n```\n\n- **Backward Compatibility:** Every IP Precedence value `X` (`0–7`) maps cleanly to DSCP `X * 8` (`CS0=0, CS1=8, CS2=16, CS3=24, CS4=32, CS5=40, CS6=48, CS7=56`), because the lower 3 DSCP bits are `000`.\n- **CoS-to-DSCP Preservation:** On Catalyst switches, `CoS 5` maps by default to `DSCP 40 (CS5)` (`5 * 8 = 40`) unless a switch QoS table or phone policy maps it to `EF (46)`.\n- **ToS Byte Hex & Ping Testing:** When testing QoS using extended `ping`, IOS prompts for the **8-bit ToS value**, not the 6-bit DSCP value! Because DSCP occupies the upper 6 bits (shifted left by 2 bits), you must multiply DSCP by **4**:\n  - `DSCP EF (46)` -> `46 * 4 = 184` (`0xB8`)\n  - `DSCP AF41 (34)` -> `34 * 4 = 136` (`0x88`)\n  - `DSCP CS3 (24)` -> `24 * 4 = 96` (`0x60`)\n- **MPLS EXP & Tunnel QoS Preservation:** Across MPLS WANs, the 3-bit **MPLS Traffic Class (EXP)** field mirrors CoS/IPP (`0–7`). On GRE/IPsec tunnels, IOS-XE automatically copies the inner IP ToS byte to the outer tunnel IP header (**ToS Byte Preservation**) so WAN routers can queue encrypted/tunneled packets properly.\n\n---\n\n### 4. MQC Classification Options & Precedence Rules\n\nMQC `class-map` statements support granular matching across every OSI layer:\n- **Layer 2:** `match cos <0-7>`, `match vlan <id>`, `match input-interface <intf>`\n- **Layer 3:** `match dscp <val>`, `match precedence <0-7>`, `match access-group name <acl>`\n- **Layer 4–7:** `match protocol <nbar2-app>`, `match protocol http host \"<regex>\"`, `match qos-group <0-99>` (internal router-local tag used to pass classification between ingress and egress policies without modifying packet headers).\n- **Negation & Nesting:** `match not dscp cs1` excludes traffic; `match class-map <child-class>` nests reusable building blocks.\n- **L2 vs. L3 Catalyst Switch Classification:** On Catalyst 9200/9300/9500 switches, ingress classification occurs in hardware TCAM before switching/routing. Because `match cos` only reads 802.1Q tags, traffic arriving on an untagged access port must be matched by ACL or NBAR2/AVC, whereas traffic arriving from a trunk or IP phone voice VLAN can match `cos` or `dscp` directly.\n- **CoS-to-DSCP & DSCP-to-CoS Mutation:** When packets traverse a trunk between switches, Catalyst platforms preserve both L2 CoS and L3 DSCP; when a router forwards across a routed port, the incoming 802.1Q tag is stripped, so any downstream L2 switch requires the router (or an egress `set cos` policy on a dot1q subinterface) to re-stamp CoS from DSCP.\n\n---\n\n### 5. Cisco IOS-XE MQC Classification & Marking Example\n\n```ios\n! Enable NBAR2 visibility on LAN interface\ninterface GigabitEthernet0/0/1\n ip nbar protocol-discovery\n\n! Classify encrypted collaboration audio via NBAR2 + L3 DSCP\nclass-map match-any COLLAB_AUDIO\n match protocol ms-teams-audio\n match protocol webex-audio\n match dscp ef\n\n! Classify L2 CoS on a trunk subinterface\nclass-map match-all TRUNK_VOICE\n match cos 5\n\n! Mark traffic inbound at the edge\npolicy-map EDGE_CLASSIFY_MARK\n class COLLAB_AUDIO\n  set dscp ef\n class class-default\n  set dscp default\n\ninterface GigabitEthernet0/0/1\n service-policy input EDGE_CLASSIFY_MARK\n```\n\n```ios\nR1# show ip nbar protocol-discovery interface GigabitEthernet0/0/1 top-n 5\n GigabitEthernet0/0/1\n                            Input                    Output\n                            -----                    ------\n   Protocol                 Packet Count             Packet Count\n   ------------------------ ------------------------ ------------------------\n   ms-teams-audio           41290                    39810\n   ssl                      182400                   210450\n   ssh                      1420                     1380\n   dns                      8910                     8910\n```",
+        "exam_traps": [
+          "802.1Q Header Requirement Trap: Layer 2 CoS (3-bit PCP) exists ONLY inside an 802.1Q tag; untagged frames and native VLAN frames carry NO CoS value.",
+          "L3 Hop Stripping Trap: CoS markings are stripped when a router forwards a packet across a Layer 3 boundary; DSCP must be used for end-to-end QoS.",
+          "DiffServ vs. ECN Bit Split Trap: The 8-bit DiffServ byte consists of 6 DSCP bits (0-63) + 2 ECN bits (Explicit Congestion Notification), NOT 8 DSCP bits.",
+          "CoS 5 -> CS5 vs. EF Trap: Multiplying CoS 5 by 8 yields DSCP 40 (CS5), NOT DSCP 46 (EF); switches require explicit CoS-to-DSCP mapping or DSCP trust for EF.",
+          "NBAR2 Encryption Trap: NBAR2 can inspect TLS SNI/certificates for HTTPS SaaS apps, but it CANNOT inspect traffic already encapsulated inside an encrypted IPsec tunnel."
+        ],
+        "key_takeaways": [
+          "Classify and mark traffic as close to the ingress edge as possible using MQC class-maps and policy-maps.",
+          "NBAR2 performs Layer 7 Deep Packet Inspection (including TLS SNI) to identify dynamic-port and HTTPS SaaS applications.",
+          "Layer 2 802.1Q TCI contains 3-bit PCP/CoS (0-7), 1-bit DEI, and 12-bit VID; CoS is lost at Layer 3 boundaries.",
+          "Layer 3 DiffServ byte contains 6-bit DSCP (0-63) and 2-bit ECN; IP Precedence occupies the top 3 bits (IPP * 8 = CSx).",
+          "Verify NBAR2 classification with 'show ip nbar protocol-discovery'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "14.2-q1",
+          "source": "encor_v8_dikta",
+          "question": "True or false: Traffic classification should always be performed in the core of the network.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Classification and marking should be performed at the network edge (trust boundary), as close to the traffic source as possible, so core devices only perform fast PHB queuing/dropping on trusted DSCP values.",
+          "why_others_fail": {
+            "A": "Performing deep classification in the core wastes core CPU/ASIC resources and allows spoofed or unprioritized traffic to congest intermediate links before reaching the core."
+          }
+        },
+        {
+          "id": "14.2-q2",
+          "source": "encor_v8_dikta",
+          "question": "The 16-bit TCI field is composed of which fields? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Priority Code Point (PCP)",
+            "B": "Canonical Format Identifier (CFI)",
+            "C": "User Priority (PRI)",
+            "D": "Drop Eligible Indicator (DEI)",
+            "E": "VLAN Identifier (VLAN ID)"
+          },
+          "correct_options": [
+            "A",
+            "D",
+            "E"
+          ],
+          "why_correct": "The 16-bit IEEE 802.1Q Tag Control Information (TCI) field consists of a 3-bit Priority Code Point (PCP, formerly PRI), a 1-bit Drop Eligible Indicator (DEI, formerly CFI), and a 12-bit VLAN Identifier (VLAN ID).",
+          "why_others_fail": {
+            "B": "Canonical Format Identifier (CFI) was the legacy Token Ring compatibility name replaced by Drop Eligible Indicator (DEI) in modern IEEE 802.1Q.",
+            "C": "User Priority (PRI) is an informal/legacy term; the official 3-bit IEEE 802.1Q field name is Priority Code Point (PCP)."
+          }
+        },
+        {
+          "id": "14.2-q3",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The DiffServ field is an 8-bit Differentiated Services Code Point (DSCP) field that allows for classification of up to 64 values (0 to 63).",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. The 8-bit DiffServ field (redefined from IPv4 ToS / IPv6 Traffic Class) consists of a 6-bit DSCP field (providing 64 values: 0–63) plus a 2-bit Explicit Congestion Notification (ECN) field.",
+          "why_others_fail": {
+            "A": "DSCP occupies only the upper 6 bits of the 8-bit DiffServ byte, not all 8 bits."
+          }
+        },
+        {
+          "id": "14.2-q4",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise wants to audit encrypted SaaS and collaboration applications (such as Webex and Microsoft Teams) on an IOS-XE WAN router using Layer 7 Deep Packet Inspection without yet dropping or queuing any traffic. Which interface command enables visibility, and how does classification differ from CoS?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Enable `ip nbar protocol-discovery` on the interface; NBAR2 inspects L3–L7 attributes (such as TLS SNI/RTP patterns) to identify apps, whereas 802.1Q CoS only exists on tagged L2 links and is stripped at L3 hops.",
+            "B": "Enable `mls qos trust cos` on the WAN router interface; 802.1Q CoS persists end-to-end inside the IPv4 ToS byte across routed hops.",
+            "C": "Enable `match protocol` in global configuration mode; NBAR2 inspects only TCP/UDP port numbers without Layer 7 DPI.",
+            "D": "Enable `ip igmp snooping` on the routed WAN interface so the router can read 802.1Q PCP tags after L3 routing."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`ip nbar protocol-discovery` collects Layer 7 NBAR2 DPI application statistics (`show ip nbar protocol-discovery`) without altering forwarding. Unlike Layer 3 DSCP, Layer 2 802.1Q CoS resides inside the L2 VLAN tag and cannot survive a Layer 3 routed boundary.",
+          "why_others_fail": {
+            "B": "802.1Q CoS is a 3-bit L2 field inside the 0x8100 VLAN tag (not the IPv4 ToS byte) and is lost at Layer 3 hops unless translated to DSCP.",
+            "C": "NBAR2 performs stateful Layer 3–7 DPI (including TLS SNI and payload signatures) rather than relying solely on L4 ports, and `match protocol` belongs inside a `class-map`.",
+            "D": "IGMP snooping is a Layer 2 multicast switch feature and has no role in Layer 7 application discovery or 802.1Q CoS preservation."
+          }
+        },
+        {
+          "id": "14.2-q5",
+          "source": "encor_v1_2_generated",
+          "question": "An IP phone sends a VoIP RTP frame marked with 802.1Q CoS 5 and IP DSCP EF (46) into access switch S1. S1 forwards the frame over an 802.1Q trunk to L3 router R1, which routes the packet out a pure Layer 3 GigabitEthernet0/0/1 interface toward R2. Assuming default DSCP preservation, what markings arrive at R2?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "L3 DSCP EF (46) remains intact, while the L2 802.1Q CoS 5 tag is stripped when R1 routes the packet onto the untagged L3 link.",
+            "B": "Both L2 CoS 5 and L3 DSCP 46 are preserved inside the native Ethernet frame sent out R1 Gi0/0/1.",
+            "C": "L3 DSCP is reset to 0 by R1, while L2 CoS 5 is carried inside the IPv4 header.",
+            "D": "CoS 5 is automatically rewritten to DSCP 5 (CS0) by R1 during Layer 3 routing."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Because 802.1Q CoS exists solely within an 802.1Q VLAN header, routing across a pure Layer 3 interface strips the L2 frame and builds a new untagged Ethernet header—discarding CoS—while the Layer 3 IP header's 6-bit DSCP EF (46) travels end-to-end.",
+          "why_others_fail": {
+            "B": "An untagged pure Layer 3 routed interface carries no 802.1Q tag, so CoS 5 cannot be present on the wire between R1 and R2.",
+            "C": "Routers preserve Layer 3 DSCP across hops by default unless an explicit QoS policy re-marks it, and CoS never lives inside the IPv4 header.",
+            "D": "CoS 5 corresponds to IP Precedence 5 (DSCP 40 / CS5), not DSCP 5, and routing preserves the existing DSCP EF (46)."
+          }
+        },
+        {
+          "id": "14.2-q6",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer creates an MQC class-map without specifying `match-all` or `match-any`:\n```ios\nclass-map VOICE_AND_SIGNALING\n match dscp ef\n match dscp cs3\n```\nHow does Cisco IOS-XE evaluate packets against this class-map?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It matches packets marked with either DSCP EF or DSCP CS3.",
+            "B": "It matches zero packets because `class-map` defaults to `match-all` and a single packet cannot carry both DSCP EF and DSCP CS3.",
+            "C": "IOS-XE rejects the second `match dscp` command at configuration time.",
+            "D": "It matches DSCP EF first and ignores the `match dscp cs3` statement."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In MQC, `class-map <name>` defaults to `match-all` (logical AND). Since an IP packet has only one 6-bit DSCP field, it can never simultaneously equal EF (46) and CS3 (24), so the class-map matches zero packets unless changed to `match-any`.",
+          "why_others_fail": {
+            "A": "Matching either value requires explicitly configuring `class-map match-any VOICE_AND_SIGNALING`.",
+            "C": "IOS-XE accepts multiple `match dscp` lines in a `match-all` class-map without a CLI syntax error, making it a silent logical bug.",
+            "D": "Top-down first-match evaluation applies to classes inside a `policy-map`, not `match` statements inside a `match-all` `class-map`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "14.2-lab1",
+          "title": "NBAR2 Application Discovery & L2 CoS-to-L3 DSCP Edge Mapping",
+          "difficulty": "Intermediate",
+          "scenario": "On edge router R1, enable NBAR2 visibility on WAN interface `Gi0/0/0` and configure an 802.1Q trunk subinterface `Gi0/0/1.10` (VLAN 10) connecting from access switch S1 that matches incoming Layer 2 `cos 5` frames and Layer 7 `ms-teams` video via NBAR2, translating them into persistent Layer 3 DSCP markings (`ef` and `af41`) before traffic leaves the L3 core.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (802.1Q Trunk: CoS 5 + Teams)\"] -->|\"Gi0/0/1.10 (VLAN 10)\"| R1[\"R1 (NBAR2 DPI + CoS->DSCP Marking)\"]\n    R1 -->|\"Gi0/0/0 (L3 Core / NBAR Discovery)\"| R2[\"R2 (Core Router)\"]",
+          "task_requirements": [
+            "Enable `ip nbar protocol-discovery` on R1 `GigabitEthernet0/0/0`.",
+            "Create `class-map match-any CM_VOICE_COS` matching `cos 5`.",
+            "Create `class-map match-any CM_TEAMS_VID` matching `protocol ms-teams-video` (or `protocol ms-teams`).",
+            "Create `policy-map PM_TRUNK_INGRESS` setting `dscp ef` for `CM_VOICE_COS` and `dscp af41` for `CM_TEAMS_VID`, and attach it `input` on `Gi0/0/1.10`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "interface GigabitEthernet0/0/0",
+              " ip nbar protocol-discovery",
+              "class-map match-any CM_VOICE_COS",
+              " match cos 5",
+              "class-map match-any CM_TEAMS_VID",
+              " match protocol ms-teams-video",
+              "policy-map PM_TRUNK_INGRESS",
+              " class CM_VOICE_COS",
+              "  set dscp ef",
+              " class CM_TEAMS_VID",
+              "  set dscp af41",
+              "interface GigabitEthernet0/0/1.10",
+              " encapsulation dot1Q 10",
+              " service-policy input PM_TRUNK_INGRESS"
+            ],
+            "required_syntax_elements": [
+              "ip nbar protocol-discovery",
+              "match cos 5",
+              "match protocol",
+              "set dscp ef",
+              "set dscp af41",
+              "service-policy input PM_TRUNK_INGRESS"
+            ],
+            "verification_commands": [
+              "show ip nbar protocol-discovery interface GigabitEthernet0/0/0",
+              "show policy-map interface GigabitEthernet0/0/1.10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Attempting to match `cos 5` on a pure untagged Layer 3 interface instead of the 802.1Q subinterface `Gi0/0/1.10`.",
+              "Using `set cos` outbound on L3 `Gi0/0/0` instead of `set dscp` inbound on `Gi0/0/1.10`.",
+              "Omitting `ip nbar protocol-discovery` on `Gi0/0/0`."
+            ],
+            "grading_instructions": "Verify `ip nbar protocol-discovery` on `Gi0/0/0`, `match cos 5` + NBAR2 `match protocol` classification, `set dscp ef` / `af41`, and inbound attachment on the 802.1Q subinterface `Gi0/0/1.10`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "14.3",
+      "title": "DSCP Per-Hop Behaviors, Trust Boundaries & Marking Config",
+      "page_range": {
+        "book": "387-393",
+        "pdf": "440-446"
+      },
+      "exam_domain": "1.4 Interpret QoS configurations",
+      "practical_applicable": true,
+      "topics_covered": [
+        "DSCP PHBs: DF (0), CSx, AFxy (Drop Precedence), EF (46), Scavenger (CS1)",
+        "Trust Boundary Placement (Endpoint vs. Access Switch)",
+        "Class-Based Marking Configuration & Wireless QoS Mapping"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "TSA PreCheck Boarding Passes & Only Trusting Official Gate Agents",
+          "story": "DiffServ **Per-Hop Behaviors (PHBs)** are standardized boarding pass tiers understood by every airport terminal: **`EF` (`46`)** is 'Organ Transplant Courier—board immediately ahead of everyone!'; **`AFxy`** is Business Class with three baggage-bumping tiers (`AF41` safest, `AF43` first bumped if the plane is overweight); **`DF` (`0`)** is standard Economy; and **`CS1` (`8`)** Scavenger is Standby ('only fly if empty seats exist'). Because any sneaky passenger could print 'VIP `EF`' on a fake home printer, the **Trust Boundary** is the security checkpoint where you strip and re-stamp unverified PC traffic (`trust` IP phones, re-mark untrusted laptops to `0`)."
+        },
+        "what_it_is": "DiffServ Per-Hop Behaviors (PHBs) assign standardized decimal/binary meanings to DSCP values—including Default Forwarding (`DF`/`0`), Class Selector (`CSx`), Assured Forwarding (`AFxy` with 3-tier drop precedence), Expedited Forwarding (`EF`/`46`), and Scavenger (`CS1`/`8`). Secure QoS deployments enforce Trust Boundaries at access edges and map markings consistently across wired 802.1Q/L3 and wireless 802.11e CAPWAP domains.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Untrusted PC / Spoofs DSCP 46)\"] -->|\"Daisy-Chained Data VLAN (Re-marked to CoS 0 / DSCP 0)\"| PHONE[\"IP Phone (Trusted VoIP RTP: CoS 5 / DSCP EF 46)\"]\n    PHONE -->|\"Access Link -> Trust Boundary at S1\"| S1[\"S1 (Access Switch: Enforces Edge Marking / Trust Policy)\"]\n    S1 -->|\"Trusted DiffServ PHBs (EF 46, AF41 34, CS3 24, CS1 8)\"| R1[\"R1 (Distribution/Core Router: Trusts DSCP)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. DSCP Per-Hop Behaviors (PHBs) Complete Reference\n\nA **Per-Hop Behavior (PHB)** defines the externally observable forwarding treatment (queuing, dropping, priority) a DiffServ node applies to a DSCP value.\n\n| PHB Family | DSCP Name(s) | Binary (6-bit) | Decimal | Drop Precedence | Standard Enterprise Use Case |\n|---|---|---|---|---|---|\n| **Default Forwarding (DF)** | `DF` (`CS0` / `default`) | `000000` | `0` | N/A | Standard Best-Effort data |\n| **Expedited Forwarding (EF)** | `EF` (RFC 3246) | `101110` | **`46`** | N/A (LLQ) | **VoIP Bearer (RTP)** — low latency, jitter, loss |\n| **Class Selector (CSx)** | `CS1`–`CS7` (RFC 2474) | `xxx000` | `8, 16, 24, 32, 40, 48, 56` | N/A | `CS1 (8)` = **Scavenger**; `CS3 (24)` = Call Signaling; `CS6 (48)` = Routing/Control |\n| **Assured Forwarding (AFxy)** | `AF11`–`AF43` (RFC 2597) | `xxxyy0` | See formula below | `y=1` Low, `2` Med, `3` High | `AF41 (34)` = Interactive Video; `AF21 (18)` = Transactional Data; `AF11 (10)` = Bulk |\n\n#### AFxy Formula (`8*x + 2*y`)\nFor **Assured Forwarding `AFxy`**:\n- `x` = **Class** (`1`–`4`, occupying top 3 bits)\n- `y` = **Drop Precedence** (`1` = Low, `2` = Medium, `3` = High, occupying bits 4–5; bit 6 is always `0`).\n- **Formula:** `DSCP = 8 * x + 2 * y`\n  - `AF41`: `8(4) + 2(1) = 34` (Lowest drop in Class 4 — Interactive Video)\n  - `AF42`: `8(4) + 2(2) = 36` (Medium drop in Class 4)\n  - `AF43`: `8(4) + 2(3) = 38` (Highest drop in Class 4)\n  - `AF31 = 26`, `AF21 = 18`, `AF11 = 10`\n- **Scavenger Class (`CS1` = DSCP `8`):** Less-than-best-effort traffic (YouTube, OS updates, backups) given minimal bandwidth (`1–5%`) so it is starved first during congestion.\n\n---\n\n### 2. Trust Boundaries: Endpoint vs. Access Switch\n\nA **Trust Boundary** defines where the network begins believing incoming CoS/DSCP markings rather than overwriting them.\n\n- **Untrusted Access Ports (PCs, Printers, Guest Wi-Fi):** **Never trust user PCs!** A user or malware can easily mark BitTorrent or gaming traffic as `DSCP EF (46)` to hijack the voice priority queue. Access switches **remark** untrusted traffic to `DSCP 0` (or `CS1` for known scavenger) at ingress.\n- **Trusted Endpoints (Cisco IP Phones, TelePresence, WLC/APs):** Cisco IP phones mark their own RTP packets `DSCP EF (46)` / `CoS 5`, while remarking or passing through the PC daisy-chained behind the phone.\n- **Cisco Catalyst Switch Trust Behavior:**\n  - `mls qos trust cos` (legacy) / **AutoQoS / MQC `trust device cisco-phone`** (modern IOS-XE): Uses **CDP/LLDP** to verify an authentic Cisco IP phone is connected before trusting `CoS 5` / `DSCP 46`; if the phone is unplugged and a PC is plugged in, trust is automatically revoked and traffic is remarked to `0`!\n\n---\n\n### 3. Class-Based Marking & Wireless QoS (Catalyst 9800 WLC)\n\nIn **Wireless QoS** (802.11e / WMM + CAPWAP), wireless frames use **4 WMM Access Categories (ACs)** mapped from DSCP via the AP's **UP (User Priority, `0–7`)**:\n\n| WMM Access Category | 802.11 UP | DSCP Examples | Traffic Type |\n|---|---|---|---|\n| **AC_VO (Voice)** | `6, 7` | `EF (46)`, `CS6 (48)` | VoIP RTP (shortest AIFS, smallest CW) |\n| **AC_VI (Video)** | `4, 5` | `AF41 (34)`, `CS4 (32)` | Interactive Video |\n| **AC_BE (Best Effort)** | `0, 3` | `DF (0)`, `AF21 (18)` | Standard Data |\n| **AC_BK (Background)** | `1, 2` | `CS1 (8)`, `AF11 (10)` | Bulk / Scavenger |\n\n- **CAPWAP Outer Header Copying:** When an AP encapsulates client traffic into a CAPWAP tunnel toward the Catalyst 9800 WLC, the AP **copies the inner DSCP to the outer CAPWAP IP header** (and translates UP <-> DSCP) so wired switches between the AP and WLC can enforce wired QoS!\n- **IOS-XE Asymmetric Wireless Trust:** Because Wi-Fi clients are untrusted, the WLC/AP enforces downstream QoS profiles (`Platinum` = Voice, `Gold` = Video, `Silver` = Best Effort, `Bronze` = Background) and caps upstream client markings using **AVC (Application Visibility and Control)** / **FastLane**.\n  - **Platinum (Voice):** Caps downstream DSCP at `EF (46)` / `UP 6`.\n  - **Gold (Video):** Caps downstream DSCP at `AF41 (34)` / `UP 4`.\n  - **Silver (Best Effort):** Default profile, `DF (0)` / `UP 0`.\n  - **Bronze (Background):** Caps downstream DSCP at `CS1 (8)` / `UP 1`.\n\n---\n\n### 4. Enterprise Cisco QoS Baseline (RFC 4594 / 12-Class Model)\n\nCisco's enterprise QoS design aligns DSCP markings to standardized application classes so Campus, WAN, and Wireless teams share one end-to-end contract:\n\n| Enterprise Class | Recommended DSCP | L2 CoS / UP | Queuing Treatment |\n|---|---|---|---|\n| **Network Control** | `CS6 (48)` | `6` | CBWFQ (never starved) |\n| **Telephony (VoIP)** | `EF (46)` | `5` / `6` | Strict Priority (`LLQ Level 1`) |\n| **Multimedia Conferencing** | `AF41 (34)` | `4` | Strict Priority (`LLQ Level 2`) or CBWFQ |\n| **Call Signaling** | `CS3 (24)` | `3` | CBWFQ (`5%`) |\n| **Transactional / Critical Data** | `AF21 (18)` | `2` | CBWFQ + WRED |\n| **Bulk Data** | `AF11 (10)` | `1` | CBWFQ + WRED |\n| **Scavenger** | `CS1 (8)` | `1` | Minimal CBWFQ (`1%`) |\n\n- **AutoQoS on Catalyst Switches:** Running `auto qos voip cisco-phone` or `auto qos trust` automatically generates standardized MQC class-maps, policy-maps, DSCP/CoS mutation tables, and hardware queue mappings aligned to Cisco's 12-class model—useful as a baseline, though CCIE/ENCOR engineers must verify and tune queue ratios for site-specific WAN bandwidth.\n\n---\n\n### 5. Cisco IOS-XE Configuration & Verification\n\n```ios\n! Class-Based Marking on Access Switch / Router\nclass-map match-any VOICE_APP\n match protocol rtp audio\nclass-map match-any SCAVENGER_APP\n match protocol bittorrent\n match protocol youtube\n\npolicy-map ACCESS_INBOUND_TRUST\n class VOICE_APP\n  set dscp ef\n class SCAVENGER_APP\n  set dscp cs1\n class class-default\n  set dscp default\n\n! Trust CDP-verified Cisco IP Phone on Catalyst 9300/9200\ninterface GigabitEthernet1/0/10\n switchport mode access\n switchport access vlan 10\n switchport voice vlan 20\n trust device cisco-phone\n service-policy input ACCESS_INBOUND_TRUST\n```\n\n```ios\nSW1# show policy-map interface GigabitEthernet1/0/10 input\n GigabitEthernet1/0/10\n  Service-policy input: ACCESS_INBOUND_TRUST\n    Class-map: VOICE_APP (match-any)\n      12840 packets, 2568000 bytes\n      Match: protocol rtp audio\n      QoS Set\n        dscp ef\n          Marker statistics: Disabled\n    Class-map: SCAVENGER_APP (match-any)\n      4210 packets, 6315000 bytes\n      QoS Set\n        dscp cs1\n```",
+        "exam_traps": [
+          "AFxy Math Trap: Use DSCP = 8*x + 2*y. AF41 = 34 (lowest drop in Class 4), AF42 = 36, AF43 = 38 (highest drop in Class 4). Higher y = MORE likely to be dropped!",
+          "EF Decimal Value Trap: Expedited Forwarding (EF) is DSCP 46 (101110), NOT 40 (which is CS5) and NOT 48 (which is CS6).",
+          "Scavenger Class Trap: Cisco's Scavenger class uses CS1 (DSCP 8) for less-than-best-effort traffic, NOT DF (0).",
+          "Trust Boundary Trap: Never extend the trust boundary to general user PCs; use 'trust device cisco-phone' (CDP/LLDP verification) so a PC plugged directly into the jack is remarked to DSCP 0.",
+          "Wireless CAPWAP QoS Trap: WMM uses 4 Access Categories (VO, VI, BE, BK); the AP copies DSCP between the inner 802.11 UP and outer CAPWAP IP header."
+        ],
+        "key_takeaways": [
+          "EF (DSCP 46) is reserved for low-latency VoIP; AFxy (8x+2y) provides 4 classes with 3 drop precedences; CS1 (DSCP 8) is Scavenger.",
+          "Higher AF drop precedence (AFx3 > AFx2 > AFx1) means higher drop probability during WRED congestion.",
+          "Place the QoS trust boundary at the access switch port using CDP/LLDP device verification ('trust device cisco-phone') rather than trusting raw PC markings.",
+          "Wireless QoS maps DSCP <-> 802.11e WMM Access Categories (AC_VO, AC_VI, AC_BE, AC_BK) and preserves DSCP in the outer CAPWAP header.",
+          "On Catalyst 9800 WLCs, downstream wireless QoS profiles (Platinum/Gold/Silver/Bronze) cap DSCP per WLAN while AVC/FastLane enforces upstream trust."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "14.3-q1",
+          "source": "encor_v8_quiz",
+          "question": "Which DSCP value should be applied to voice traffic?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AF11",
+            "B": "AF31",
+            "C": "CS1",
+            "D": "EF"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Expedited Forwarding (EF, DSCP 46) is the DiffServ PHB dedicated to real-time, delay- and jitter-sensitive VoIP bearer (RTP) traffic, mapping to strict low-latency priority queuing (LLQ).",
+          "why_others_fail": {
+            "A": "AF11 (DSCP 10) is low-drop-precedence Class 1 Assured Forwarding intended for transactional/bulk data, not real-time voice.",
+            "B": "AF31 (DSCP 26) is typically used for mission-critical/call-signaling or streaming data, not VoIP RTP media.",
+            "C": "CS1 (DSCP 8) is the Scavenger class (less-than-best-effort), which is the first traffic dropped during congestion."
+          }
+        },
+        {
+          "id": "14.3-q2",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is not a QoS PHB?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Best Effort (BE)",
+            "B": "Class Selector (CS)",
+            "C": "Default Forwarding (DF)",
+            "D": "Assured Forwarding (AF)",
+            "E": "Expedited Forwarding (EF)"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The four standardized DiffServ PHBs are Default Forwarding (DF, DSCP 0), Class Selector (CSx), Assured Forwarding (AFxy), and Expedited Forwarding (EF, DSCP 46). 'Best Effort (BE)' is a QoS architecture model, whereas the PHB name for DSCP 0 is Default Forwarding (DF).",
+          "why_others_fail": {
+            "B": "Class Selector (CS) is a standard PHB providing backward compatibility with legacy 3-bit IP Precedence.",
+            "C": "Default Forwarding (DF, DSCP 0) is the standard PHB name for best-effort forwarding.",
+            "D": "Assured Forwarding (AF) is a standard PHB offering 4 classes with 3 drop precedences each.",
+            "E": "Expedited Forwarding (EF) is the standard PHB for strict low-latency traffic such as VoIP."
+          }
+        },
+        {
+          "id": "14.3-q3",
+          "source": "encor_v1_2_generated",
+          "question": "A QoS policy marks interactive video traffic with AF41, AF42, and AF43, and bulk backup traffic with CS1. Using the DiffServ formula, what are the decimal DSCP values for AF41 and CS1, and which video marking is dropped FIRST by DSCP-based WRED during congestion?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AF41 = 34, CS1 = 8; AF43 (38) is dropped first among the AF4x markings.",
+            "B": "AF41 = 34, CS1 = 8; AF41 (34) is dropped first among the AF4x markings.",
+            "C": "AF41 = 38, CS1 = 16; AF43 (34) is dropped first among the AF4x markings.",
+            "D": "AF41 = 32, CS1 = 8; AF42 (36) is dropped first among the AF4x markings."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Using DSCP = 8x + 2y for AFxy, AF41 = 8(4) + 2(1) = 34, AF42 = 36, and AF43 = 38; CS1 = 1 * 8 = 8 (Scavenger). Higher drop precedence y indicates higher drop probability, so AF43 drops before AF42 and AF41.",
+          "why_others_fail": {
+            "B": "AF41 has the lowest drop precedence (y=1) and is therefore the safest/last AF4x marking to be dropped by WRED.",
+            "C": "AF41 is 34 (not 38), AF43 is 38 (not 34), and CS1 is 8 (not 16, which is CS2).",
+            "D": "32 is CS4 (8*4), whereas AF41 is 34, and AF43 has higher drop probability than AF42."
+          }
+        },
+        {
+          "id": "14.3-q4",
+          "source": "encor_v1_2_generated",
+          "question": "An employee connects a laptop running torrent software into the PC port on the back of a Cisco IP Phone and artificially tags all outbound laptop packets with DSCP EF (46). Where should the QoS Trust Boundary be placed to protect VoIP quality, and what action should occur?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Trust the Cisco IP Phone for its voice VLAN traffic (DSCP 46 / CoS 5) while instructing the phone via CDP/LLDP-MED (or an access switch ingress policy) to overwrite untrusted daisy-chained PC traffic to CoS 0 / DSCP 0.",
+            "B": "Place the Trust Boundary at the core distribution router and trust all DSCP values from access switches and endpoints indiscriminately.",
+            "C": "Apply `set cos 5` in an outbound `service-policy` on the WAN router's pure Layer 3 serial/Ethernet interface.",
+            "D": "Re-mark all traffic—including VoIP RTP from managed IP phones—to CS1 (8) at the access switch."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The Trust Boundary should sit as close to the edge as securely controllable: managed IP phones are trusted on the voice VLAN, while untrusted PC ports behind the phone or direct PC access ports are re-marked to DSCP 0 / CoS 0 (or selectively classified via trusted ACL/NBAR2 policies).",
+          "why_others_fail": {
+            "B": "Trusting spoofed DSCP EF traffic all the way to the core allows rogue laptops to starve legitimate voice traffic across access and distribution uplinks.",
+            "C": "`set cos` is rejected on pure Layer 3 routed interfaces because no 802.1Q header exists, and marking outbound at the WAN doesn't protect the campus.",
+            "D": "Re-marking legitimate VoIP RTP to Scavenger CS1 (8) degrades voice quality instead of prioritizing it."
+          }
+        },
+        {
+          "id": "14.3-q5",
+          "source": "encor_v1_2_generated",
+          "question": "In an enterprise wireless deployment using Catalyst 9800 WLCs and lightweight APs, an AP receives a wireless voice frame and encapsulates it in CAPWAP (UDP 5247) toward the WLC. Meanwhile, on an IOS-XE router, an engineer wants an ingress classification policy to signal an egress queuing policy without changing the packet's DSCP header. Which two mechanisms achieve these goals? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The AP translates/mirrors the inner 802.11e WMM User Priority (`AC_VO`) into the outer CAPWAP IP header's DSCP field so wired switches honor wireless priority.",
+            "B": "The IOS-XE ingress `policy-map` uses `set qos-group <id>` to tag the packet internally on the router backplane, and the egress policy matches `match qos-group <id>`.",
+            "C": "The AP strips all DSCP values from CAPWAP outer headers so wired switches treat CAPWAP as Scavenger CS1.",
+            "D": "The IOS-XE ingress `policy-map` uses `set cos` on a pure Layer 3 interface to carry metadata across the router backplane."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "In wireless QoS, the AP copies/translates the inner WMM priority (`AC_VO`/`AC_VI`/etc.) to the outer CAPWAP IP header DSCP so intermediate wired switches queue CAPWAP packets appropriately. Inside IOS-XE routers, `set qos-group` passes classification state purely internally from ingress to egress without altering wire headers.",
+          "why_others_fail": {
+            "C": "Stripping outer DSCP would cause wired switches to drop or delay wireless voice frames during congestion.",
+            "D": "`set cos` only modifies 802.1Q Layer 2 tags (invalid on pure L3 interfaces) and is not a router-internal classification token like `qos-group`."
+          }
+        },
+        {
+          "id": "14.3-q6",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `random-detect dscp-based` on a CBWFQ class carrying Assured Forwarding Class 4 traffic (`AF41`, `AF42`, `AF43`). Which DSCP value has the **lowest** WRED minimum threshold (and is therefore dropped first during early congestion)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AF41 (DSCP 34)",
+            "B": "AF42 (DSCP 36)",
+            "C": "AF43 (DSCP 38)",
+            "D": "All three share the exact same WRED thresholds."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In Assured Forwarding (`AFxy`), `y` denotes Drop Precedence (`1` = Low, `2` = Medium, `3` = High). `AF43` (DSCP 38) has the highest drop precedence, so `random-detect dscp-based` assigns it the lowest minimum threshold to shed it before `AF42` and `AF41`.",
+          "why_others_fail": {
+            "A": "`AF41` (DSCP 34) has the lowest drop precedence (`y=1`) and therefore receives the highest WRED minimum threshold in Class 4.",
+            "B": "`AF42` (DSCP 36) has medium drop precedence, sitting between `AF41` and `AF43`.",
+            "D": "The entire purpose of `random-detect dscp-based` is to assign staggered thresholds by drop precedence within the same queue."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "14.3-lab1",
+          "title": "Enterprise Edge Trust Boundary & DiffServ PHB Marking Policy",
+          "difficulty": "Intermediate",
+          "scenario": "On Catalyst 9300 access switch S1, enforce a strict QoS Trust Boundary on untrusted user port `Gi1/0/5` (blocking any spoofed `EF` markings from workstations while marking corporate ERP `10.50.0.0/16` to `AF21`, bulk backups TCP `445` to Scavenger `CS1`, and unknown traffic to `DF`/`default`), while trusting DSCP on uplink trunk `Gi1/0/48`.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Untrusted Host Spoofing EF)\"] -->|\"Gi1/0/5 (Re-mark Trust Boundary)\"| S1[\"S1 (Catalyst 9300 Access)\"]\n    S1 -->|\"Gi1/0/48 (Trusted DSCP Uplink)\"| R1[\"R1 (Distribution/Core)\"]",
+          "task_requirements": [
+            "Define extended ACLs `ACL_ERP` (`permit ip any 10.50.0.0 0.0.255.255`) and `ACL_BACKUP` (`permit tcp any any eq 445`).",
+            "Create `class-map`s `CM_ERP` and `CM_SCAVENGER` referencing those ACLs.",
+            "Build `policy-map PM_UNTRUSTED_ACCESS` that sets `dscp af21` on `CM_ERP`, `dscp cs1` on `CM_SCAVENGER`, and `dscp default` on `class class-default` (neutralizing spoofed DSCP EF!).",
+            "Attach `PM_UNTRUSTED_ACCESS` inbound (`service-policy input`) on `GigabitEthernet1/0/5`, leaving `Gi1/0/48` with default Catalyst 9000 DSCP trust."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended ACL_ERP",
+              " permit ip any 10.50.0.0 0.0.255.255",
+              "ip access-list extended ACL_BACKUP",
+              " permit tcp any any eq 445",
+              "class-map match-all CM_ERP",
+              " match access-group name ACL_ERP",
+              "class-map match-all CM_SCAVENGER",
+              " match access-group name ACL_BACKUP",
+              "policy-map PM_UNTRUSTED_ACCESS",
+              " class CM_ERP",
+              "  set dscp af21",
+              " class CM_SCAVENGER",
+              "  set dscp cs1",
+              " class class-default",
+              "  set dscp default",
+              "interface GigabitEthernet1/0/5",
+              " service-policy input PM_UNTRUSTED_ACCESS"
+            ],
+            "required_syntax_elements": [
+              "set dscp af21",
+              "set dscp cs1",
+              "set dscp default",
+              "service-policy input PM_UNTRUSTED_ACCESS"
+            ],
+            "verification_commands": [
+              "show policy-map interface GigabitEthernet1/0/5",
+              "show class-map"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `class class-default` -> `set dscp default`, which allows a rogue PC to keep its spoofed DSCP EF (46) marking!",
+              "Using legacy Catalyst 3750 `mls qos trust` commands instead of IOS-XE MQC `service-policy input`.",
+              "Applying `PM_UNTRUSTED_ACCESS` to uplink `Gi1/0/48`, which would erase valid markings from other ports."
+            ],
+            "grading_instructions": "Full credit requires ACLs + class-maps for ERP (`af21`) and Scavenger (`cs1`), explicit `class-default` re-mark to `default`, and `service-policy input` on `Gi1/0/5` only."
+          }
+        },
+        {
+          "id": "14.3-lab2",
+          "title": "Multi-Class DiffServ Marking & Internal qos-group Handoff",
+          "difficulty": "Advanced",
+          "scenario": "On edge router R1, traffic arriving on LAN interface `Gi0/0/1` must be classified into Call Signaling (`CS3`, TCP 5060/5061) and Interactive Video (`AF41`, UDP 16384-32767) and handed off internally across the router backplane using `qos-group` (`30` and `40`) so that egress policy on `Gi0/0/0` can queue them without re-running ACLs while also setting wire DSCP markings (`cs3` and `af41`).",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Signaling + Video)\"] -->|\"Gi0/0/1 (Set DSCP + qos-group)\"| R1[\"R1 (Internal Backplane qos-group 30/40)\"]\n    R1 -->|\"Gi0/0/0 (Match qos-group -> Queue)\"| R2[\"R2 (WAN Core)\"]",
+          "task_requirements": [
+            "Create ACL `ACL_SIGNALING` (`permit tcp any any range 5060 5061`) and `ACL_VIDEO` (`permit udp any any range 16384 32767`).",
+            "Create ingress `policy-map PM_IN_QOSGRP` that sets both `dscp cs3` + `qos-group 30` for signaling and `dscp af41` + `qos-group 40` for video, attached inbound on `Gi0/0/1`.",
+            "Create egress `class-map`s matching `qos-group 30` and `qos-group 40`, and an egress `policy-map PM_OUT_QOSGRP` assigning `bandwidth remaining percent 15` and `bandwidth remaining percent 40` respectively, attached outbound on `Gi0/0/0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended ACL_SIGNALING",
+              " permit tcp any any range 5060 5061",
+              "ip access-list extended ACL_VIDEO",
+              " permit udp any any range 16384 32767",
+              "class-map match-all CM_IN_SIG",
+              " match access-group name ACL_SIGNALING",
+              "class-map match-all CM_IN_VID",
+              " match access-group name ACL_VIDEO",
+              "policy-map PM_IN_QOSGRP",
+              " class CM_IN_SIG",
+              "  set dscp cs3",
+              "  set qos-group 30",
+              " class CM_IN_VID",
+              "  set dscp af41",
+              "  set qos-group 40",
+              "class-map match-all CM_OUT_SIG",
+              " match qos-group 30",
+              "class-map match-all CM_OUT_VID",
+              " match qos-group 40",
+              "policy-map PM_OUT_QOSGRP",
+              " class CM_OUT_SIG",
+              "  bandwidth remaining percent 15",
+              " class CM_OUT_VID",
+              "  bandwidth remaining percent 40",
+              "interface GigabitEthernet0/0/1",
+              " service-policy input PM_IN_QOSGRP",
+              "interface GigabitEthernet0/0/0",
+              " service-policy output PM_OUT_QOSGRP"
+            ],
+            "required_syntax_elements": [
+              "set qos-group 30",
+              "set qos-group 40",
+              "match qos-group 30",
+              "match qos-group 40",
+              "set dscp cs3",
+              "set dscp af41"
+            ],
+            "verification_commands": [
+              "show policy-map interface GigabitEthernet0/0/1",
+              "show policy-map interface GigabitEthernet0/0/0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `match qos-group` on ingress instead of egress (qos-group is populated at ingress and matched at egress).",
+              "Mixing `bandwidth percent` and `bandwidth remaining percent` inside `PM_OUT_QOSGRP`.",
+              "Omitting `set dscp cs3` / `set dscp af41` (only `qos-group` alone never marks the wire IP header)."
+            ],
+            "grading_instructions": "Verify ingress sets both wire DSCP (`cs3`, `af41`) and internal `qos-group` (`30`, `40`), and egress matches `qos-group` to assign consistent `bandwidth remaining percent` shares."
+          }
+        }
+      ]
+    },
+    {
+      "id": "14.4",
+      "title": "Policing, Shaping & Token Bucket Algorithms",
+      "page_range": {
+        "book": "394-405",
+        "pdf": "447-458"
+      },
+      "exam_domain": "1.4 Interpret QoS configurations",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Policing (Drop/Re-mark) vs. Shaping (Buffer/Delay)",
+        "Token Bucket Mechanics (CIR, Bc, Be, PIR)",
+        "Single-Rate Two-Color, srTCM (RFC 2697) & trTCM (RFC 2698) Policers"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Bouncer at the Club Door (Policing) vs. Highway Ramp Meter (Shaping)",
+          "story": "Think of **Policing** as a strict club bouncer with a bucket of entry tokens filling at a steady rate (`CIR`). If a crowd rushes the door within the bucket's burst allowance (`Bc`), everyone walks right in (`conform`). The instant the bucket runs dry, the bouncer either slams the door on extra guests (**drop**) or stamps them with a lower-tier wristband (**re-mark**)—zero waiting line! **Shaping**, by contrast, is a freeway on-ramp traffic light: when too many cars arrive at once, they wait smoothly in a queue buffer and enter the highway at a steady `CIR` trickle—avoiding drops at the cost of queue delay."
+        },
+        "what_it_is": "Traffic Policing and Traffic Shaping both enforce rate limits using Token Bucket algorithms (`CIR`, `Bc`, `Be`, `PIR`), but behave oppositely when traffic exceeds the contract: policing acts immediately (inbound or outbound) by dropping or re-marking excess packets without buffering, whereas shaping buffers excess packets (outbound only) in queues to smooth bursts.",
+        "diagram_mermaid": "flowchart LR\n    IN[\"Offered Traffic Burst\"] --> TB{\"Token Bucket Check (CIR / Bc / Be)\"}\n    TB -->|\"Conform (Tokens Available)\"| TX[\"Transmit Immediately (Green)\"]\n    TB -->|\"Exceed / Violate (Policing: In or Out)\"| POL[\"Drop Immediately or Re-mark DSCP (No Buffer)\"]\n    TB -->|\"Exceed (Shaping: Outbound Only)\"| SHP[\"Buffer in Egress Queue -> Smooth Release at CIR\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Policing vs. Shaping: Core Differences & Placement\n\nBoth **Policing** and **Shaping** measure traffic against a configured rate using **Token Buckets**, but their enforcement actions and buffer behavior are fundamentally different:\n\n| Characteristic | Traffic Policing (`police`) | Traffic Shaping (`shape`) |\n|---|---|---|\n| **Excess Traffic Action** | **Drop** or **Re-mark** (e.g., to `CS1`/`AFx3`) immediately | **Buffer** in memory and **delay** until tokens replenish |\n| **Direction Supported** | **Inbound** (`input`) and **Outbound** (`output`) | **Outbound** (`output`) **ONLY** |\n| **Latency / Jitter Impact** | Zero added queuing delay (drops instead of delaying) | **Increases latency & jitter** (buffers bursty packets) |\n| **Output Rate Profile** | Sawtooth bursts (drops peaks) | Smooth, flat egress rate |\n| **TCP Retransmissions** | Can trigger TCP slow-start if drops are abrupt | Minimizes TCP drops (unless shaping buffer overflows) |\n| **Typical Placement** | **SP Ingress** (enforce customer SLA) or **Enterprise Edge** (cap Scavenger) | **Enterprise WAN Egress** (match sub-rate ISP CIR on a Gigabit physical link) |\n\n**Why Shape at WAN Egress?** If your enterprise has a `1 Gbps` physical Ethernet handoff to an ISP but pays for a `100 Mbps` CIR, the ISP's ingress **policer** will brutally drop any microburst exceeding `100 Mbps`. Configuring `shape average 100000000` outbound on your WAN router smooths traffic into `100 Mbps` intervals before it reaches the ISP policer, allowing your **child CBWFQ/LLQ policy** to drop low-priority traffic instead of the ISP dropping voice!\n\n---\n\n### 2. Token Bucket Mechanics (`CIR`, `Bc`, `Be`, `Tc`, `PIR`)\n\nToken buckets measure traffic rate over time without needing a per-packet timer:\n\n- **`CIR` (Committed Information Rate):** Average target rate in **bits per second (bps)**.\n- **`Bc` (Committed Burst):** Size of the primary token bucket in **bytes** (or bits), representing how much traffic can be sent in one **`Tc`** (Time Interval):\n  - **`Tc = Bc / CIR`** (in seconds; e.g., `Bc = 125,000 bytes = 1,000,000 bits`, `CIR = 100 Mbps` -> `Tc = 10 ms`).\n- **`Be` (Excess Burst):** Size of the secondary token bucket in **bytes** (overflow capacity for temporary bursts).\n- **`PIR` (Peak Information Rate):** Secondary fill rate (`>= CIR`) used by dual-rate policers (`trTCM`).\n\n#### Cisco Burst Sizing Math (IOS-XE Defaults)\n- **Policing Default Burst:** Cisco recommends `Bc = (CIR_bps / 8) * 1.5 seconds` (often simplified to `1.5 * CIR_bytes_per_sec` or `250 ms` on Catalyst switches) and `Be = 2 * Bc` so TCP flows have headroom for microbursts without premature drops.\n- **Shaping `shape average` vs. `shape peak`:**\n  - **`shape average <CIR>`:** Shapes strictly to `CIR` (default `Tc = 4 ms` on IOS-XE when `Bc` is omitted, ideal for voice/video jitter control).\n  - **`shape peak <CIR>`:** Sends `Bc + Be` tokens every `Tc`, effectively shaping at `CIR * (1 + Be/Bc)` (up to `2 * CIR` when `Be = Bc`), which is **dangerous** over sub-rate WAN circuits because it bursts above the ISP CIR!\n\n---\n\n### 3. Policer Types: 1R2C, srTCM (RFC 2697) & trTCM (RFC 2698)\n\nIOS-XE supports three token-bucket policer models, classified by **number of token rates** and **number of outcome colors** (Green = Conform, Yellow = Exceed, Red = Violate):\n\n| Policer Model | Token Buckets | Rates | Outcomes | IOS-XE CLI Syntax |\n|---|---|---|---|---|\n| **Single-Rate Two-Color (1R2C)** | 1 (`Bc`) | `CIR` | **Conform** (Green), **Exceed** (Red) | `police cir 10000000 bc 312500 conform-action transmit exceed-action drop` |\n| **Single-Rate Three-Color (srTCM, RFC 2697)** | 2 (`Bc`, `Be`) | `CIR` only (`Bc` overflows into `Be`) | **Conform** (`<= Bc`), **Exceed** (`> Bc, <= Be`), **Violate** (`> Be`) | `police cir 10000000 bc 312500 be 625000 conform-action transmit exceed-action set-dscp-transmit af22 violate-action drop` |\n| **Two-Rate Three-Color (trTCM, RFC 2698)** | 2 (`Bc`, `Be`/`Pir`) | **`CIR` AND `PIR`** (independent buckets!) | **Conform** (`<= CIR`), **Exceed** (`> CIR, <= PIR`), **Violate** (`> PIR`) | `police cir 10000000 pir 20000000 conform-action transmit exceed-action set-dscp-transmit cs1 violate-action drop` |\n\n**Key Difference Between `srTCM` and `trTCM`:**\n- In **srTCM**, tokens replenish at a **single rate (`CIR`)** into `Bc`; only unused tokens spill over into `Be` to absorb occasional bursts.\n- In **trTCM**, there are **two independent rates (`CIR` and `PIR`)** replenishing two separate buckets simultaneously—allowing sustained bursts up to `PIR` (marked Yellow/Exceed) while dropping anything above `PIR` (Red/Violate).\n- **Color-Aware vs. Color-Blind Mode:** In **Color-Blind** mode (default in basic IOS-XE policers), the policer ignores any pre-existing DSCP/DEI markings and evaluates purely against `CIR`/`PIR`. In **Color-Aware** mode, packets already marked Yellow (e.g., `AF22`) cannot consume Green (`CIR`) tokens and are evaluated directly against the `Be`/`PIR` bucket, preventing re-marked excess traffic from stealing green tokens from conforming flows.\n- **Per-Flow / Microflow Policing (`police flow`):** Standard MQC `police` is **aggregate** across the entire class; Catalyst switches also support user-based/microflow policing to cap each individual source IP or session.\n\n---\n\n### 4. Cisco IOS-XE Hierarchical Shaping + Policing & Verification\n\n```ios\n! Child Policy: Prioritize Voice & Guarantee Data inside the 100 Mbps Shaped Pipe\npolicy-map WAN_CHILD_LLQ\n class VOICE_RTP\n  priority percent 20\n class BULK_DATA\n  police cir 20000000 pir 30000000\n   conform-action transmit\n   exceed-action set-dscp-transmit cs1\n   violate-action drop\n class class-default\n  fair-queue\n\n! Parent Policy: Shape 1G physical interface to 100 Mbps ISP CIR\npolicy-map WAN_PARENT_SHAPE\n class class-default\n  shape average 100000000\n   service-policy WAN_CHILD_LLQ\n\ninterface GigabitEthernet0/0/0\n service-policy output WAN_PARENT_SHAPE\n```\n\n```ios\nR1# show policy-map interface GigabitEthernet0/0/0\n GigabitEthernet0/0/0\n  Service-policy output: WAN_PARENT_SHAPE\n    Class-map: class-default (match-any)\n      Traffic Shaping\n           Target/Average   Byte   Sustain   Excess    Interval  Increment\n             Rate           Limit  bits/int  bits/int  (ms)      (bytes)\n           100000000/100000000 62500 250000    250000    2         31250\n        Adapt  Queue     Packets   Bytes     Packets   Bytes     Shaping\n        Active Depth                         Delayed   Delayed   Active\n        -      0         142890    185757000 1240      1612000   yes\n\n      Service-policy : WAN_CHILD_LLQ\n        Class-map: BULK_DATA (match-all)\n          police:\n              cir 20000000 bps, bc 625000 bytes\n              pir 30000000 bps, be 937500 bytes\n            conformed 18200 packets, 25480000 bytes; actions: transmit\n            exceeded 410 packets, 574000 bytes; actions: set-dscp-transmit cs1\n            violated 85 packets, 119000 bytes; actions: drop\n```",
+        "exam_traps": [
+          "Shaping Direction Trap: 'shape average' is valid ONLY on outbound ('service-policy output'); IOS-XE rejects shaping on 'input'.",
+          "Policer vs. Shaper on Sub-Rate WAN Trap: If you have a 1G handoff with a 100M ISP CIR, use 'shape average 100000000' outbound on your router so your HQoS policy controls drops—not the ISP's blind ingress policer.",
+          "srTCM vs. trTCM Trap: srTCM (RFC 2697) uses ONE rate (CIR) with Bc spilling into Be; trTCM (RFC 2698) uses TWO independent rates (CIR and PIR).",
+          "Policer Action Keywords Trap: 'conform-action', 'exceed-action', and 'violate-action' can re-mark DSCP ('set-dscp-transmit') instead of dropping, which is standard for AFxy markdown.",
+          "Tc Formula Trap: Tc = Bc / CIR (with Bc converted to bits). Shaping buffers packets when tokens are depleted, introducing jitter—never shape voice unless inside an HQoS parent policy where LLQ still gets priority!"
+        ],
+        "key_takeaways": [
+          "Policing drops or re-marks excess traffic immediately (inbound or outbound) with zero queuing delay; shaping buffers and delays excess traffic (outbound only).",
+          "Always configure outbound Hierarchical QoS shaping on enterprise WAN edges connected to sub-rate Ethernet circuits to avoid blind ISP policer drops.",
+          "Token bucket math: Tc = Bc / CIR; 1R2C has Conform/Exceed, while 3-color policers add Violate.",
+          "srTCM (RFC 2697) uses a single CIR with Bc/Be buckets; trTCM (RFC 2698) uses independent CIR and PIR rates.",
+          "Verify conformed/exceeded/violated counters and shaping delay stats via 'show policy-map interface'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "14.4-q1",
+          "source": "encor_v8_dikta",
+          "question": "Which traffic conditioning tool can be used to drop or mark down traffic that goes beyond a desired traffic rate?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Policers",
+            "B": "Shapers",
+            "C": "WRR",
+            "D": "None of the above"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Policers measure offered traffic against a token bucket (CIR/Bc/Be) and immediately drop or re-mark excess packets in either the inbound or outbound direction without buffering.",
+          "why_others_fail": {
+            "B": "Shapers buffer and delay excess outbound packets in queues to smooth bursts rather than dropping or marking them down immediately.",
+            "C": "WRR (Weighted Round Robin) is a Layer 2/hardware queuing scheduler, not a rate-limiting traffic conditioner.",
+            "D": "Policers directly perform the described drop/mark-down conditioning, so 'None of the above' is incorrect."
+          }
+        },
+        {
+          "id": "14.4-q2",
+          "source": "encor_v8_dikta",
+          "question": "What does Tc stand for? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Committed time interval",
+            "B": "Token credits",
+            "C": "Bc bucket token count",
+            "D": "Traffic control"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Tc denotes both the Committed Time Interval (Tc = Bc / CIR, typically expressed in ms) over which the Committed Burst is sent, and the Bc bucket token count in srTCM (RFC 2697) and trTCM (RFC 2698) algorithms.",
+          "why_others_fail": {
+            "B": "'Token credits' is not the formal definition of Tc.",
+            "D": "'Traffic control' is a generic Linux/networking phrase rather than the token-bucket parameter Tc."
+          }
+        },
+        {
+          "id": "14.4-q3",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise purchases a 100 Mbps Ethernet WAN circuit delivered on a 1 Gbps handoff (`GigabitEthernet0/0/0`), where the ISP applies a strict 100 Mbps ingress policer. Which conditioning tool should the enterprise configure on `GigabitEthernet0/0/0`, and in which direction?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure egress `shape average 100000000` inside a `service-policy output` so bursts are buffered and smoothed to 100 Mbps instead of hitting the ISP's hard policer.",
+            "B": "Configure ingress `shape average 100000000` inside a `service-policy input` to buffer excess received frames.",
+            "C": "Configure egress `shape peak 100000000` so the router can burst up to `CIR * (1 + Be/Bc)` into the ISP link.",
+            "D": "Configure ingress `police cir 100000000` on `GigabitEthernet0/0/0` to stop outbound bursts from exceeding 100 Mbps."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Because the physical port clocks frames out at 1 Gbps, microbursts will exceed the ISP's 100 Mbps ingress policer and get dropped. Applying `shape average 100000000` in the outbound (`output`) direction buffers excess traffic smoothly at the contracted CIR.",
+          "why_others_fail": {
+            "B": "Traffic shaping is strictly outbound (`output`) only; IOS-XE rejects `shape` inside `service-policy input`.",
+            "C": "`shape peak` sends `Bc + Be` per interval, exceeding the ISP's 100 Mbps CIR and triggering drops at the ISP's policer.",
+            "D": "An inbound policer only acts on traffic arriving from the ISP, not traffic leaving toward the ISP."
+          }
+        },
+        {
+          "id": "14.4-q4",
+          "source": "encor_v1_2_generated",
+          "question": "Examine the IOS-XE policing configuration below. What policing standard is configured, what units are used for `312500` and `625000`, and when does `violate-action drop` trigger?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "policy-map PM_EDGE_POLICE\n class CM_BULK\n  police cir 10000000 bc 312500 be 625000\n   conform-action transmit\n   exceed-action set-dscp-transmit af13\n   violate-action drop",
+          "options": {
+            "A": "Single-Rate Three-Color Marker (srTCM, RFC 2697); `bc` and `be` are in bytes; `violate-action drop` triggers when both the C-bucket (`bc`) and overflow E-bucket (`be`) lack enough tokens.",
+            "B": "Two-Rate Three-Color Marker (trTCM, RFC 2698); `bc` and `be` are in bits; `violate-action drop` triggers when the independent PIR bucket empties.",
+            "C": "Single-Rate Two-Color Marker; `bc` and `be` are in milliseconds; `violate-action drop` triggers only on inbound queues.",
+            "D": "Traffic Shaping with WRED; `bc` and `be` are in packets per second; packets are buffered before dropping."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "With a single rate (`cir 10000000` bps) and both `bc` and `be` bursts, this is RFC 2697 srTCM: tokens fill the C-bucket (`bc` bytes) at CIR and overflow into the E-bucket (`be` bytes). Packets conforming to `bc` transmit, packets falling back to `be` are re-marked to AF13, and packets exceeding both drop.",
+          "why_others_fail": {
+            "B": "trTCM (RFC 2698) requires a second rate (`pir`) in the `police` command, and IOS-XE `bc`/`be` arguments are in bytes, not bits.",
+            "C": "Two-color policing has no `be` bucket and no `violate-action`, and `bc`/`be` are configured in bytes (not ms).",
+            "D": "`police` never buffers packets (that is `shape`), and `bc`/`be` are configured in bytes."
+          }
+        },
+        {
+          "id": "14.4-q5",
+          "source": "encor_v1_2_generated",
+          "question": "How does a Two-Rate Three-Color Marker (trTCM, RFC 2698) differ from a Single-Rate Three-Color Marker (srTCM, RFC 2697) in token replenishment and packet evaluation?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "trTCM uses two independent rates (`CIR` and `PIR`) filling two separate buckets (`Bc` and `Be`) and checks the Peak (`PIR`/`Be`) bucket first to detect `violate`.",
+            "B": "trTCM uses a single `CIR` rate and relies exclusively on overflow from `Bc` to fill `Be`.",
+            "C": "trTCM buffers excess packets in an egress queue for `Tc` milliseconds instead of dropping `violate` packets.",
+            "D": "srTCM requires `PIR` to be at least double `CIR`, whereas trTCM sets `PIR` equal to zero."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In trTCM (RFC 2698), the C-bucket (`Bc`) refills at `CIR` and the P/E-bucket (`Be`) refills independently at `PIR`. Evaluation checks the peak bucket first: exceeding `PIR`/`Be` triggers `violate`; else exceeding `CIR`/`Bc` triggers `exceed`; else both buckets decrement (`conform`).",
+          "why_others_fail": {
+            "B": "Overflowing from `Bc` into `Be` at a single `CIR` rate describes srTCM (RFC 2697), not trTCM.",
+            "C": "Neither srTCM nor trTCM buffers packets; both are policing algorithms (buffering is traffic shaping).",
+            "D": "srTCM has no `PIR` parameter at all, and trTCM sets `PIR > CIR`."
+          }
+        },
+        {
+          "id": "14.4-q6",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise router has a `1 Gbps` physical WAN Ethernet interface connected to a `100 Mbps` ISP MPLS circuit. Which outbound QoS design prevents the ISP's ingress policer from randomly dropping VoIP packets during bursts while preserving LLQ prioritization?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Apply a flat `shape average 100000000` policy directly on `class-default` with no child policy.",
+            "B": "Configure a Hierarchical QoS (HQoS) policy: a parent `policy-map` with `shape average 100000000` on `class-default` nesting a child `policy-map` containing `priority` (LLQ) and `bandwidth` (CBWFQ).",
+            "C": "Configure `shape average 100000000` on `service-policy input` on the WAN interface.",
+            "D": "Configure `police cir 100000000` on the voice class only."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "A parent-child Hierarchical QoS (HQoS) policy shapes aggregate egress traffic to the `100 Mbps` ISP CIR so the ISP policer never sees >100 Mbps bursts, while the child LLQ/CBWFQ policy schedules voice ahead of data inside the router's shaping buffer.",
+          "why_others_fail": {
+            "A": "A flat shaper on `class-default` buffers all traffic in a single FIFO queue, starving or delaying VoIP packets during congestion.",
+            "C": "Traffic shaping (`shape`) is an outbound-only queuing mechanism and cannot be applied to `service-policy input`.",
+            "D": "Policing only the voice class does not prevent bulk data from bursting above 100 Mbps and triggering ISP ingress drops on voice."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "14.4-lab1",
+          "title": "Sub-Rate Ethernet WAN Egress Traffic Shaping (shape average)",
+          "difficulty": "Intermediate",
+          "scenario": "Branch router R1 connects to an ISP Ethernet handoff on `GigabitEthernet0/0/0` (1 Gbps physical line rate), but the contracted ISP CIR is strictly 50 Mbps. Without shaping, outbound bursts hit the ISP's 50 Mbps policer and suffer severe TCP packet loss. Configure outbound traffic shaping on `Gi0/0/0` to smooth all egress traffic to 50 Mbps with a 10 ms Tc interval.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Branch LAN)\"] --> R1[\"R1 (Gi0/0/0 1Gbps Physical / Shape Average 50Mbps)\"]\n    R1 -->|\"50 Mbps Contracted CIR\"| R2[\"R2 (ISP PE Policer 50Mbps)\"]",
+          "task_requirements": [
+            "Calculate `Bc` in bits for a 50 Mbps (`50,000,000` bps) CIR at `Tc = 10 ms` (`0.01 s`): `Bc = 50,000,000 * 0.01 = 500,000` bits.",
+            "Create `policy-map PM_SHAPE_50M` applying `shape average 50000000 500000 0` under `class class-default` (setting `Be = 0` so bursts never exceed the ISP's strict 50 Mbps CIR).",
+            "Attach `PM_SHAPE_50M` outbound (`service-policy output`) on `GigabitEthernet0/0/0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "policy-map PM_SHAPE_50M",
+              " class class-default",
+              "  shape average 50000000 500000 0",
+              "interface GigabitEthernet0/0/0",
+              " service-policy output PM_SHAPE_50M"
+            ],
+            "required_syntax_elements": [
+              "shape average 50000000",
+              "class class-default",
+              "service-policy output PM_SHAPE_50M"
+            ],
+            "verification_commands": [
+              "show policy-map interface GigabitEthernet0/0/0",
+              "show traffic-shape queue"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `shape peak` instead of `shape average`, which allows bursts above 50 Mbps and triggers ISP policer drops.",
+              "Attempting `service-policy input PM_SHAPE_50M` (shaping is strictly outbound).",
+              "Confusing `shape` `Bc` units (bits in `shape average <cir> <bc> <be>`) with `police` `Bc` units (bytes)."
+            ],
+            "grading_instructions": "Verify `shape average 50000000` (with `500000` bits Bc and `0` Be, or clean `shape average 50000000` if Bc/Be omitted—deduct 15% if Bc=500000 0 is omitted when explicitly requested) and `service-policy output` on `Gi0/0/0`."
+          }
+        },
+        {
+          "id": "14.4-lab2",
+          "title": "Single-Rate Three-Color (srTCM) & Two-Rate Three-Color (trTCM) Policing",
+          "difficulty": "Advanced",
+          "scenario": "On ISP edge router R1, enforce two policing contracts: (1) on ingress interface `Gi0/0/1` facing Customer A, deploy an RFC 2697 srTCM policer at `CIR = 20 Mbps`, `Bc = 625,000 bytes`, `Be = 1,250,000 bytes` (transmit green, re-mark yellow to `af13`, drop red); (2) on ingress `Gi0/0/2` facing Customer B, deploy an RFC 2698 trTCM policer at `CIR = 20 Mbps`, `PIR = 40 Mbps`, `Bc = 625,000 bytes`, `Be = 1,250,000 bytes`.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (Customer A)\"] -->|\"Gi0/0/1 (srTCM: CIR 20M)\"| R1[\"R1 (ISP Edge Policer)\"]\n    R3[\"R3 (Customer B)\"] -->|\"Gi0/0/2 (trTCM: CIR 20M / PIR 40M)\"| R1",
+          "task_requirements": [
+            "Create `policy-map PM_CUSTA_SRTCM` targeting `class class-default` with `police cir 20000000 bc 625000 be 1250000`, `conform-action transmit`, `exceed-action set-dscp-transmit af13`, `violate-action drop`.",
+            "Create `policy-map PM_CUSTB_TRTCM` targeting `class class-default` with `police cir 20000000 pir 40000000 bc 625000 be 1250000`, `conform-action transmit`, `exceed-action set-dscp-transmit af13`, `violate-action drop`.",
+            "Attach `PM_CUSTA_SRTCM` inbound on `Gi0/0/1` and `PM_CUSTB_TRTCM` inbound on `Gi0/0/2`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "policy-map PM_CUSTA_SRTCM",
+              " class class-default",
+              "  police cir 20000000 bc 625000 be 1250000",
+              "   conform-action transmit",
+              "   exceed-action set-dscp-transmit af13",
+              "   violate-action drop",
+              "policy-map PM_CUSTB_TRTCM",
+              " class class-default",
+              "  police cir 20000000 pir 40000000 bc 625000 be 1250000",
+              "   conform-action transmit",
+              "   exceed-action set-dscp-transmit af13",
+              "   violate-action drop",
+              "interface GigabitEthernet0/0/1",
+              " service-policy input PM_CUSTA_SRTCM",
+              "interface GigabitEthernet0/0/2",
+              " service-policy input PM_CUSTB_TRTCM"
+            ],
+            "required_syntax_elements": [
+              "police cir 20000000 bc 625000 be 1250000",
+              "police cir 20000000 pir 40000000 bc 625000 be 1250000",
+              "conform-action transmit",
+              "exceed-action set-dscp-transmit af13",
+              "violate-action drop"
+            ],
+            "verification_commands": [
+              "show policy-map interface GigabitEthernet0/0/1",
+              "show policy-map interface GigabitEthernet0/0/2"
+            ],
+            "common_mistakes_to_penalize": [
+              "Adding `pir` to Customer A's srTCM policer or omitting `pir 40000000` on Customer B's trTCM policer.",
+              "Using `exceed-action drop` instead of `exceed-action set-dscp-transmit af13`.",
+              "Applying the policies `output` instead of `input` on the customer-facing ingress interfaces."
+            ],
+            "grading_instructions": "Verify exact `cir`, `pir`, `bc`, `be` values, three-color actions (`transmit` / `set-dscp-transmit af13` / `drop`), and `service-policy input` attachment on `Gi0/0/1` and `Gi0/0/2`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "14.5",
+      "title": "Congestion Management & Avoidance",
+      "page_range": {
+        "book": "406-415",
+        "pdf": "459-468"
+      },
+      "exam_domain": "1.4 Interpret QoS configurations",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Congestion Management: FIFO, PQ, WFQ, CBWFQ & LLQ (priority)",
+        "Congestion Avoidance: Tail Drop vs. WRED (DSCP-based)",
+        "CBWFQ / LLQ MQC Configuration & Interpretation"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Hospital Triage ER Lanes (LLQ/CBWFQ) & Turning Away Mild Cases Early (WRED)",
+          "story": "When an ER gets slammed during a disaster, **FIFO** makes a heart-attack patient wait behind 40 sprained ankles. **Strict Priority Queueing (PQ)** fixes the heart attack, but if 100 ambulances keep arriving, minor patients starve forever! **CBWFQ** gives every department (Cardiology, Pediatrics, General) a guaranteed minimum number of beds, while **LLQ** adds an express trauma bay (`priority`) for life-or-death VoIP—with a strict cap so trauma doesn't starve the rest of the hospital. Meanwhile, **WRED** is the triage nurse at the entrance: before the waiting room overflows completely (**Tail Drop**), the nurse politely turns away low-priority sniffles (`AF43`) early so critical patients never get dropped."
+        },
+        "what_it_is": "Congestion Management schedules packets out of competing egress queues during link saturation using algorithms from FIFO and WFQ to modern Class-Based Weighted Fair Queueing (CBWFQ) and Low Latency Queueing (LLQ). Congestion Avoidance prevents destructive tail-drop synchronization by using Weighted Random Early Detection (WRED) to probabilistically drop or ECN-mark lower-precedence TCP flows before queues completely fill.",
+        "diagram_mermaid": "flowchart LR\n    IN[\"Congested Egress Traffic (Parent shape average)\"] --> Q1[\"LLQ Strict Priority (Voice: priority percent 20 + Congestion Policer)\"]\n    IN --> Q2[\"CBWFQ Queue 1 (Video: bandwidth remaining 40% + WRED DSCP-based)\"]\n    IN --> Q3[\"CBWFQ Queue 2 (Data/Default: bandwidth remaining + WRED AFx3 First)\"]\n    Q1 -->|\"Served First (Low Jitter)\"| SCHED[\"Tx Ring / Line Serialization\"]\n    Q2 -->|\"Guaranteed Min BW\"| SCHED\n    Q3 -->|\"Guaranteed Min BW\"| SCHED",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Congestion Management: Queuing Algorithms Compared\n\nCongestion management only activates **when the physical interface hardware TX ring (Tx-Ring) is full**. When the link is uncongested, packets bypass software queues and transmit immediately.\n\n| Queuing Algorithm | Number of Queues | Starvation Risk? | Bandwidth Guarantees? | Modern IOS-XE Usage |\n|---|---|---|---|---|\n| **FIFO** | 1 | No | No | Default on high-speed interfaces (`>= 2 Mbps`) with no QoS policy |\n| **PQ (Priority Queuing)** | 4 (High, Med, Norm, Low) | **Yes** (High starves lower queues) | No | Legacy; replaced by LLQ |\n| **WFQ (Weighted Fair Queuing)** | Dynamic per-flow | No | Implicit by IP Precedence | Legacy default on `<= 2.048 Mbps` serial links |\n| **CBWFQ** | Up to 64–256 user classes | No | **Yes** (`bandwidth`) | Standard for data classes |\n| **LLQ (Low Latency Queuing)** | CBWFQ + Strict Priority Queue(s) | **Prevented by built-in policer!** | **Yes** (Strict PQ + CBWFQ) | **Enterprise standard for Voice/Video + Data** |\n\n---\n\n### 2. CBWFQ & LLQ (`priority` vs. `bandwidth`) Deep Dive\n\n- **CBWFQ (`bandwidth <kbps | percent | remaining percent>`):**\n  - Guarantees a **minimum** bandwidth floor during congestion.\n  - If a class is idle, unused bandwidth is shared proportionally among other active classes.\n  - **Cannot mix units:** Within the same `policy-map`, you cannot mix `bandwidth <kbps>`, `bandwidth percent`, and `bandwidth remaining percent` (except `priority` can use `percent` while others use `remaining percent` or all use `percent`).\n  - **75% Max Reservable Rule:** Historically, IOS capped total `bandwidth` + `priority` allocations at **75%** of interface bandwidth (reserving 25% for routing protocols and Layer 2 keepalives), adjustable via `max-reserved-bandwidth`. Modern IOS-XE allows up to 99–100% if `class-default` is accounted for, though keeping 25% unallocated or using `bandwidth remaining percent` is best practice.\n\n- **LLQ (`priority [level <1|2>] [<kbps | percent>]`):**\n  - Adds a **Strict Priority Queue (PQ)** to CBWFQ so voice (`EF`) and interactive video (`AF41`) are always serviced **first** before any CBWFQ queue.\n  - **Built-in Implicit Policer:** Unlike legacy PQ, LLQ **automatically polices** the priority queue to its configured rate **during congestion** so a rogue or looped RTP stream cannot starve OSPF/BGP or data queues! (When the link is *not* congested, the LLQ class can burst above its configured `priority` rate!)\n  - **Multi-Level LLQ (IOS-XE):** Supports `priority level 1` (Voice) and `priority level 2` (Interactive Video), ensuring Level 1 is always serviced before Level 2.\n\n---\n\n### 3. Congestion Avoidance: Tail Drop vs. DSCP-Based WRED\n\nWhen a CBWFQ queue fills to capacity (`queue-limit`, default `64` packets), **Tail Drop** discards all newly arriving packets regardless of DSCP or TCP state:\n- **TCP Global Synchronization:** Tail drop hits dozens of TCP flows simultaneously -> all flows enter TCP Slow Start at the same time -> link utilization crashes -> all flows ramp back up together -> wave-like oscillation and wasted bandwidth.\n\n**WRED (Weighted Random Early Detection)** solves TCP global synchronization by **randomly dropping packets *before* the queue is 100% full**, signaling individual TCP senders to back off smoothly at different times:\n- **Key Thresholds per DSCP (`random-detect dscp-based`):**\n  - **Minimum Threshold (`min-th`):** Below this average queue depth, **0% drop**.\n  - **Maximum Threshold (`max-th`):** Between `min-th` and `max-th`, drop probability increases linearly up to **`1 / MPD`** (Mark Probability Denominator, default `1/10` = `10%`). Above `max-th`, **100% Tail Drop**!\n- **DSCP Differentiation (`AF43` vs. `AF41`):** With `random-detect dscp-based`, `AF43` (high drop precedence) gets a **lower `min-th`** than `AF41` (low drop precedence), so `AF43` packets are shed first while `AF41` stays protected.\n- **WRED + ECN (`random-detect ecn`):** When Explicit Congestion Notification is enabled alongside WRED, instead of dropping ECN-capable TCP packets (`ECT(0)`/`ECT(1)` in the lower 2 bits of the ToS byte) between `min-th` and `max-th`, the router sets the **CE (Congestion Experienced, `11`)** bits. The TCP receiver echoes ECE back to the sender, reducing the congestion window with **zero packet loss**.\n- **Never apply WRED to `EF` / `priority` queues or UDP-only classes:** UDP does not back off on packet loss!\n\n---\n\n### 4. TX-Ring Tuning & `bandwidth remaining percent` Math\n\nSoftware CBWFQ/LLQ queues only feed the hardware **TX-Ring (Transmit Ring)** on the physical NIC. If the TX-Ring is too deep, low-priority packets sit in hardware FIFO ahead of newly arrived VoIP packets; IOS-XE automatically shrinks the TX-Ring (`tx-ring-limit`) when an outbound `service-policy` is attached.\n\nWhen allocating remaining bandwidth after `priority percent 20` (leaving `80%` of the link):\n- Class A with `bandwidth remaining percent 50` receives `50% * 80% = 40%` of total link bandwidth.\n- Class B with `bandwidth remaining percent 25` receives `25% * 80% = 20%` of total link bandwidth.\n- `class-default` with `bandwidth remaining percent 25` receives `25% * 80% = 20%` of total link bandwidth (sum = `100%`).\n\n- **Queue-Limit Tuning & Burst Absorption:** The default `queue-limit` of `64 packets` is often too shallow on `1G/10G` interfaces carrying bursty TCP applications (such as SMB or SQL replication). Increasing `queue-limit` (e.g., `queue-limit 512 packets` or `queue-limit 50 ms`) absorbs short microbursts without tail drops, whereas keeping `queue-limit` small on interactive queues bounds maximum queuing delay.\n- **Fair-Queue (`fair-queue`) in `class-default`:** Adding `fair-queue` inside `class-default` enables Flow-Based WFQ for unclassified traffic, preventing a single heavy TCP file transfer from starving interactive SSH or DNS flows sharing `class-default`.\n\n---\n\n### 5. Cisco IOS-XE CBWFQ/LLQ + WRED Configuration & Verification\n\n```ios\npolicy-map ENTERPRISE_WAN_OUT\n class VOICE_EF\n  priority level 1 percent 15\n class VIDEO_AF41\n  priority level 2 percent 20\n class MISSION_CRITICAL_AF21\n  bandwidth remaining percent 40\n  random-detect dscp-based\n  random-detect dscp af21 32 64 10\n  random-detect dscp af23 16 48 10\n class SCAVENGER_CS1\n  bandwidth remaining percent 5\n class class-default\n  bandwidth remaining percent 25\n  fair-queue\n```\n\n```ios\nR1# show policy-map interface GigabitEthernet0/0/0 output\n    Class-map: MISSION_CRITICAL_AF21 (match-all)\n      48920 packets, 63596000 bytes\n      Queueing\n      queue limit 64 packets\n      (queue drops) 142\n      bandwidth remaining 40%\n      Exp-weight-constant: 9 (1/512)\n      Mean queue depth: 38 packets\n      dscp     Transmitted         Random drop      Tail drop    Minimum  Maximum  Mark\n               pkts/bytes          pkts/bytes       pkts/bytes   thresh   thresh   prob\n      af21     41200/53560000      12/15600         0/0          32       64       1/10\n      af23     7578/9851400        130/169000       0/0          16       48       1/10\n```",
+        "exam_traps": [
+          "LLQ Implicit Policer Trap: LLQ's 'priority' command acts as a strict priority queue AND a built-in policer ONLY during congestion; when the link is uncongested, the priority class can exceed its configured rate.",
+          "Queuing Activation Trap: Software CBWFQ/LLQ queuing only engages when the physical interface Tx-Ring is congested; on an uncongested link, packets transmit in FIFO order.",
+          "WRED + UDP / Voice Trap: Never enable WRED on a 'priority' (LLQ) voice queue or UDP-only traffic; WRED is designed to prevent TCP Global Synchronization.",
+          "AF Drop Precedence + WRED Trap: In 'random-detect dscp-based', AFx3 has a LOWER minimum threshold than AFx1 so AFx3 drops earlier during congestion.",
+          "Unit Mixing Trap: Inside a single policy-map, you cannot mix absolute 'bandwidth <kbps>' with 'bandwidth percent' across classes."
+        ],
+        "key_takeaways": [
+          "LLQ = CBWFQ + Strict Priority Queue with a congestion-activated policer to prevent starvation of routing/data classes.",
+          "CBWFQ ('bandwidth') guarantees minimum bandwidth during congestion and shares unused bandwidth proportionally.",
+          "Tail Drop causes TCP Global Synchronization; WRED prevents it by probabilistically dropping TCP packets between min-th and max-th.",
+          "Use 'random-detect dscp-based' on TCP data classes so AFx3 drops before AFx1; never apply WRED to LLQ voice.",
+          "IOS-XE supports 'priority level 1' (Voice) and 'priority level 2' (Video) for multi-level strict prioritization."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "14.5-q1",
+          "source": "encor_v8_quiz",
+          "question": "What happens when the memory queue of a device fills up and new network traffic is received?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The network device sends the received traffic immediately.",
+            "B": "The network device will drop the arriving packets.",
+            "C": "The network device drops all traffic in the queue.",
+            "D": "The network device queues the received traffic while sending previously received trac."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When an output queue buffer fills completely and no congestion-avoidance mechanism intervenes, the router discards newly arriving packets—a behavior known as Tail Drop.",
+          "why_others_fail": {
+            "A": "A full queue has no buffer space left and cannot transmit the arriving packet immediately ahead of queued packets.",
+            "C": "Tail drop discards newly arriving packets at the tail of the queue; it does not flush existing queued packets.",
+            "D": "There is no remaining buffer capacity to queue the newly arriving traffic once the queue is full."
+          }
+        },
+        {
+          "id": "14.5-q2",
+          "source": "encor_v8_quiz",
+          "question": "When using the IP phones, users complain that sound quality is poor and sometimes the voice heard is broken. Which section of the router configuration should the network administrator check in order to find the possible cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "access control lists",
+            "B": "interface bandwidth",
+            "C": "traffic queuing parameters",
+            "D": "routing protocol update settings"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Choppy or broken voice quality indicates packet drops, queuing delay, or jitter caused by misconfigured or missing egress queuing/LLQ priority parameters on congested interfaces.",
+          "why_others_fail": {
+            "A": "ACLs permit or deny packets outright rather than causing intermittent jitter/packet-loss degradation.",
+            "B": "The interface 'bandwidth' command is an informational metric for routing protocols and percentage-based QoS calculations; it does not directly prioritize voice ahead of bulk traffic without queuing.",
+            "D": "Routing protocol update settings control control-plane prefix convergence, not real-time RTP queuing priority."
+          }
+        },
+        {
+          "id": "14.5-q3",
+          "source": "encor_v8_quiz",
+          "question": "What type of queuing provides the best quality for voice applications?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "custom queuing",
+            "B": "FIFO queuing",
+            "C": "priority queuing",
+            "D": "weighted round robin (WRR) queuing"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Priority queuing (specifically Low Latency Queuing / LLQ in modern MQC) serves the strict-priority voice queue ahead of all other queues, minimizing both queuing delay and jitter.",
+          "why_others_fail": {
+            "A": "Legacy Custom Queuing services queues in round-robin byte counts without a strict low-latency queue for voice.",
+            "B": "FIFO queuing forces voice packets to wait behind large bulk data packets, introducing severe delay and jitter.",
+            "D": "WRR shares bandwidth across queues in weighted cycles without providing strict preemptive low latency for voice."
+          }
+        },
+        {
+          "id": "14.5-q4",
+          "source": "encor_v8_quiz",
+          "question": "Which two statements are true about WRED? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "WRED will use the average queue depth of an interface when determining if a packet should be dropped.",
+            "B": "WRED uses the IP precedence or DSCP marking of a packet when determining if a packet should be dropped.",
+            "C": "WRED does not support ECN.",
+            "D": "WRED uses a tail drop system for its queue buffers.",
+            "E": "WRED will drop packets marked AFx1 more aggressively than it will drop packets marked AFx3 from the queue."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "WRED evaluates the average queue depth against DSCP- or IP-Precedence-specific min/max thresholds to probabilistically drop packets before tail drop occurs.",
+          "why_others_fail": {
+            "C": "WRED natively supports Explicit Congestion Notification ('random-detect ecn') to mark ECN-capable TCP packets instead of dropping them.",
+            "D": "WRED is specifically designed to prevent tail drop and TCP global synchronization by dropping early before buffers fill.",
+            "E": "Higher drop precedence means earlier drops: AFx3 (e.g., AF43) has a lower min-threshold and drops MORE aggressively than AFx1 (AF41)."
+          }
+        },
+        {
+          "id": "14.5-q5",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are the recommended congestion management mechanisms for modern rich-media networks? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Class-based weighted fair queuing (CBWFQ)",
+            "B": "Priority queuing (PQ)",
+            "C": "Weighted RED (WRED)",
+            "D": "Low-latency queuing (LLQ)"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "Modern rich-media IOS-XE networks combine CBWFQ ('bandwidth') for guaranteed class bandwidth shares without starvation and LLQ ('priority') for strict low-latency voice/real-time transport.",
+          "why_others_fail": {
+            "B": "Legacy Priority Queuing (PQ) lacks an upper rate cap during congestion and can completely starve lower-priority queues.",
+            "C": "WRED is a congestion-avoidance mechanism, not a congestion-management queuing scheduler."
+          }
+        },
+        {
+          "id": "14.5-q6",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is a recommended congestion-avoidance mechanism for modern rich-media networks?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Weighted RED (WRED)",
+            "B": "Tail drop",
+            "C": "FIFO",
+            "D": "RED"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Weighted Random Early Detection (WRED) is the recommended congestion-avoidance mechanism because it differentiates drop thresholds by DSCP/IPP to avoid TCP global synchronization while protecting higher-priority flows.",
+          "why_others_fail": {
+            "B": "Tail drop is the unmanaged FIFO buffer overflow behavior that WRED is designed to prevent.",
+            "C": "FIFO is a basic congestion-management (queuing) behavior, not a congestion-avoidance algorithm.",
+            "D": "Standard RED treats all packets identically without differentiating by DSCP or IP Precedence."
+          }
+        },
+        {
+          "id": "14.5-q7",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer writes the egress `policy-map` shown below and attempts to attach it to `GigabitEthernet0/0/0`. Why does IOS-XE reject the configuration, and what happens to `CM_VOICE` during uncongested periods in a valid LLQ policy?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "policy-map PM_WAN_QOS\n class CM_VOICE\n  priority percent 20\n class CM_VIDEO\n  bandwidth 40000\n class CM_DATA\n  bandwidth remaining percent 30\n class class-default\n  fair-queue",
+          "options": {
+            "A": "IOS-XE rejects mixing `bandwidth <kbps>` (`40000`) and `bandwidth remaining percent` (`30`) in the same `policy-map`; in a valid LLQ policy, `priority percent 20` is policed ONLY during congestion and can burst above 20% when uncongested.",
+            "B": "IOS-XE rejects `priority percent` alongside `bandwidth`; in LLQ, voice is hard-policed to 20% at all times even when the link is completely idle.",
+            "C": "IOS-XE rejects `fair-queue` inside `class class-default`; in LLQ, `priority` disables all CBWFQ bandwidth guarantees.",
+            "D": "IOS-XE requires `random-detect dscp-based` inside `CM_VOICE` whenever `priority` is configured."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "MQC forbids mixing absolute `bandwidth <kbps>`, `bandwidth percent`, and `bandwidth remaining percent` across sibling CBWFQ classes in the same policy-map (`priority` + `bandwidth remaining percent` is valid). Additionally, LLQ's implicit policer enforces the `20%` cap strictly during congestion—allowing voice to use idle bandwidth when uncongested.",
+          "why_others_fail": {
+            "B": "Combining `priority` with `bandwidth` is the definition of LLQ, and LLQ's built-in policer only engages when congestion occurs.",
+            "C": "`fair-queue` inside `class class-default` is completely valid and standard in CBWFQ/LLQ.",
+            "D": "WRED (`random-detect`) must NEVER be configured on a real-time UDP `priority` voice queue because random drops clip audio."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "14.5-lab1",
+          "title": "Hierarchical QoS (HQoS): Parent Shaper + Child LLQ, CBWFQ & DSCP WRED",
+          "difficulty": "Advanced",
+          "scenario": "On WAN router R1's 1 Gbps uplink `GigabitEthernet0/0/0` connected to a 100 Mbps MPLS circuit, build a Hierarchical QoS (HQoS) policy so queuing engages accurately at 100 Mbps: prioritize VoIP (`EF`) with LLQ at 20%, guarantee Interactive Video (`AF41`–`AF43`) 40% of remaining bandwidth with DSCP-based WRED, guarantee Business Data (`AF21`–`AF23`) 30% of remaining bandwidth with DSCP-based WRED + ECN, and provide fair queuing with WRED for `class-default`.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Voice / Video / Data)\"] --> R1[\"R1 (HQoS Parent 100M -> Child LLQ/CBWFQ/WRED)\"]\n    R1 -->|\"Gi0/0/0 (100 Mbps MPLS Circuit)\"| R2[\"R2 (MPLS PE)\"]",
+          "task_requirements": [
+            "Create `class-map`s `CM_VOICE` (`match dscp ef`), `CM_VIDEO` (`match dscp af41 af42 af43`), and `CM_DATA` (`match dscp af21 af22 af23`).",
+            "Create child `policy-map PM_CHILD_QOS`: `CM_VOICE` -> `priority percent 20` (NO WRED!); `CM_VIDEO` -> `bandwidth remaining percent 40` + `random-detect dscp-based`; `CM_DATA` -> `bandwidth remaining percent 30` + `random-detect dscp-based` + `random-detect ecn`; `class-default` -> `fair-queue` + `random-detect dscp-based`.",
+            "Create parent `policy-map PM_PARENT_100M` shaping `class-default` to `shape average 100000000` and nesting `service-policy PM_CHILD_QOS`.",
+            "Attach `PM_PARENT_100M` outbound on `GigabitEthernet0/0/0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "class-map match-any CM_VOICE",
+              " match dscp ef",
+              "class-map match-any CM_VIDEO",
+              " match dscp af41 af42 af43",
+              "class-map match-any CM_DATA",
+              " match dscp af21 af22 af23",
+              "policy-map PM_CHILD_QOS",
+              " class CM_VOICE",
+              "  priority percent 20",
+              " class CM_VIDEO",
+              "  bandwidth remaining percent 40",
+              "  random-detect dscp-based",
+              " class CM_DATA",
+              "  bandwidth remaining percent 30",
+              "  random-detect dscp-based",
+              "  random-detect ecn",
+              " class class-default",
+              "  fair-queue",
+              "  random-detect dscp-based",
+              "policy-map PM_PARENT_100M",
+              " class class-default",
+              "  shape average 100000000",
+              "  service-policy PM_CHILD_QOS",
+              "interface GigabitEthernet0/0/0",
+              " service-policy output PM_PARENT_100M"
+            ],
+            "required_syntax_elements": [
+              "priority percent 20",
+              "bandwidth remaining percent 40",
+              "bandwidth remaining percent 30",
+              "random-detect dscp-based",
+              "random-detect ecn",
+              "shape average 100000000",
+              "service-policy PM_CHILD_QOS",
+              "service-policy output PM_PARENT_100M"
+            ],
+            "verification_commands": [
+              "show policy-map interface GigabitEthernet0/0/0",
+              "show policy-map PM_CHILD_QOS"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling `random-detect` inside the `priority` voice class (severe penalty: clips UDP RTP voice).",
+              "Attaching `PM_CHILD_QOS` directly to `Gi0/0/0` without the `shape average 100000000` parent policy (queuing never activates at 100 Mbps on a 1 Gbps link).",
+              "Mixing `bandwidth percent` and `bandwidth remaining percent` in `PM_CHILD_QOS`."
+            ],
+            "grading_instructions": "Verify parent `shape average 100000000` nesting child `PM_CHILD_QOS`, strict `priority percent 20` on `CM_VOICE` without WRED, consistent `bandwidth remaining percent` + `random-detect dscp-based` on CBWFQ classes, and `service-policy output` attachment."
+          }
+        }
+      ]
+    }
+  ]
+}

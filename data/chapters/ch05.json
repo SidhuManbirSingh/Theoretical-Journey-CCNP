@@ -1,0 +1,1418 @@
+{
+  "chapter_id": "5",
+  "part": "Part II — Layer 2",
+  "title": "VLAN Trunks and EtherChannel Bundles",
+  "page_range": {
+    "book": "94-123",
+    "pdf": "147-176"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.1.a Troubleshoot 802.1q trunking protocols",
+      "3.1.b Troubleshoot static and dynamic EtherChannels"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter2_VTP&EtherChannels.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "5.1",
+      "title": "VLAN Trunking Protocol (VTP)",
+      "page_range": {
+        "book": "96-100",
+        "pdf": "149-153"
+      },
+      "exam_domain": "3.1.a 802.1q Trunking & VLAN Management",
+      "practical_applicable": true,
+      "topics_covered": [
+        "VTP Communication & Configuration Revision Number Trap",
+        "VTP Versions (v1, v2, v3) & Modes (Server, Client, Transparent, Off)",
+        "VTP Configuration, Verification & VTP Pruning"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Franchise Menu Binder with an Unchecked Revision Stamp",
+          "story": "Imagine a coffee chain whose stores auto-sync their digital menu boards over an internal trunk wire whenever two stores share the same Franchise Name (`VTP Domain`). Every time a store tweaks its menu, its binder stamp increments (`Configuration Revision Number`). The dangerous quirk in classic VTPv1/v2 is blind trust: if you pull an old spare menu screen out of a test lab (carrying **Revision 42** with only 2 test drinks) and plug it into production (**Revision 15** with 100 live drinks), every production store sees `42 > 15` and immediately deletes all 100 live menus!\n\nTo tame this hazard, you either set stores to **Transparent** (keep local menus and forward updates untouched), **Off** (ignore VTP completely), or upgrade to **VTPv3**—which introduces a single designated **Primary Server** padlock so rogue lab switches can never overwrite production."
+        },
+        "what_it_is": "Cisco VLAN Trunking Protocol (VTP) automates VLAN database creation, deletion, and renaming across 802.1Q/ISL trunks within a shared VTP domain. Because VTPv1 and VTPv2 blindly synchronize toward whichever Server or Client advertises the highest 32-bit Configuration Revision Number, inserting a pre-used switch can wipe an entire campus VLAN database. VTPv3 resolves this hazard with a single Primary Server role, supports extended VLANs (1006–4094) and MST/Private VLANs, and coexists alongside VTP Pruning to block unnecessary flooded traffic.",
+        "diagram_mermaid": "flowchart LR\n    S1[\"S1 (VTPv2 Server, Rev 15, Prod VLANs 10,20,30)\"] -->|\"Trunk (VLAN 1)\"| S2[\"S2 (VTPv2 Client, Rev 15)\"]\n    S3[\"S3 (Used Client, Rev 42, Stale VLAN DB)\"] -->|\"Summary Ad Rev 42 Overwrites Fabric!\"| S1\n    S1 -.->|\"Propagates Stale DB (Prod VLANs Deleted!)\"| S2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### VTP Fundamentals and Version Evolution (VTPv1, VTPv2, VTPv3)\n\n**VLAN Trunking Protocol (VTP)** is a Cisco-proprietary Layer 2 messaging protocol designed to synchronize the VLAN database across a contiguous administrative boundary called a **VTP domain**. Rather than manually creating, naming, and deleting VLANs on dozens of access switches, an administrator configures VLANs on a central **VTP Server**, and VTP propagates those changes over **802.1Q** or **ISL** trunk links to other switches sharing the exact same case-sensitive domain name and optional authentication password.\n\nVTP has evolved across three versions, with **VTPv3** addressing critical operational weaknesses of VTPv1 and VTPv2:\n\n| Feature / Capability | VTPv1 | VTPv2 | VTPv3 |\n| :--- | :--- | :--- | :--- |\n| **Extended-Range VLANs (1006–4094)** | Not supported | Not supported | **Supported** (Server/Client) |\n| **Private VLANs (PVLANs)** | Not supported | Not supported | **Supported** |\n| **MST Configuration Propagation** | Not supported | Not supported | **Supported** (region, revision, VLAN map) |\n| **Primary Server Protection** | No (any Server can overwrite) | No (any Server can overwrite) | **Yes** (`vtp primary vlan` in EXEC mode) |\n| **VTP Off Mode** | No | No | **Yes** (`vtp mode off` per-switch or per-port) |\n| **Token Ring Support** | No | Yes | Yes |\n| **Password Protection** | Plaintext MD5 | Plaintext MD5 | **Hidden** (stored as secret) or **Secret** (hash) |\n| **Transparent Mode Relay** | Checks domain/version | Relays regardless of domain/version | Relays VTPv1/v2/v3; supports extended VLANs |\n| **Unknown TLV Handling** | Drops unknown TLVs | Transparently passes unknown TLVs | Supports extended TLVs |\n\n> **Critical Exam Rule:** VTPv1 and VTPv2 are **not** directly interoperable unless VTPv2 compatibility mode is enabled, and VTPv3 is backward-compatible with VTPv2 (it can receive and process VTPv2 advertisements on a boundary, though VTPv3-specific features like extended VLANs require VTPv3 end-to-end).\n\n---\n\n### VTP Operating Modes\n\n1. **Server Mode (Default in VTPv1/v2):** Can create, modify, and delete VLANs, increments the configuration revision number, stores the VLAN database in `vlan.dat` (NVRAM), sends and forwards VTP advertisements, and synchronizes with higher-revision updates in the same domain.\n2. **Client Mode:** Cannot create, modify, or delete VLANs locally. Listens to VTP advertisements, updates its local `vlan.dat` (or RAM/NVRAM depending on platform) when a higher revision number arrives, and forwards advertisements out other trunk ports. **Crucial trap:** A VTP Client with a higher revision number than the Server **will overwrite** the Server in VTPv1/v2!\n3. **Transparent Mode:** Does not participate in VTP synchronization. Maintains a local VLAN database (allowing VLANs 1–4094 in VTPv1/v2/v3), keeps its local revision number at **0**, and forwards received VTP advertisements out other trunk ports (VTPv1 checks domain/version match before forwarding; VTPv2/v3 forward unconditionally).\n4. **Off Mode (VTPv3 only):** Behaves like Transparent mode for local VLAN management (local database only, revision 0) **except** it completely drops and does **not** relay VTP advertisements. Can also be configured per-interface (`no vtp`).\n\n---\n\n### VTP Communication and Packet Mechanics\n\nVTP frames are encapsulated in 802.1Q or ISL frames and sent to the Cisco Layer 2 multicast MAC address **`0100.0ccc.cccc`** on **VLAN 1** (even if VLAN 1 is pruned or removed from the allowed VLAN list on a trunk, control-plane VTP frames still traverse VLAN 1). VTP uses four primary message types:\n\n1. **Summary Advertisement:** Sent by VTP Servers every **300 seconds (5 minutes)** as a keepalive, or immediately upon a VLAN topology change. Contains the VTP version, domain name, **configuration revision number**, updater identity, timestamp, **MD5 digest**, and the count of Subset Advertisements that follow (0 if just a periodic keepalive).\n2. **Subset Advertisement:** Sent immediately after a Summary Advertisement whenever a VLAN is created, deleted, renamed, or suspended/activated. Carries the actual VLAN parameters (VLAN ID, status, type, name, MTU, SAID) using 32-bit sequence fields.\n3. **Advertisement Request:** Sent by a switch when it boots up, its VTP domain name changes, or it receives a Summary Advertisement with a **higher revision number** than its own. The neighbor responds with Summary + Subset advertisements.\n4. **VTP Join Message (VTP Pruning):** Sent every **6 seconds** by downstream switches to inform upstream neighbors which VLANs have active access ports or Layer 3 SVIs.\n\n#### VTP Pruning Mechanics\nBy default, a trunk link floods broadcast, unknown unicast, and multicast (BUM) traffic for **all** active VLANs across the trunk, even if the downstream switch has zero ports assigned to a given VLAN. Enabling **`vtp pruning`** globally on a **VTP Server** propagates pruning eligibility across the entire domain. If Switch B has no active ports in VLAN 20, it sends a **VTP Join** message omitting VLAN 20; Switch A then marks VLAN 20 as **pruned** on the trunk facing Switch B, conserving trunk bandwidth. **VLAN 1** (and extended VLANs 1002–1005) are **never** eligible for pruning.\n\n---\n\n### VTPv3 Primary Server and Configuration\n\nIn VTPv1/v2, plugging in a lab switch in Client or Server mode with an identical domain name and a higher revision number wipes out production VLANs. **VTPv3 solves this with Primary Server election.** By default, all VTPv3 Servers boot as **Secondary Servers**, which **cannot** modify the VLAN database (`VTP VLAN configuration not allowed when device is not the primary server for vlan database`). An administrator must explicitly promote one switch in **privileged EXEC mode** using `vtp primary vlan`. The Primary Server announces its **Primary ID** (its bridge MAC address) across the domain; any other switch with a higher revision number is ignored unless it is legitimately promoted.\n\n```ios\n! === Distribution Switch SW1 (VTPv3 Primary Server + Pruning) ===\nSW1(config)# vtp domain ENTERPRISE\nSW1(config)# vtp version 3\nSW1(config)# vtp mode server\nSW1(config)# vtp password Cisc0Lab99 hidden\nSW1(config)# vtp pruning\nSW1(config)# end\nSW1# vtp primary vlan\nThis system is becoming primary server for feature vlan\nNo conflicting VTP3 devices found.\nDo you want to continue? [confirm] y\nSW1# configure terminal\nSW1(config)# vlan 10\nSW1(config-vlan)#  name CORP_DATA\nSW1(config-vlan)# vlan 20\nSW1(config-vlan)#  name VOICE\nSW1(config-vlan)# vlan 1500\nSW1(config-vlan)#  name EXT_IOT\nSW1(config-vlan)# end\n\n! === Access Switch SW2 (VTPv3 Client) ===\nSW2(config)# vtp domain ENTERPRISE\nSW2(config)# vtp version 3\nSW2(config)# vtp mode client\nSW2(config)# vtp password Cisc0Lab99 hidden\n```\n\nNote the `hidden` keyword on `vtp password`: IOS hashes the plaintext string immediately so `show running-config` and `show vtp password` never expose the cleartext password. Alternatively, `vtp password <hex> secret` accepts a pre-computed 64-character hex secret.\n\n---\n\n### VTP Verification and Output Interpretation\n\nUse `show vtp status`, `show vtp counters`, and `show interfaces trunk` to validate VTP synchronization and pruning:\n\n```ios\nSW1# show vtp status\nVTP Version capable             : 1 to 3\nVTP version running             : 3\nVTP Domain Name                 : ENTERPRISE\nVTP Pruning Mode                : Enabled\nVTP Traps Generation            : Disabled\nDevice ID                       : aabb.cc00.1000\nConfiguration last modified by 10.1.1.1 at 3-15-26 14:22:08\nLocal updater ID is 10.1.1.1 on interface Vl1 (lowest numbered VLAN interface found)\n\nFeature VLAN:\n--------------\nVTP Operating Mode                : Primary Server\nNumber of existing VLANs          : 8\nNumber of existing extended VLANs : 1\nMaximum VLANs supported locally   : 4096\nConfiguration Revision            : 4\nPrimary ID                        : aabb.cc00.1000\nPrimary Description               : SW1\nMD5 digest                        : 0x4A 0x91 0xE2 0x77 0x19 0x0B 0x3C 0xD4\n                                    0x88 0x2F 0x61 0x5E 0x9A 0x11 0x4D 0x02\n\nFeature MST:\n--------------\nVTP Operating Mode                : Transparent\n```\n\n**Field-by-Field Interpretation:**\n- **`VTP version running : 3`**: Confirms VTPv3 is active. All switches in the domain must agree on version (or VTPv2 boundary behavior).\n- **`VTP Operating Mode : Primary Server`**: Only the Primary Server can edit VLANs. On SW2, this reads `Client` and `Primary ID` will still show `aabb.cc00.1000` (SW1).\n- **`Configuration Revision : 4`**: Increments by 1 per VLAN database commit. Must match across all Server/Client switches.\n- **`MD5 digest`**: 16-byte hash of the domain name, password, and VLAN database. If `MD5 digest` differs between two switches with the same revision, password mismatch or database corruption is occurring.\n- **`Feature MST : Transparent`**: In VTPv3, VLAN and MST synchronization are independent features; MST defaults to Transparent unless explicitly configured with `vtp mode server mst`.\n\nTo verify VTP pruning on trunk ports, inspect `show interfaces trunk`:\n\n```ios\nSW1# show interfaces trunk\n\nPort        Mode             Encapsulation  Status        Native vlan\nGi0/1       on               802.1q         trunking      1\n\nPort        Vlans allowed on trunk\nGi0/1       1-4094\n\nPort        Vlans allowed and active in management domain\nGi0/1       1,10,20,1500\n\nPort        Vlans in spanning tree forwarding state and not pruned\nGi0/1       1,10\n```\n\nNotice that VLANs `20` and `1500` are active in the management domain, but **only `1,10`** appear under `not pruned`—meaning SW2 has no active ports in VLANs 20 or 1500 and VTP pruning has blocked their BUM flooding over `Gi0/1`.",
+        "exam_traps": [
+          "In VTPv1 and VTPv2, a VTP Client with a higher configuration revision number will overwrite the VLAN database on a VTP Server if both share the same domain name and password.",
+          "VTPv3 Servers boot as Secondary Servers by default and reject VLAN changes until `vtp primary vlan` is executed in privileged EXEC mode (not global config mode).",
+          "VTPv1 Transparent switches check that the VTP domain name and version match before relaying advertisements, whereas VTPv2 and VTPv3 Transparent switches relay advertisements unconditionally.",
+          "VTP pruning is configured globally on a VTP Server (`vtp pruning`), not per interface, and VLAN 1 plus reserved VLANs 1002–1005 can never be pruned.",
+          "Changing the VTP domain name on a switch resets its configuration revision number to 0, whereas changing the VTP mode to Transparent and back to Server/Client also resets the revision to 0."
+        ],
+        "key_takeaways": [
+          "Always deploy VTPv3 in production networks to gain Primary Server protection, extended-range VLAN support (1006–4094), Private VLAN propagation, and hidden/secret password storage.",
+          "VTP frames are transmitted to multicast MAC `0100.0ccc.cccc` over VLAN 1 on 802.1Q/ISL trunks; access ports never send or receive VTP messages.",
+          "Summary Advertisements occur every 300 seconds (or on change), Subset Advertisements carry the actual VLAN records, and Advertisement Requests trigger full resynchronization.",
+          "VTP Off mode (`vtp mode off`, VTPv3 only) disables VTP participation and drops incoming VTP frames without relaying them, unlike Transparent mode which relays them.",
+          "Compare `Configuration Revision`, `Primary ID`, and `MD5 digest` in `show vtp status` to confirm two switches are synchronized.",
+          "Verify VTP pruning effectiveness by comparing `Vlans allowed and active in management domain` against `Vlans in spanning tree forwarding state and not pruned` in `show interfaces trunk`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "5.1-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is planning to add a new switch to the network. What should the network administrator do to ensure the new switch exchanges VTP information with the other switches in the VTP domain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure the correct VTP domain name and password on the new switch.",
+            "B": "Associate all ports of the new switch to a VLAN that is not VLAN 1.",
+            "C": "Configure the VLANs on the new switch.",
+            "D": "Configure all ports on the new switch to access mode."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "VTP advertisements are only accepted and processed by switches that share the exact same case-sensitive VTP domain name and matching VTP password (MD5 digest) over 802.1Q/ISL trunk links.",
+          "why_others_fail": {
+            "B": "Moving user ports out of VLAN 1 does not enable VTP synchronization; VTP control frames themselves always traverse VLAN 1 over trunk links regardless of user access port VLANs.",
+            "C": "Pre-creating VLANs manually is unnecessary in VTP Client/Server synchronization (and dangerous if done on a Server in VTPv1/v2 because it increments the local revision number).",
+            "D": "Setting all ports to access mode prevents any 802.1Q/ISL trunks from forming, completely blocking VTP advertisements from entering or leaving the switch."
+          }
+        },
+        {
+          "id": "5.1-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "Which two events will cause the VTP revision number on a VTP server to change? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "adding VLANs",
+            "B": "rebooting the switch",
+            "C": "changing the VTP domain name",
+            "D": "changing the switch to a VTP client",
+            "E": "changing interface VLAN designations"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "On a VTP Server, adding, modifying, or deleting VLANs increments the 32-bit VTP Configuration Revision Number by 1, whereas changing the VTP domain name immediately resets the Configuration Revision Number to 0.",
+          "why_others_fail": {
+            "B": "Rebooting a Cisco switch does not change or reset the VTP Configuration Revision Number because VTP domain, mode, VLANs, and revision are stored persistently in NVRAM/flash (vlan.dat).",
+            "D": "Changing a switch from VTP Server to VTP Client preserves its current Configuration Revision Number (and in VTPv1/v2 a Client with a higher revision still overwrites the domain); only changing to Transparent resets it to 0.",
+            "E": "Assigning access or trunk switchport VLAN memberships on interfaces updates local interface state only and never modifies the global VTP VLAN database or revision number."
+          }
+        },
+        {
+          "id": "5.1-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is not a switch role for VTP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Client",
+            "B": "Server",
+            "C": "Proxy",
+            "D": "Transparent",
+            "E": "Off"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco IOS supports four VTP operational modes: Server, Client, Transparent, and Off (VTPv3). There is no 'Proxy' mode in VTP.",
+          "why_others_fail": {
+            "A": "Client is a valid VTP mode where the switch cannot locally create/delete VLANs via CLI, syncs to the highest revision, and relays VTP advertisements.",
+            "B": "Server is the default VTP mode (in v1/v2) that creates, modifies, and deletes VLANs and originates VTP advertisements.",
+            "D": "Transparent is a valid VTP mode where the switch maintains local VLANs in running-config without syncing, while forwarding received VTP messages out other trunks.",
+            "E": "Off is a valid VTP mode (introduced in VTPv3 / newer IOS) that maintains local VLANs like Transparent mode while dropping rather than relaying incoming VTP frames."
+          }
+        },
+        {
+          "id": "5.1-mcq-4",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The VTP summary advertisement includes the VLANs that were recently added, deleted, or modified.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because VTP Summary Advertisements carry only metadata—VTP version, domain name, configuration revision number, updater IP, timestamp, and MD5 digest—not the actual list of added/modified/deleted VLANs, which are sent separately in VTP Subset Advertisements.",
+          "why_others_fail": {
+            "A": "VTP Summary Advertisements do not list individual VLAN changes; those VLAN IDs, names, types, and MTUs are transmitted in subsequent VTP Subset Advertisements."
+          }
+        },
+        {
+          "id": "5.1-mcq-5",
+          "source": "encor_v8_dikta",
+          "question": "True or false: There can be only one switch in a VTP domain that has the server role.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because VTP domains (v1/v2, and secondary servers in v3) can contain multiple switches configured in VTP Server mode; every VTP Server processes higher-revision updates from other Servers/Clients (though in VTPv3 only one Primary Server can push VLAN edits at a time).",
+          "why_others_fail": {
+            "A": "Multiple VTP Servers can coexist within the same VTP domain for administrative flexibility and redundancy; VTP does not restrict a domain to a single Server."
+          }
+        },
+        {
+          "id": "5.1-mcq-6",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is a common disastrous VTP problem with moving a switch from one location to another?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The domain certificate must be deleted and re-installed on the VTP server.",
+            "B": "The moved switch sends an update to the VTP server and deletes VLANs.",
+            "C": "The moved switch interrupts the VTP.",
+            "D": "The moved switch causes an STP forwarding loop."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In VTPv1/v2, both Servers and Clients blindly synchronize to the highest Configuration Revision Number. Connecting a relocated switch that retains a higher revision number (even with missing or old lab VLANs) causes production Servers and Clients to overwrite their databases and delete active production VLANs.",
+          "why_others_fail": {
+            "A": "VTP does not use domain certificates; it authenticates updates using an optional plaintext/MD5 password digest.",
+            "C": "A higher-revision switch does not merely pause VTP; it actively triggers synchronization across the domain and overwrites every Server and Client with its stale VLAN database.",
+            "D": "Deleting VLANs via VTP breaks connectivity by removing active broadcast domains rather than introducing a Layer 2 STP forwarding loop."
+          }
+        },
+        {
+          "id": "5.1-mcq-7",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer migrates a campus distribution switch to VTP version 3 (`vtp version 3`) and sets `vtp mode server`, but when attempting to create VLAN 50 in global configuration mode, IOS rejects the command with an error stating that the switch is not the primary server. Which command resolves this issue?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Execute `vtp primary vlan` in privileged EXEC mode on that switch.",
+            "B": "Execute `vtp primary` in global configuration mode under the VTP submode.",
+            "C": "Change the switch to `vtp mode transparent` and back to `vtp mode server`.",
+            "D": "Configure `vtp pruning` on the switch to unlock VLAN database writes."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "VTPv3 prevents accidental VLAN database overwrites by restricting VLAN creation, modification, and deletion to a single designated Primary Server elected via the privileged EXEC command `vtp primary vlan` (which verifies no conflicting Primary Server exists before promoting the switch).",
+          "why_others_fail": {
+            "B": "`vtp primary` is not a global configuration command; Primary Server promotion is an operational privileged EXEC action (`vtp primary vlan`) rather than a persistent startup-config line.",
+            "C": "Toggling to Transparent and back resets the local revision number to 0 in VTPv1/v2, but in VTPv3 the switch remains a Secondary Server unable to edit VLANs until `vtp primary vlan` is issued.",
+            "D": "`vtp pruning` enables VTP Join filtering of unneeded broadcast/unknown-unicast VLAN traffic across trunks; it has no effect on Primary Server write permissions."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "5.1-lab-1",
+          "title": "Deploy VTPv3 with Primary Server Protection and VTP Pruning",
+          "difficulty": "Intermediate",
+          "scenario": "A campus distribution switch S1 and access switch S2 are connected over an 802.1Q trunk on Gi0/1. Management mandates migrating from VTPv2 to VTPv3 so that a stray lab switch can never overwrite the production VLAN database, while ensuring unused broadcast traffic for VLANs 10 and 20 is pruned dynamically across the trunk.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (VTPv3 Primary Server - Domain CAMPUS)\"] -->|\"Gi0/1 (802.1Q Trunk)\"| S2[\"S2 (VTPv3 Client - Domain CAMPUS)\"]\n    S2 -->|\"Gi0/2 (Access VLAN 10)\"| PC1[\"PC1 (VLAN 10)\"]",
+          "task_requirements": [
+            "Configure S1 and S2 with VTP domain `CAMPUS`, VTP version `3`, and hidden/plain VTP password `NetSecure99`.",
+            "Set S1 as VTP Server and promote it as the VTPv3 Primary Server for the VLAN database.",
+            "Enable VTP Pruning globally on S1.",
+            "Configure S2 as a VTP Client and verify VLANs 10 (`ENG`) and 20 (`SALES`) created on S1 synchronize to S2.",
+            "Verify VTP version, Primary Server ID, revision number, and pruning status on both switches."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1",
+              "vtp domain CAMPUS",
+              "vtp version 3",
+              "vtp mode server",
+              "vtp password NetSecure99",
+              "vtp pruning",
+              "end",
+              "vtp primary vlan",
+              "conf t",
+              "vlan 10",
+              " name ENG",
+              "vlan 20",
+              " name SALES",
+              "! On S2",
+              "vtp domain CAMPUS",
+              "vtp version 3",
+              "vtp mode client",
+              "vtp password NetSecure99"
+            ],
+            "required_syntax_elements": [
+              "vtp domain CAMPUS",
+              "vtp version 3",
+              "vtp primary vlan",
+              "vtp mode client",
+              "vtp pruning"
+            ],
+            "verification_commands": [
+              "show vtp status",
+              "show vlan brief",
+              "show interfaces trunk"
+            ],
+            "common_mistakes_to_penalize": [
+              "Attempting to create VLANs on S1 before running `vtp primary vlan` in privileged EXEC mode.",
+              "Omitting matching `vtp domain` or `vtp password` on S2, preventing synchronization.",
+              "Running `vtp primary` in global configuration mode instead of privileged EXEC mode."
+            ],
+            "grading_instructions": "Confirm S1 is running VTPv3 with `Primary ID` matching S1's MAC, VTP pruning enabled, S2 in `Client` mode synchronized to the same revision and VLANs 10/20, and both `show vtp status` outputs match domain `CAMPUS`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "5.2",
+      "title": "Dynamic Trunking Protocol (DTP)",
+      "page_range": {
+        "book": "101-103",
+        "pdf": "154-156"
+      },
+      "exam_domain": "3.1.a Troubleshoot static and dynamic 802.1q trunking protocols",
+      "practical_applicable": true,
+      "topics_covered": [
+        "DTP Negotiation Matrix (Access, Trunk, Dynamic Auto, Dynamic Desirable, Nonegotiate)",
+        "Native VLAN Mismatch & Security Hardening"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Polite Doorway Etiquette and Double-Stamped Mail Smuggling",
+          "story": "When two switches meet on a cable using Cisco's Dynamic Trunking Protocol (DTP), each port adopts an etiquette stance. A `dynamic desirable` port actively knocks and asks, 'Want to be a trunk?' A `dynamic auto` port politely answers, 'Sure, if you insist, but I won't ask first.' Consequently, if *both* neighbors are `dynamic auto`, they stand silently in the doorway forever and settle on **Access** mode!\n\nWorse, leaving an unused user wall jack in `dynamic auto` allows an attacker to impersonate a switch, negotiate a trunk, and send frames with **double 802.1Q tags**—using the Native VLAN as an untagged outer wrapper to smuggle an inner VLAN tag past the first switch into a restricted server VLAN. Security hardening locks user ports explicitly to `access`, forces inter-switch trunks to `trunk`, and silences DTP completely (`nonegotiate`)."
+        },
+        "what_it_is": "Dynamic Trunking Protocol (DTP) is a Cisco-proprietary Layer 2 protocol sent every 30 seconds to negotiate trunk formation and encapsulation (802.1Q vs. ISL) between switch ports. Understanding the 5×5 DTP negotiation matrix reveals why mismatched combinations (`auto`/`auto`, or `trunk`/`access`) fail to form trunks or cause partial connectivity. Because DTP and default Native VLAN 1 expose switches to trunk-spoofing and double-tagging VLAN hopping attacks, production best practices mandate explicit static modes, `switchport nonegotiate`, and dedicated unused Native VLANs.",
+        "diagram_mermaid": "flowchart TD\n    S1[\"S1 Port Mode\"] -->|\"dynamic auto + dynamic auto\"| R_ACC[\"Result: Access Link (Vulnerable to Rogue DTP)\"]\n    S1 -->|\"dynamic auto + dynamic desirable\"| R_TRK[\"Result: 802.1Q Trunk\"]\n    S1 -->|\"mode trunk + mode access\"| R_ERR[\"Result: Broken Mismatch (Traffic Drops)\"]\n    S1 -->|\"mode trunk + nonegotiate\"| S2[\"S2 (mode trunk + nonegotiate - Hardened Trunk)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Dynamic Trunking Protocol (DTP) Architecture\n\n**Dynamic Trunking Protocol (DTP)** is a Cisco-proprietary Layer 2 protocol that dynamically negotiates whether an Ethernet link between two switches operates as an **access port** or a **trunk port**, as well as the trunk encapsulation type (**802.1Q** vs. **ISL** on legacy platforms). DTP frames are sent every **30 seconds** to the Cisco multicast MAC address **`0100.0ccc.cccc`** on VLAN 1 (even if the port is currently in access mode).\n\nEach DTP frame carries Type-Length-Value (TLV) fields specifying:\n- **Domain Name:** Must match the neighbor's VTP domain name if VTP is configured; a VTP domain mismatch prevents DTP from forming a trunk dynamically.\n- **Trunk Status (Administrative Mode):** Indicates whether the local port is `Access`, `Trunk`, `Dynamic Auto`, or `Dynamic Desirable`.\n- **Trunk Type (Encapsulation):** Indicates `802.1Q`, `ISL`, or `Negotiate`.\n\n---\n\n### Complete DTP Negotiation Matrix\n\nThe operational state of a link between two switches depends on the combination of their administrative `switchport mode` settings:\n\n| Switch A Mode \\ Switch B Mode | `access` | `dynamic auto` | `dynamic desirable` | `trunk` | `trunk` + `nonegotiate` |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **`access`** | **Access** | **Access** | **Access** | *Mismatch (Broken)* | *Mismatch (Broken)* |\n| **`dynamic auto`** | **Access** | **Access** | **Trunk** | **Trunk** | *Mismatch (Access vs Trunk)* |\n| **`dynamic desirable`** | **Access** | **Trunk** | **Trunk** | **Trunk** | *Mismatch (Access vs Trunk)* |\n| **`trunk`** | *Mismatch (Broken)* | **Trunk** | **Trunk** | **Trunk** | **Trunk** (Static) |\n| **`trunk` + `nonegotiate`** | *Mismatch (Broken)* | *Mismatch* | *Mismatch* | **Trunk** (Static) | **Trunk** (Static) |\n\n**Key Matrix Rules:**\n1. **`dynamic auto` + `dynamic auto` = Access:** Both sides wait passively for the other to initiate trunking, so neither ever sends a request to form a trunk.\n2. **`switchport mode trunk` (without `nonegotiate`) still sends DTP frames:** A statically configured `trunk` port actively advertises its trunk status via DTP, so it **will** bring up a trunk with a `dynamic auto` or `dynamic desirable` neighbor.\n3. **`switchport nonegotiate` silences DTP:** When configured alongside `switchport mode trunk`, the port stops transmitting DTP frames entirely. Consequently, a `dynamic auto` or `dynamic desirable` neighbor will remain in **Access** mode, causing a unidirectional/mismatched trunk failure. `nonegotiate` is **invalid** on `dynamic auto` or `dynamic desirable` ports and is required when trunking to non-Cisco switches, routers (router-on-a-stick), or servers.\n4. **Access vs. Trunk Mismatch:** If one side is hardcoded `access` and the other is hardcoded `trunk`, frames from the access VLAN may leak or fail depending on the native VLAN, and spanning tree / CDP will log native VLAN or port-type inconsistencies.\n\n---\n\n### Platform Defaults and Security Hardening (VLAN Hopping)\n\nModern Cisco Catalyst IOS-XE switches (e.g., Catalyst 9200/9300/3850) default to **`dynamic auto`**, whereas older platforms (e.g., Catalyst 2950/3550) defaulted to **`dynamic desirable`**. Leaving user-facing ports in `dynamic auto` or `dynamic desirable` creates a severe security vulnerability known as **Switch Spoofing (VLAN Hopping)**: an attacker sends crafted DTP frames to negotiate an 802.1Q trunk and gains access to every VLAN allowed on the switch.\n\n**Best-Practice Interface Hardening:**\n- **User / Endpoint Ports:** Explicitly configure `switchport mode access` (which disables DTP negotiation) and assign a non-default access VLAN.\n- **Switch-to-Switch Trunks:** Explicitly configure `switchport trunk encapsulation dot1q` (if supported), `switchport mode trunk`, `switchport nonegotiate`, a dedicated unused **Native VLAN** (e.g., `switchport trunk native vlan 999`), and prune unnecessary VLANs via `switchport trunk allowed vlan`.\n\n```ios\n! === Hardened 802.1Q Trunk (SW1 <-> SW2) ===\nSW1(config)# interface GigabitEthernet0/1\nSW1(config-if)#  description UPLINK_TO_SW2\nSW1(config-if)#  switchport trunk encapsulation dot1q\nSW1(config-if)#  switchport mode trunk\nSW1(config-if)#  switchport nonegotiate\nSW1(config-if)#  switchport trunk native vlan 999\nSW1(config-if)#  switchport trunk allowed vlan 10,20,30,999\n\n! === Hardened Access Port (End Host) ===\nSW1(config)# interface GigabitEthernet0/2\nSW1(config-if)#  description USER_PC\nSW1(config-if)#  switchport mode access\nSW1(config-if)#  switchport access vlan 10\nSW1(config-if)#  spanning-tree portfast\n```\n\n---\n\n### DTP Verification and Output Interpretation\n\nUse `show interfaces <intf> switchport` and `show dtp interface <intf>` to inspect both administrative intent and operational state:\n\n```ios\nSW1# show interfaces GigabitEthernet0/1 switchport\nName: Gi0/1\nSwitchport: Enabled\nAdministrative Mode: trunk\nOperational Mode: trunk\nAdministrative Trunking Encapsulation: dot1q\nOperational Trunking Encapsulation: dot1q\nNegotiation of Trunking: Off\nAccess Mode VLAN: 1 (default)\nTrunking Native Mode VLAN: 999 (NATIVE_UNUSED)\nAdministrative Native VLAN tagging: enabled\nVoice VLAN: none\nTrunking VLANs Enabled: 10,20,30,999\n```\n\n**Field-by-Field Interpretation:**\n- **`Administrative Mode: trunk`** vs. **`Operational Mode: trunk`**: Confirms the port is statically forced to trunk rather than negotiated. If `Administrative Mode` is `dynamic auto` and `Operational Mode` is `static access`, DTP did not negotiate a trunk.\n- **`Negotiation of Trunking: Off`**: Directly verifies `switchport nonegotiate` is active. On an unhardened trunk (`switchport mode trunk` alone), this reads `On`.\n- **`Administrative / Operational Trunking Encapsulation: dot1q`**: Confirms IEEE 802.1Q tagging is active (note: Catalyst 9000/2960 switches only support `dot1q` and omit the `switchport trunk encapsulation` command).\n- **`Trunking Native Mode VLAN: 999`**: Shows the untagged native VLAN; must match on both ends of the trunk to prevent CDP `NATIVE_VLAN_MISMATCH` errors and STP/traffic blackholing.\n\n```ios\nSW1# show dtp interface GigabitEthernet0/1\nDTP information for GigabitEthernet0/1:\n  TOS/TAS/TNS:                  TRUNK/ON/TRUNK\n  TOT/TAT/TNT:                  802.1Q/802.1Q/802.1Q\n  Neighbor address 1:           000000000000\n  Neighbor address 2:           000000000000\n  Hello timer expiration (sec/state): never/STOPPED\n  Access timer expiration (sec/state): never/STOPPED\n  Negotiation timer expiration (sec/state): never/STOPPED\n  Multidrop timer expiration (sec/state): never/STOPPED\n  FSM state:                    S6:TRUNK\n  # times multi & trunk         0\n  Enabled:                      no\n```\n\nNotice `Enabled: no` and `Hello timer expiration: never/STOPPED` because `switchport nonegotiate` disabled DTP transmission, while `TOS/TAS/TNS: TRUNK/ON/TRUNK` confirms the port is operationally trunking.\n\n---\n\n### Mitigating Double-Tagging Attacks and Native VLAN Mismatches\n\nBeyond DTP switch spoofing, misconfigured trunks expose a second Layer 2 attack vector: **802.1Q Double Tagging**. When an attacker is connected to an access port whose VLAN matches the **Native VLAN** of an upstream trunk (traditionally VLAN 1), the attacker transmits a frame containing two 802.1Q tags (outer tag = Native VLAN, inner tag = target Victim VLAN). Because the first switch strips the outer Native VLAN tag before forwarding across the trunk, the downstream switch receives a frame with the Victim VLAN tag intact and delivers it across VLAN boundaries.\n\n**Three-Layer Defense Against VLAN Hopping:**\n1. **Disable DTP on All Ports:** Set user ports to `switchport mode access` and trunks to `switchport mode trunk` + `switchport nonegotiate`.\n2. **Relocate the Native VLAN:** Never use VLAN 1 as the trunk native VLAN or for any user access ports. Assign a dedicated, unused Native VLAN (e.g., VLAN 999) on all trunks.\n3. **Tag the Native VLAN Globally (`vlan dot1q tag native`):** Forces the switch to tag Native VLAN frames on 802.1Q trunks and drop incoming untagged frames (except control protocols like CDP/DTP/STP/VTP), eliminating double-tagging.\n\n```ios\n! === Global Native VLAN Tagging & Global DTP Status ===\nSW1(config)# vlan dot1q tag native\nSW1(config)# end\n\nSW1# show dtp\nGlobal DTP information\n        Sending DTP Hello packets every 30 seconds\n        Dynamic Trunk timeout is 300 seconds\n        2 interfaces using DTP\n```\n\nIf `show dtp` reports `2 interfaces using DTP`, two interfaces on the switch are still running DTP (either `dynamic auto`, `dynamic desirable`, or `trunk` without `nonegotiate`). On hardened enterprise switches, `0 interfaces using DTP` is the target security posture.",
+        "exam_traps": [
+          "Configuring `switchport mode trunk` without `switchport nonegotiate` still transmits DTP frames every 30 seconds and will form a trunk with a `dynamic auto` neighbor.",
+          "Configuring `switchport nonegotiate` on a `dynamic auto` or `dynamic desirable` port is rejected by IOS; `nonegotiate` is only valid when the port is statically set to `trunk` or `access`.",
+          "A VTP domain name mismatch between two switches prevents DTP from dynamically negotiating a trunk when either or both sides rely on `dynamic auto` or `dynamic desirable`.",
+          "Two switches both set to `dynamic auto` (the modern Catalyst default) will always result in an Access port, never a Trunk.",
+          "Connecting a `trunk` + `nonegotiate` port to a `dynamic desirable` port causes an operational mismatch: the static side trunks while the dynamic side stays in Access mode."
+        ],
+        "key_takeaways": [
+          "DTP sends negotiation frames every 30 seconds to multicast MAC `0100.0ccc.cccc` on VLAN 1 carrying VTP domain, trunk mode, and encapsulation TLVs.",
+          "To form a dynamic trunk, at least one side must be `dynamic desirable` or `trunk` (without `nonegotiate`), and the other must not be `access` or `nonegotiate`.",
+          "Always harden switch-to-switch trunks with `switchport mode trunk` + `switchport nonegotiate` and user ports with `switchport mode access` to defeat DTP switch-spoofing.",
+          "Always configure `switchport nonegotiate` when connecting a Cisco trunk to a router, firewall, hypervisor, or non-Cisco switch.",
+          "Verify `Negotiation of Trunking: Off` in `show interfaces <intf> switchport` and `Enabled: no` in `show dtp interface <intf>` to confirm DTP is silenced."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "5.2-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "What protocol or technology manages trunk negotiations between switches?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "DTP",
+            "B": "STP",
+            "C": "EtherChannel",
+            "D": "VTP"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Dynamic Trunking Protocol (DTP) is the Cisco-proprietary Layer 2 protocol sent every 30 seconds to negotiate whether an Ethernet link operates as an access port or an 802.1Q/ISL trunk.",
+          "why_others_fail": {
+            "B": "Spanning Tree Protocol (STP) prevents Layer 2 bridging loops by blocking redundant paths; it does not negotiate trunking or VLAN encapsulation.",
+            "C": "EtherChannel (via LACP/PAgP) aggregates multiple physical links into one logical Port-Channel; it does not negotiate trunk vs. access status.",
+            "D": "VLAN Trunking Protocol (VTP) synchronizes VLAN databases across already-established trunks; it cannot form or negotiate a trunk link itself."
+          }
+        },
+        {
+          "id": "5.2-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "What is the effect of entering the switchport mode trunk and switchport nonegotiate interface configuration commands on a Cisco Catalyst 2960 switch that is connected to a switch that does not support DTP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It will cause the port to generate DTP frames.",
+            "B": "It will cause the port to become an access port.",
+            "C": "It will cause the interface to become a trunk but not generate DTP frames.",
+            "D": "It will set the port as dynamic desirable."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "`switchport mode trunk` unconditionally forces the interface into 802.1Q trunking mode, while `switchport nonegotiate` disables both transmission and processing of DTP frames—required when connecting to non-Cisco switches or hardening trunks.",
+          "why_others_fail": {
+            "A": "`switchport nonegotiate` explicitly stops the interface from generating DTP frames rather than enabling them.",
+            "B": "`switchport mode trunk` forces permanent trunking operation; it never places the port into access mode.",
+            "D": "`switchport nonegotiate` is incompatible with `dynamic desirable` and does not alter the mode to dynamic; it silences DTP on a static trunk or static access port."
+          }
+        },
+        {
+          "id": "5.2-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "True or false: If two switches are connected and configured with the command switchport mode dynamic auto, the switches will establish a trunk link.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because `dynamic auto` is a passive DTP mode that waits for the peer to actively initiate trunking (`trunk` or `dynamic desirable`). Two `dynamic auto` ports facing each other both wait passively and settle into Access mode.",
+          "why_others_fail": {
+            "A": "A trunk forms only when at least one end actively requests or forces trunking (`dynamic desirable` or `mode trunk`); `dynamic auto` + `dynamic auto` always negotiates Access."
+          }
+        },
+        {
+          "id": "5.2-mcq-4",
+          "source": "encor_v8_dikta",
+          "question": "The command ________ prevents DTP from communicating and agreeing upon a link being a trunk port.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "switchport dtp disable",
+            "B": "switchport disable dtp",
+            "C": "switchport nonegotiate",
+            "D": "no switchport mode trunk handshake",
+            "E": "server"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "`switchport nonegotiate` disables DTP frame generation and negotiation on a statically configured `mode trunk` or `mode access` interface.",
+          "why_others_fail": {
+            "A": "`switchport dtp disable` is not a valid Cisco IOS command.",
+            "B": "`switchport disable dtp` is invalid IOS syntax.",
+            "D": "`no switchport mode trunk handshake` does not exist in Cisco IOS.",
+            "E": "`server` is a VTP mode keyword, not an interface DTP command."
+          }
+        },
+        {
+          "id": "5.2-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "An attacker connected to an access port in VLAN 1 sends an Ethernet frame containing two stacked 802.1Q headers: an outer tag for VLAN 1 and an inner tag for VLAN 50 (a restricted finance VLAN). The inter-switch 802.1Q trunk leaves its Native VLAN at the default (VLAN 1). Which two hardening steps directly mitigate this double-tagging VLAN hopping attack? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Move all user access ports and the trunk Native VLAN away from VLAN 1 to separate, unused VLANs (or configure `vlan dot1q tag native`).",
+            "B": "Enable `switchport nonegotiate` on all user-facing access ports in `dynamic auto` mode.",
+            "C": "Ensure no access ports share the same VLAN ID as the trunk's Native VLAN.",
+            "D": "Change the trunk encapsulation from 802.1Q to `dynamic desirable`.",
+            "E": "Configure `vtp mode transparent` on both switches."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Double-tagging relies on the attacker sitting in the trunk's Native VLAN so the first switch strips the outer Native VLAN tag without re-tagging, leaving the inner tag exposed on the wire for the second switch. Changing the trunk Native VLAN to a dedicated unused blackhole VLAN (or enabling `vlan dot1q tag native`) and ensuring zero user access ports belong to the Native VLAN completely defeats double-tagging.",
+          "why_others_fail": {
+            "B": "Cisco IOS rejects `switchport nonegotiate` on `dynamic auto` ports; moreover, `nonegotiate` mitigates switch-spoofing DTP negotiation rather than double-tagging on an already-configured trunk.",
+            "D": "`dynamic desirable` is a DTP negotiation mode, not an encapsulation type, and does not change Native VLAN untagged frame stripping.",
+            "E": "VTP mode controls VLAN database synchronization only; it does not alter how 802.1Q trunks strip or preserve Native VLAN tags."
+          }
+        },
+        {
+          "id": "5.2-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer configures SW1 Gi0/1 with `switchport mode trunk` and `switchport nonegotiate`. SW2 Gi0/1 is left at its default Catalyst IOS-XE setting (`dynamic auto`), and both switches share the same VTP domain. What is the resulting operational state of the link?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both SW1 and SW2 operate as 802.1Q trunks because SW1 is statically set to trunk.",
+            "B": "SW1 operates as a trunk, while SW2 remains in static access mode because SW1 does not send DTP frames.",
+            "C": "Both SW1 and SW2 fall back to static access mode due to DTP negotiation failure.",
+            "D": "SW1 places Gi0/1 into err-disabled state upon detecting no DTP response from SW2."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`switchport nonegotiate` stops SW1 from transmitting DTP frames. Because SW2 is in `dynamic auto` and never receives a DTP trunk advertisement from SW1, SW2 remains in static access mode while SW1 stays in static trunk mode, causing a mode mismatch.",
+          "why_others_fail": {
+            "A": "SW2 (`dynamic auto`) requires receiving DTP frames from SW1 to transition to trunk mode; `nonegotiate` suppresses those frames.",
+            "C": "SW1 is statically configured as `switchport mode trunk` and does not fall back to access mode.",
+            "D": "DTP does not place interfaces into `err-disabled` state when a neighbor fails to respond with DTP frames."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "5.2-lab-1",
+          "title": "Harden 802.1Q Trunks and Access Ports Against DTP & VLAN Hopping",
+          "difficulty": "Foundation",
+          "scenario": "A security audit flagged switch S1 for leaving user ports in `dynamic auto` and inter-switch trunk Gi0/24 using default Native VLAN 1 with DTP active, exposing the campus to switch spoofing and double-tagging VLAN hopping. Harden S1 and S2 according to ENCOR security best practices.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.10.10.10/24)\"] -->|\"Gi0/1 (Static Access VLAN 10)\"| S1[\"S1 (Access Switch)\"]\n    S1 -->|\"Gi0/24 (802.1Q Trunk, Nonegotiate, Native VLAN 999)\"| S2[\"S2 (Distribution Switch)\"]",
+          "task_requirements": [
+            "Create VLAN 10 (`DATA`) and unused blackhole VLAN 999 (`NATIVE_UNUSED`) on both S1 and S2.",
+            "Configure `Gi0/1` on S1 statically as an access port in VLAN 10 (disabling DTP).",
+            "Configure `Gi0/24` on both S1 and S2 as an unconditional 802.1Q trunk with DTP disabled (`switchport nonegotiate`), Native VLAN set to `999`, and allowed VLANs restricted strictly to `10,999`.",
+            "Verify operational trunking mode, Native VLAN, DTP negotiation status, and allowed VLANs."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1 and S2",
+              "vlan 10",
+              " name DATA",
+              "vlan 999",
+              " name NATIVE_UNUSED",
+              "interface GigabitEthernet0/24",
+              " switchport trunk encapsulation dot1q",
+              " switchport mode trunk",
+              " switchport nonegotiate",
+              " switchport trunk native vlan 999",
+              " switchport trunk allowed vlan 10,999",
+              "! On S1 only",
+              "interface GigabitEthernet0/1",
+              " switchport mode access",
+              " switchport access vlan 10"
+            ],
+            "required_syntax_elements": [
+              "switchport mode trunk",
+              "switchport nonegotiate",
+              "switchport trunk native vlan 999",
+              "switchport trunk allowed vlan 10,999",
+              "switchport mode access"
+            ],
+            "verification_commands": [
+              "show interfaces Gi0/24 switchport",
+              "show interfaces trunk",
+              "show dtp interface Gi0/24"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `switchport nonegotiate` on the trunk, leaving DTP active.",
+              "Changing Native VLAN to 999 on only one switch, triggering CDP/STP native VLAN mismatch errors.",
+              "Omitting VLAN 999 or leaving user ports in VLAN 999."
+            ],
+            "grading_instructions": "Verify `show interfaces Gi0/24 switchport` on both S1 and S2 shows `Operational Mode: trunk`, `Negotiation of Trunking: Off`, `Trunking Native Mode VLAN: 999`, and `Trunking VLANs Enabled: 10,999`, while S1 `Gi0/1` shows `static access` in VLAN 10."
+          }
+        }
+      ]
+    },
+    {
+      "id": "5.3",
+      "title": "EtherChannel Bundles & Dynamic Protocols",
+      "page_range": {
+        "book": "104-113",
+        "pdf": "157-166"
+      },
+      "exam_domain": "3.1.b Troubleshoot static and dynamic EtherChannels",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Static (On) vs. Dynamic Link Aggregation",
+        "PAgP Port Modes (Desirable, Auto) & LACP Port Modes (Active, Passive)",
+        "EtherChannel Configuration (L2 & L3 Port-Channels)",
+        "Verifying EtherChannel Status, Neighbors & Packets"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Four Bridge Lanes Merged into One Logical Superhighway",
+          "story": "Without EtherChannel, connecting four parallel Gigabit cables between two switches makes STP panic and block three of them, wasting 75% of your bandwidth. EtherChannel acts like a civil engineering team bolting all four side-by-side lanes onto a single unified bridge deck (`Port-Channel 1`): STP sees just **one logical 4 Gbps link** and leaves all four lanes forwarding simultaneously, while automatically shifting traffic if one cable snaps.\n\nTo bolt the lanes together safely, switches use either **LACP** (industry standard `Active`/`Passive`) or Cisco's **PAgP** (`Desirable`/`Auto`) to verify both ends truly belong to the same partner switch. Using **Static `On`** mode is like welding the bridge deck blindfolded—if the far end isn't configured identically, traffic immediately loops or blackholes."
+        },
+        "what_it_is": "EtherChannel (IEEE 802.3ad / 802.1AX LACP, Cisco PAgP, or static `on`) aggregates up to 8 active physical Ethernet links into a single logical `Port-channel` interface for increased aggregate bandwidth, sub-second member redundancy, and unified STP treatment. Dynamic negotiation protocols (LACP and PAgP) exchange control PDUs to prevent mis-cabling and unilateral bundling loops, whereas static `on` mode blindly bundles ports. Bundles operate identically at Layer 2 (access/trunk switchports) or Layer 3 (routed `no switchport` interfaces).",
+        "diagram_mermaid": "flowchart LR\n    subgraph PO1[\"Port-Channel 1 (SU / RU) - Single STP Logical Link\"]\n        direction LR\n        S1[\"S1 (LACP active or PAgP desirable)\"] -->|\"Gi0/1 (P)\"| S2[\"S2 (LACP passive/active or PAgP auto)\"]\n        S1 -->|\"Gi0/2 (P)\"| S2\n        S1 -->|\"Gi0/3 (P)\"| S2\n        S1 -->|\"Gi0/4 (P)\"| S2\n    end",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### EtherChannel Architecture and Dynamic Aggregation Protocols\n\n**EtherChannel** (IEEE **802.3ad** / **802.1AX** Link Aggregation) bundles up to **8 active physical Ethernet links** (and up to 16 total links with LACP hot-standby) between two switches—or between a switch and a router/server—into a single logical **Port-Channel** interface. To Spanning Tree Protocol (STP) and Layer 3 routing, the bundle appears as **one** logical link, providing:\n- **Aggregate Bandwidth:** Total throughput scales linearly across active members (e.g., 4 × 1 Gbps = 4 Gbps).\n- **Sub-Second Redundancy:** If one physical member fails, traffic is rehashed across the remaining active links without triggering an STP topology recalculation.\n\nEtherChannel bundles can be formed using three methods:\n\n| Attribute | Static (`on`) | PAgP (Cisco Proprietary) | LACP (IEEE 802.3ad / 802.1AX) |\n| :--- | :--- | :--- | :--- |\n| **Negotiation** | None (unconditional) | Dynamic (PAgP frames) | Dynamic (LACPDU frames) |\n| **Multicast MAC** | N/A | `0100.0ccc.cccc` | `0180.c200.0002` |\n| **Port Modes** | `on` | `desirable`, `auto` | `active`, `passive` |\n| **Max Active Links** | 8 | 8 | 8 (plus up to 8 hot-standby) |\n| **Misconfiguration Risk** | High (no peer check) | Low (verifies peer capabilities) | Low (verifies peer capabilities) |\n| **Vendor Support** | Multi-vendor (risky) | Cisco only | Open standard (all vendors) |\n\n---\n\n### PAgP and LACP Mode Negotiation Matrices\n\nDynamic protocols prevent bridging loops and blackholes by verifying that both ends agree on bundling before adding ports to the Port-Channel.\n\n**PAgP Negotiation Matrix:**\n| Switch A \\ Switch B | `desirable` | `auto` | `on` |\n| :--- | :--- | :--- | :--- |\n| **`desirable`** | **Forms EtherChannel** | **Forms EtherChannel** | *Fails (No bundle)* |\n| **`auto`** | **Forms EtherChannel** | *Fails (Both passive)* | *Fails (No bundle)* |\n| **`on`** | *Fails (No bundle)* | *Fails (No bundle)* | **Forms EtherChannel** |\n\n**LACP Negotiation Matrix:**\n| Switch A \\ Switch B | `active` | `passive` | `on` |\n| :--- | :--- | :--- | :--- |\n| **`active`** | **Forms EtherChannel** | **Forms EtherChannel** | *Fails (No bundle)* |\n| **`passive`** | **Forms EtherChannel** | *Fails (Both passive)* | *Fails (No bundle)* |\n| **`on`** | *Fails (No bundle)* | *Fails (No bundle)* | **Forms EtherChannel** |\n\n> **Critical Rule:** `on` never sends PAgP or LACP frames. Pairing `on` with `active`, `passive`, `desirable`, or `auto` **never** forms an EtherChannel—the dynamic side remains suspended/standalone (`I` or `s`), while the `on` side forces its ports up (`P`), creating a severe forwarding mismatch.\n\n---\n\n### Layer 2 vs. Layer 3 EtherChannel Configuration\n\nWhen configuring an EtherChannel, apply physical-layer and protocol settings consistently across all member interfaces, and apply logical L2/L3 parameters (trunking, allowed VLANs, IP address) to the `interface Port-channel` (which inherits or pushes settings cleanly):\n\n```ios\n! === Layer 2 LACP 802.1Q Trunk EtherChannel ===\nSW1(config)# interface range GigabitEthernet0/1 - 2\nSW1(config-if-range)#  switchport trunk encapsulation dot1q\nSW1(config-if-range)#  switchport mode trunk\nSW1(config-if-range)#  switchport nonegotiate\nSW1(config-if-range)#  channel-group 10 mode active\nSW1(config-if-range)# exit\nSW1(config)# interface Port-channel10\nSW1(config-if)#  switchport trunk encapsulation dot1q\nSW1(config-if)#  switchport mode trunk\nSW1(config-if)#  switchport nonegotiate\nSW1(config-if)#  switchport trunk allowed vlan 10,20,30\n\n! === Layer 3 Routed EtherChannel ===\nCORE1(config)# interface range GigabitEthernet0/3 - 4\nCORE1(config-if-range)#  no switchport\nCORE1(config-if-range)#  channel-group 20 mode active\nCORE1(config-if-range)# exit\nCORE1(config)# interface Port-channel20\nCORE1(config-if)#  no switchport\nCORE1(config-if)#  ip address 10.255.20.1 255.255.255.252\n```\n\nFor Layer 3 EtherChannels, `no switchport` **must** be configured on the physical member interfaces **before** assigning `channel-group` (or on the Port-channel first on some platforms) so the Port-channel is created as a routed `R` interface rather than a Layer 2 `S` interface.\n\n---\n\n### Verifying Status, Neighbors, and Counters\n\n#### 1. `show etherchannel summary`\n```ios\nSW1# show etherchannel summary\nFlags:  D - down        P - bundled in port-channel\n        I - stand-alone s - suspended\n        H - Hot-standby (LACP only)\n        R - Layer3      S - Layer2\n        U - in use      f - failed to allocate aggregator\n\n        M - not in use, minimum links not met\n        u - unsuitable for bundling\n        w - waiting to be aggregated\n        d - default port\n\nNumber of channel-groups in use: 2\nNumber of aggregators:           2\n\nGroup  Port-channel  Protocol    Ports\n------+-------------+-----------+-----------------------------------------------\n10     Po10(SU)         LACP      Gi0/1(P)    Gi0/2(P)\n20     Po20(RU)         LACP      Gi0/3(P)    Gi0/4(P)\n```\n**Key Flags:**\n- **`SU`**: Layer 2 (`S`) and In Use (`U`) — healthy L2 bundle.\n- **`RU`**: Layer 3 (`R`) and In Use (`U`) — healthy L3 bundle.\n- **`SD` / `RD`**: Down (`D`) — no member ports are bundled (`P`).\n- **`P`**: Member port is actively bundled in the Port-Channel.\n- **`I`**: Stand-alone (not receiving LACP/PAgP from peer, e.g., peer is `on` or unconfigured).\n- **`s` / `w` / `d`**: Suspended, waiting, or defaulted.\n\n#### 2. `show lacp neighbor` and `show pagp neighbor`\n```ios\nSW1# show lacp neighbor\nFlags:  S - Device is requesting Slow LACPDUs\n        F - Device is requesting Fast LACPDUs\n        A - Device is in Active mode       P - Device is in Passive mode\n\nChannel group 10 neighbors\n\n                  LACP port                        Admin  Oper   Port        Port\nPort      Flags   Priority  Dev ID          Age    key    Key    Number      State\nGi0/1     SA      32768     aabb.cc00.2000  14s    0x0    0xA    0x101       0x3D\nGi0/2     SA      32768     aabb.cc00.2000  14s    0x0    0xA    0x102       0x3D\n```\n**Field-by-Field Interpretation:**\n- **`Flags: SA`**: Neighbor is requesting **S**low LACPDUs (30s) and is in **A**ctive mode.\n- **`Dev ID`**: Neighbor's LACP System ID (MAC address). All bundled ports must see the same neighbor `Dev ID` and `Oper Key` (`0xA` = 10).\n- **`Port State: 0x3D`**: Healthy synchronized forwarding state in LACP (bits for Activity, Aggregation, Synchronization, Collecting, Distributing are set).\n\n#### 3. `show lacp counters` and `show pagp counters`\n```ios\nSW1# show lacp counters\n             LACPDUs         Marker      Marker Response    LACPDUs\nPort       Sent   Recv     Sent   Recv     Sent   Recv      Pkts Err\n---------------------------------------------------------------------\nChannel group: 10\nGi0/1      482    479      0      0        0      0         0\nGi0/2      480    477      0      0        0      0         0\n```\nIncrementing **`Sent`** and **`Recv`** counts with **`Pkts Err = 0`** confirm bidirectional LACP control-plane health. If `Sent` increments while `Recv` stays at `0`, the peer is either not running LACP (e.g., `on` or unconfigured) or a unidirectional link fault exists.",
+        "exam_traps": [
+          "Mixing `channel-group X mode on` with `active`, `passive`, `desirable`, or `auto` never forms an EtherChannel because `on` does not transmit LACP or PAgP control frames.",
+          "LACP uses multicast MAC `0180.c200.0002` (standard IEEE slow-protocols), whereas PAgP uses Cisco-proprietary multicast MAC `0100.0ccc.cccc`.",
+          "For a Layer 3 EtherChannel, `no switchport` must be configured on the physical member interfaces before bundling; otherwise, the Port-channel initializes as Layer 2 (`S`) and rejects `no switchport` or IP addressing.",
+          "In `show etherchannel summary`, flag `I` (Stand-alone) on member ports indicates the port is not receiving compatible LACP/PAgP frames from the peer, whereas `H` indicates LACP Hot-Standby.",
+          "In `show lacp neighbor`, `Port State 0x3D` indicates a fully bundled, collecting/distributing port; `0x05` or `0x45` indicates the port is not synchronized."
+        ],
+        "key_takeaways": [
+          "LACP (`active`/`passive`) is the IEEE 802.3ad/802.1AX open standard; PAgP (`desirable`/`auto`) is Cisco-proprietary; `on` disables dynamic negotiation.",
+          "At least one side must initiate negotiation (`active` for LACP, `desirable` for PAgP) for a dynamic EtherChannel to form.",
+          "Always apply trunking, native VLAN, allowed VLANs, or L3 IP configuration on the `interface Port-channel` after bundling members.",
+          "Use `show etherchannel summary` to check `SU`/`RU` and `P` flags, `show lacp neighbor` to verify peer `Dev ID` and `Oper Key`, and `show lacp counters` to confirm bidirectional LACPDU exchange.",
+          "EtherChannel aggregates up to 8 active links and prevents STP from blocking redundant parallel links between the same two switches."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "5.3-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Which feature could be used in a network design to increase the bandwidth by combining multiple physical links into a single logical link?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "VLANs",
+            "B": "trunk sports",
+            "C": "subinterfaces",
+            "D": "EtherChannel"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "EtherChannel aggregates multiple physical Ethernet interfaces of identical type/configuration into a single logical Port-Channel interface, multiplying available inter-switch bandwidth and providing automatic failover.",
+          "why_others_fail": {
+            "A": "VLANs logically partition broadcast domains within and across switches; they do not bond multiple physical cables to increase aggregate link bandwidth.",
+            "B": "Trunk ports carry multiple VLANs over a single logical or physical link, but a standalone trunk port does not aggregate parallel cables (STP blocks redundant trunks).",
+            "C": "Subinterfaces subdivide one physical routed interface into multiple logical L3 VLAN interfaces, decreasing per-subinterface share rather than bundling multiple cables."
+          }
+        },
+        {
+          "id": "5.3-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "Which statement describes a characteristic of EtherChannel?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It can combine up to a maximum of 4 physical links.",
+            "B": "It can bundle mixed types of 100Mb/s and 1Gb/s Ethernet links.",
+            "C": "It consists of multiple parallel links between a switch and a router.",
+            "D": "It is made by combining multiple physical links that are seen as one link between two switches."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "EtherChannel bundles up to 8 active physical links of the same media/speed type so that STP and Layer 2/3 forwarding treat them as a single logical interface between two devices.",
+          "why_others_fail": {
+            "A": "Standard EtherChannel supports up to 8 active bundled physical links (and up to 16 configured members with 8 hot-standby in LACP), not a maximum of 4.",
+            "B": "All bundled ports must operate at the exact same speed and duplex; mixing 100 Mbps and 1 Gbps links in one Port-Channel is prohibited.",
+            "C": "While Layer 3 EtherChannels can connect switches to routers, EtherChannel is not restricted to switch-to-router links—its primary campus deployment is between switches."
+          }
+        },
+        {
+          "id": "5.3-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. Which switching technology would allow data to be transmitted over each access layer switch link and prevent the port from being blocked by spanning-tree because of the redundant link?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod05_02_2020-12-17_184311.jpg",
+          "code_block": null,
+          "options": {
+            "A": "EtherChannel",
+            "B": "HSRP",
+            "C": "PortFast",
+            "D": "trunking"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In the exhibit, each Layer 2 access switch connects to the Layer 3 switch via two parallel links. Bundling each pair into an EtherChannel makes STP see a single logical Port-Channel interface, allowing both physical cables to forward traffic simultaneously without STP blocking.",
+          "why_others_fail": {
+            "B": "HSRP provides Layer 3 default-gateway redundancy between two routers/SVIs; it does not bundle parallel L2 switch uplinks or prevent STP from blocking a redundant link.",
+            "C": "PortFast transitions edge access ports immediately to Forwarding state; enabling PortFast on inter-switch links does not bundle them and risks temporary loops.",
+            "D": "Trunking allows multiple VLANs across a link, but two parallel trunk links still form a Layer 2 loop that STP resolves by blocking one link unless bundled with EtherChannel."
+          }
+        },
+        {
+          "id": "5.3-mcq-4",
+          "source": "encor_v8_quiz",
+          "question": "Which technology is an open protocol standard that allows switches to automatically bundle physical ports into a single logical link?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Multilink PPP",
+            "B": "DTP",
+            "C": "LACP",
+            "D": "PAgP"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Link Aggregation Control Protocol (LACP), standardized under IEEE 802.3ad / 802.1AX, is the vendor-neutral open standard for dynamically negotiating and maintaining EtherChannel bundles.",
+          "why_others_fail": {
+            "A": "Multilink PPP (MLPPP) aggregates Layer 2 WAN serial links using PPP, not Ethernet switch ports.",
+            "B": "DTP is a Cisco-proprietary protocol that negotiates 802.1Q/ISL trunking, not link aggregation.",
+            "D": "PAgP performs dynamic EtherChannel negotiation, but it is Cisco-proprietary rather than an open IEEE standard."
+          }
+        },
+        {
+          "id": "5.3-mcq-5",
+          "source": "encor_v8_quiz",
+          "question": "When EtherChannel is configured, which mode will force an interface into a port channel without exchanging aggregation protocol packets?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "active",
+            "B": "auto",
+            "C": "on",
+            "D": "desirable"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Configuring `channel-group <id> mode on` forces the port unconditionally into an EtherChannel bundle without sending or expecting LACP or PAgP negotiation packets.",
+          "why_others_fail": {
+            "A": "`active` is an LACP mode that actively transmits LACPDU negotiation packets.",
+            "B": "`auto` is a PAgP mode that passively listens for PAgP negotiation packets and responds to `desirable` peers.",
+            "D": "`desirable` is a PAgP mode that actively initiates PAgP negotiation packets."
+          }
+        },
+        {
+          "id": "5.3-mcq-6",
+          "source": "encor_v8_quiz",
+          "question": "In which link aggregation mode does an interface initiate EtherChannel negotiation by sending LACP packets?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "desirable",
+            "B": "active",
+            "C": "on",
+            "D": "auto"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In LACP, `active` mode unconditionally initiates EtherChannel negotiation by transmitting LACPDUs (`passive` only responds when receiving LACPDUs from an `active` peer).",
+          "why_others_fail": {
+            "A": "`desirable` is a Cisco-proprietary PAgP mode, not an LACP mode.",
+            "C": "`on` forces static bundling with zero LACP or PAgP protocol packets transmitted.",
+            "D": "`auto` is a Cisco-proprietary PAgP passive listening mode, not an LACP mode."
+          }
+        },
+        {
+          "id": "5.3-mcq-7",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. Which switching technology would allow each access layer switch link to be aggregated to provide more bandwidth between each Layer 2 switch and the Layer 3 switch?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod05_02_2020-12-17_184311.jpg",
+          "code_block": null,
+          "options": {
+            "A": "HSRP",
+            "B": "PortFast",
+            "C": "trunking",
+            "D": "EtherChannel"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "As shown in the topology, bundling the two parallel links from each Layer 2 access switch to the Layer 3 distribution switch via EtherChannel aggregates their bandwidth into one logical Port-Channel interface.",
+          "why_others_fail": {
+            "A": "HSRP provides virtual first-hop gateway redundancy across multiple Layer 3 devices, not link bandwidth aggregation between an access switch and a single L3 switch.",
+            "B": "PortFast speeds up STP convergence on host-facing access ports; it provides zero link aggregation.",
+            "C": "Trunking carries multiple VLANs over a link but does not bond multiple physical interfaces into higher aggregate throughput."
+          }
+        },
+        {
+          "id": "5.3-mcq-8",
+          "source": "encor_v8_quiz",
+          "question": "As the network administrator you have been asked to implement EtherChannel on the corporate network. What does this configuration consist of?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "providing redundant links that dynamically block or forward traffic",
+            "B": "grouping multiple physical ports to increase bandwidth between two switches",
+            "C": "grouping two devices to share a virtual IP address",
+            "D": "providing redundant devices to allow traffic to flow in the event of device failure"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "EtherChannel groups multiple physical Ethernet ports between two devices into one logical Port-Channel interface to increase aggregate bandwidth and provide link-level redundancy.",
+          "why_others_fail": {
+            "A": "Dynamically blocking or forwarding redundant links to prevent loops describes Spanning Tree Protocol (STP), not EtherChannel.",
+            "C": "Grouping two routers/SVIs to share a virtual IP address describes a First Hop Redundancy Protocol (HSRP/VRRP/GLBP), not EtherChannel.",
+            "D": "Device-level gateway redundancy describes FHRPs/stacking rather than physical link aggregation across interfaces."
+          }
+        },
+        {
+          "id": "5.3-mcq-9",
+          "source": "encor_v8_dikta",
+          "question": "True or false: PAgP is an industry standard dynamic link aggregation protocol.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because PAgP (Port Aggregation Protocol) is Cisco-proprietary; LACP (IEEE 802.3ad / 802.1AX) is the industry-standard open protocol.",
+          "why_others_fail": {
+            "A": "PAgP is strictly Cisco-proprietary and will not interoperate with non-Cisco switches; only LACP is an IEEE open standard."
+          }
+        },
+        {
+          "id": "5.3-mcq-10",
+          "source": "encor_v8_dikta",
+          "question": "An EtherChannel bundle allows for link aggregation for which types of ports? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Access",
+            "B": "Trunk",
+            "C": "Routed",
+            "D": "Loopback"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "An EtherChannel bundle can operate at Layer 2 as an `access` or `trunk` Port-Channel, or at Layer 3 as a `routed` (`no switchport`) Port-Channel carrying an IP address.",
+          "why_others_fail": {
+            "D": "Loopback interfaces are virtual software-only Layer 3 interfaces on a router/switch; they have no physical media and cannot be aggregated into an EtherChannel."
+          }
+        },
+        {
+          "id": "5.3-mcq-11",
+          "source": "encor_v8_dikta",
+          "question": "What are the benefits of using an EtherChannel? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Increased bandwidth between devices",
+            "B": "Reduction of topology changes/convergence",
+            "C": "Smaller configuration",
+            "D": "Per-packet load balancing"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "EtherChannel multiplies aggregate inter-switch bandwidth across member ports and prevents STP topology changes (TCNs) when individual member links fail or recover as long as at least one member remains active.",
+          "why_others_fail": {
+            "C": "EtherChannel requires creating a logical `Port-channel` interface and ensuring matching member configurations, which adds configuration rather than making configs smaller.",
+            "D": "EtherChannel uses deterministic per-flow XOR hashing (based on MAC/IP/L4 ports), NOT per-packet load balancing, to avoid out-of-order TCP packet delivery."
+          }
+        },
+        {
+          "id": "5.3-mcq-12",
+          "source": "encor_v8_dikta",
+          "question": "One switch has EtherChannel configured as auto. What options on the other switch can be configured to establish an EtherChannel bundle?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Auto",
+            "B": "Active",
+            "C": "Desirable",
+            "D": "Passive"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "When one switch port is configured for PAgP `auto` (passive), the peer must be set to PAgP `desirable` (active) so negotiation packets are initiated and the bundle forms.",
+          "why_others_fail": {
+            "A": "PAgP `auto` + `auto` leaves both ends silently listening; neither switch initiates PAgP frames and the bundle never forms.",
+            "B": "`active` is an LACP mode and is incompatible with PAgP `auto`.",
+            "D": "`passive` is an LACP mode (and passive like `auto`), making it doubly incompatible with PAgP `auto`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "5.3-lab-1",
+          "title": "Configure a Layer 2 LACP 802.1Q Trunk EtherChannel",
+          "difficulty": "Foundation",
+          "scenario": "Access switch S1 and distribution switch S2 are connected by four GigabitEthernet links (`Gi0/1`–`Gi0/4`). Currently STP blocks three of the four links. Bundle all four links into an IEEE standard LACP Layer 2 trunk EtherChannel (`Port-channel 1`) carrying VLANs 10, 20, and 30.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (LACP Active - Po1)\"] -->|\"Gi0/1 - Gi0/4 (4x 1G Bundled)\"| S2[\"S2 (LACP Passive - Po1)\"]",
+          "task_requirements": [
+            "On S1, bundle `Gi0/1`–`Gi0/4` into `Port-channel 1` using LACP `active` mode.",
+            "On S2, bundle `Gi0/1`–`Gi0/4` into `Port-channel 1` using LACP `passive` mode.",
+            "Configure `Port-channel 1` on both switches as an unconditional 802.1Q trunk (`switchport nonegotiate`) allowing VLANs `10,20,30`.",
+            "Verify that `Port-channel 1` is `SU` (Layer 2 In Use), all four members show `(P)` bundled, and STP treats `Po1` as a single forwarding interface."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1",
+              "interface range GigabitEthernet0/1 - 4",
+              " channel-protocol lacp",
+              " channel-group 1 mode active",
+              "interface Port-channel 1",
+              " switchport trunk encapsulation dot1q",
+              " switchport mode trunk",
+              " switchport nonegotiate",
+              " switchport trunk allowed vlan 10,20,30",
+              "! On S2",
+              "interface range GigabitEthernet0/1 - 4",
+              " channel-protocol lacp",
+              " channel-group 1 mode passive",
+              "interface Port-channel 1",
+              " switchport trunk encapsulation dot1q",
+              " switchport mode trunk",
+              " switchport nonegotiate",
+              " switchport trunk allowed vlan 10,20,30"
+            ],
+            "required_syntax_elements": [
+              "channel-group 1 mode active",
+              "channel-group 1 mode passive",
+              "interface Port-channel 1",
+              "switchport mode trunk",
+              "switchport trunk allowed vlan 10,20,30"
+            ],
+            "verification_commands": [
+              "show etherchannel summary",
+              "show lacp neighbor",
+              "show interfaces trunk",
+              "show spanning-tree vlan 10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Setting both switches to `passive` mode, preventing LACP negotiation.",
+              "Mixing `on` mode on one side with `active`/`passive` on the other.",
+              "Applying trunk allowed VLAN changes only to a subset of physical interfaces instead of `interface Port-channel 1`."
+            ],
+            "grading_instructions": "Confirm `show etherchannel summary` displays `Po1(SU)` with `Gi0/1(P) Gi0/2(P) Gi0/3(P) Gi0/4(P)`, `show lacp neighbor` lists active partner flags, and `show spanning-tree` shows only `Po1`."
+          }
+        },
+        {
+          "id": "5.3-lab-2",
+          "title": "Configure a Layer 3 Routed EtherChannel Between Core Switches",
+          "difficulty": "Intermediate",
+          "scenario": "Two Catalyst multilayer core switches (`S1` and `S2`) require a 2 Gbps routed Layer 3 uplink over `Gi0/5` and `Gi0/6` using LACP (`Port-channel 12`) in subnet `10.1.12.0/30` without running STP across the link.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (Po12 L3: 10.1.12.1/30)\"] -->|\"Gi0/5 - Gi0/6 (no switchport / LACP Active)\"| S2[\"S2 (Po12 L3: 10.1.12.2/30)\"]",
+          "task_requirements": [
+            "Ensure IP routing is enabled globally on both `S1` and `S2`.",
+            "Create `Port-channel 12` on both switches as a routed Layer 3 interface (`no switchport`) with IP `10.1.12.1/30` on S1 and `10.1.12.2/30` on S2.",
+            "Convert `Gi0/5` and `Gi0/6` to routed ports (`no switchport`) BEFORE adding them to `channel-group 12 mode active`.",
+            "Verify `Po12` reports `RU` (Routed In Use) with both members `(P)` and test L3 reachability via `ping`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1",
+              "ip routing",
+              "interface Port-channel 12",
+              " no switchport",
+              " ip address 10.1.12.1 255.255.255.252",
+              "interface range GigabitEthernet0/5 - 6",
+              " no switchport",
+              " channel-group 12 mode active",
+              "! On S2",
+              "ip routing",
+              "interface Port-channel 12",
+              " no switchport",
+              " ip address 10.1.12.2 255.255.255.252",
+              "interface range GigabitEthernet0/5 - 6",
+              " no switchport",
+              " channel-group 12 mode active"
+            ],
+            "required_syntax_elements": [
+              "ip routing",
+              "interface Port-channel 12",
+              "no switchport",
+              "ip address 10.1.12.",
+              "channel-group 12 mode active"
+            ],
+            "verification_commands": [
+              "show etherchannel summary",
+              "show ip interface brief",
+              "ping 10.1.12.2"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `channel-group 12` on physical ports before setting `no switchport` on them (causing L2/L3 mode mismatch rejection).",
+              "Assigning IP addresses directly to physical interfaces `Gi0/5` or `Gi0/6` instead of `Port-channel 12`.",
+              "Forgetting `ip routing` on multilayer switches."
+            ],
+            "grading_instructions": "Confirm `show etherchannel summary` shows `Po12(RU)` and `Gi0/5(P) Gi0/6(P)`, `show ip interface brief` shows `Port-channel12` `up/up` with `/30` IPs, and `ping 10.1.12.2` succeeds."
+          }
+        }
+      ]
+    },
+    {
+      "id": "5.4",
+      "title": "Advanced LACP Configuration Options",
+      "page_range": {
+        "book": "114-118",
+        "pdf": "167-171"
+      },
+      "exam_domain": "3.1.b Troubleshoot static and dynamic EtherChannels",
+      "practical_applicable": true,
+      "topics_covered": [
+        "LACP Fast (1-second rate)",
+        "Minimum & Maximum Number of EtherChannel Member Interfaces",
+        "LACP System Priority & LACP Interface Priority (Hot-Standby Member Selection)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Pro Sports Team Roster Cap, Captain Tie-Breaker, and Bench Warmers",
+          "story": "Imagine fielding a basketball team from 10 available players (physical cables) when league rules cap the active court roster at 8 (`max-bundle 8`, or say `max-bundle 2` out of 4 cables). Which two players get to start and which sit on the bench in **Hot-Standby (`H`)**? First, the two switches elect a single **Team Captain** using the lowest **LACP System Priority** so both sides agree on the exact same lineup. That Captain then picks starting players by lowest **LACP Interface Priority**.\n\nIf injuries drop the active roster below a coach's threshold—say `min-links 2`—the coach forfeits the whole Port-Channel rather than letting one crippled 1G link choke 10G of traffic. And instead of checking players' pulses every 30 seconds, **LACP Fast (`lacp rate fast`)** pings every 1 second for a **3-second** dead detection."
+        },
+        "what_it_is": "Beyond basic link aggregation, LACP supports fine-grained deterministic failover and convergence tuning. Engineers can accelerate LACPDU keepalives from 30 seconds to 1 second (`lacp rate fast`), enforce minimum active link thresholds (`port-channel min-links`) to trigger FHRP/routing failover on degraded bundles, cap active bundle sizes (`lacp max-bundle`), and use LACP System Priority and Interface Priority to control precisely which member links remain active versus hot-standby.",
+        "diagram_mermaid": "flowchart LR\n    S1[\"S1 (Master: lacp system-priority 100, max-bundle 2)\"] -->|\"Gi0/1 (port-priority 100) -> Bundled (P)\"| S2[\"S2 (Partner: system-priority 32768)\"]\n    S1 -->|\"Gi0/2 (port-priority 200) -> Bundled (P)\"| S2\n    S1 -.->|\"Gi0/3 (port-priority 32768) -> Hot-Standby (H)\"| S2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Advanced LACP Tuning Overview\n\nWhile basic LACP (`active`/`passive`) provides reliable link aggregation, enterprise campus and data center deployments require deterministic failover times, bandwidth guarantees, and predictable active/standby port selection when more than 8 links are cabled. Cisco IOS-XE provides five advanced LACP/Port-Channel tuning knobs:\n\n1. **LACP Fast (`lacp rate fast`)** — Sub-3-second link-down detection.\n2. **Minimum Links (`port-channel min-links`)** — Bandwidth-floor protection.\n3. **Maximum Bundle (`lacp max-bundle`)** — Active link cap (1–8).\n4. **LACP System Priority (`lacp system-priority`)** — Elects which switch controls active/standby decisions.\n5. **LACP Interface Priority (`lacp port-priority`)** — Elects which physical ports are active (`P`) vs. hot-standby (`H`).\n\n---\n\n### 1. LACP Fast Timers (`lacp rate fast`)\n\nBy default, LACP operates in **Slow (Normal)** mode:\n- **Slow LACPDU Interval:** Sent every **30 seconds**.\n- **Slow Timeout:** **3 × 30s = 90 seconds** before a silent neighbor port is declared down (if physical link stays up, e.g., unidirectional fiber or hung peer control plane).\n\nConfiguring **`lacp rate fast`** on each physical member interface instructs the peer to transmit LACPDUs every **1 second**:\n- **Fast LACPDU Interval:** Sent every **1 second**.\n- **Fast Timeout:** **3 × 1s = 3 seconds**.\n\n> **Important:** `lacp rate fast` is an **interface-level** command on the physical member ports (not the Port-channel), and it tells the *remote* switch to send LACPDUs at 1-second intervals. Both sides do not strictly need matching timers for LACP to form (one side can request `F` while the other requests `S`), but symmetrical configuration is best practice.\n\n---\n\n### 2. Minimum and Maximum Member Interfaces\n\n#### Minimum Links (`port-channel min-links <1-8>`)\nConfigured under **`interface Port-channel`**, `port-channel min-links` enforces a minimum number of active bundled links required for the Port-channel to remain operationally `Up`. If active member links drop below this threshold (for example, 1 remaining 1G link out of a 4G bundle when `min-links 2` is set), the entire Port-channel transitions to **Down (`SD`/`RD`)** and remaining members enter **Suspended (`M` — minimum links not met)** or `w` state. This forces STP or an IGP (OSPF/EIGRP) to fail over to an alternate high-bandwidth path rather than saturating a degraded bundle.\n\n#### Maximum Bundle (`lacp max-bundle <1-8>`)\nConfigured under **`interface Port-channel`**, `lacp max-bundle` caps the number of **active** (`P`) ports in an LACP bundle (default is **8**). Up to **16** physical interfaces can be assigned to the same LACP channel-group; any ports beyond `max-bundle` are placed in **Hot-Standby (`H`)** state. If an active `P` port fails, a `H` port promotes to `P` almost instantaneously without waiting for LACP negotiation from scratch.\n\n---\n\n### 3. LACP System Priority and Interface Priority\n\nWhen more links are cabled than `lacp max-bundle` allows (e.g., 4 links cabled with `max-bundle 2`, or 10 links cabled with default `max-bundle 8`), **one** switch must decide which ports become Active (`P`) and which become Hot-Standby (`H`).\n\n1. **LACP System Priority (`lacp system-priority <1-65535>`):** Global command (default **32768**). The switch with the **lowest** System Priority wins control of port selection. On a tie, the switch with the **lowest LACP System MAC address** wins.\n2. **LACP Interface Priority (`lacp port-priority <1-65535>`):** Interface-level command (default **32768**) evaluated on the **winning** switch's ports. Ports with the **lowest** `lacp port-priority` become Active (`P`); higher values become Hot-Standby (`H`). Ties break on the **lowest physical port number**.\n\n---\n\n### Complete IOS-XE Configuration and Verification\n\n```ios\n! === SW1 (Primary Decision Maker: Lower System Priority = 100) ===\nSW1(config)# lacp system-priority 100\nSW1(config)# interface Port-channel10\nSW1(config-if)#  port-channel min-links 2\nSW1(config-if)#  lacp max-bundle 2\nSW1(config-if)# exit\n!\n! === Prefer Gi0/1 and Gi0/2 as Active; Gi0/3 as Hot-Standby ===\nSW1(config)# interface range GigabitEthernet0/1 - 2\nSW1(config-if-range)#  lacp rate fast\nSW1(config-if-range)#  lacp port-priority 100\nSW1(config-if-range)#  channel-group 10 mode active\nSW1(config-if-range)# exit\nSW1(config)# interface GigabitEthernet0/3\nSW1(config-if)#  lacp rate fast\nSW1(config-if)#  lacp port-priority 200\nSW1(config-if)#  channel-group 10 mode active\n```\n\nVerify the resulting Active (`P`) vs. Hot-Standby (`H`) state and fast-timer flags:\n\n```ios\nSW1# show etherchannel summary\nGroup  Port-channel  Protocol    Ports\n------+-------------+-----------+-----------------------------------------------\n10     Po10(SU)         LACP      Gi0/1(P)    Gi0/2(P)    Gi0/3(H)\n\nSW1# show lacp sys-id\n100, aabb.cc00.1000\n\nSW1# show lacp internal\nChannel group 10\n                            LACP port     Admin     Oper    Port        Port\nPort      Flags   State     Priority      Key       Key     Number      State\nGi0/1     FA      bndl      100           0xA       0xA     0x101       0x3D\nGi0/2     FA      bndl      100           0xA       0xA     0x102       0x3D\nGi0/3     FA      hot-sby   200           0xA       0xA     0x103       0x7\n```\n\n**Field-by-Field Interpretation:**\n- **`Gi0/3(H)` / `hot-sby`**: Confirms `lacp max-bundle 2` capped active links at 2 and placed `Gi0/3` (priority 200 > 100) into Hot-Standby.\n- **`Flags: FA`**: `F` confirms **Fast** LACPDU rate (1s interval, 3s timeout); `A` confirms **Active** mode.\n- **`show lacp sys-id`**: Shows `100, aabb.cc00.1000`, confirming SW1's System Priority is `100` (lower than default `32768`), so SW1's `lacp port-priority` values govern both switches.\n\n---\n\n### LACPDU Frame Structure and Port State Bitmask (`0x3D` vs. `0x07`)\n\nUnderstanding the internal **LACPDU (Link Aggregation Control Protocol Data Unit)** fields explains why `show lacp internal` and `show lacp neighbor` display hex values like `0x3D` or `0x07`:\n\nAn LACPDU (multicast `0180.c200.0002`, EtherType `0x8809`, Subtype `0x01`) carries two main TLVs: **Actor Information** (local switch) and **Partner Information** (remote switch). Each TLV includes:\n- **System Priority (2 bytes)** + **System MAC (6 bytes)** = 8-byte System ID.\n- **Operational Key (2 bytes):** Derived from the `channel-group` number and port capabilities (e.g., `0xA` = group 10).\n- **Port Priority (2 bytes)** + **Port Number (2 bytes).**\n- **Port State (1 byte bitmask):**\n  - Bit 0 (`0x01`): **LACP_Activity** (`1` = Active, `0` = Passive)\n  - Bit 1 (`0x02`): **LACP_Timeout** (`1` = Fast/Short 1s, `0` = Slow/Long 30s)\n  - Bit 2 (`0x04`): **Aggregation** (`1` = Aggregatable, `0` = Individual)\n  - Bit 3 (`0x08`): **Synchronization** (`1` = In-Sync, `0` = Out-of-Sync)\n  - Bit 4 (`0x10`): **Collecting** (`1` = Receiving frames)\n  - Bit 5 (`0x20`): **Distributing** (`1` = Transmitting frames)\n\n**Decoding Common `Port State` Values:**\n- **`0x3D`** (`0011 1101` binary) = Activity (`0x01`) + Aggregation (`0x04`) + Synchronization (`0x08`) + Collecting (`0x10`) + Distributing (`0x20`) = **Healthy Active Bundled Port** (Slow timers). With Fast timers (`0x02`), it becomes **`0x3F`**.\n- **`0x07`** (`0000 0111` binary) = Activity (`0x01`) + Timeout/Fast (`0x02`) + Aggregation (`0x04`), with Sync/Collecting/Distributing = 0 = **Hot-Standby (`H`)** port ready to promote immediately if an active member fails.\n\n#### Failover Timing Walk-Through\nIf `Gi0/1` loses physical carrier (link down), hardware link-loss detection triggers within milliseconds, `Gi0/3` transitions from `H` (`0x07`) to `P` (`0x3F`), and `Po10` maintains its 2-link capacity without hitting `min-links 2`. If `Gi0/1` suffers a silent control-plane hang (physical link stays up), `lacp rate fast` detects the missing LACPDUs in **3 seconds** (instead of 90 seconds) and promotes `Gi0/3`.",
+        "exam_traps": [
+          "LACP System Priority and Port Priority both use LOWER-is-better logic (default 32768), and Port Priority is only evaluated on the switch that wins the System Priority election.",
+          "`lacp rate fast` is configured on the physical member interfaces (not the Port-channel) and changes the LACPDU interval from 30s (90s timeout) to 1s (3s timeout).",
+          "`port-channel min-links` and `lacp max-bundle` are configured on the logical `interface Port-channel`, whereas `lacp port-priority` and `lacp rate fast` are configured on physical interfaces.",
+          "When active links drop below `port-channel min-links`, the entire Port-channel goes down (`M` / `SD`) even if one physical link is still up.",
+          "PAgP does not support `hot-standby` (`H`) ports or `min-links` in the same way LACP does; `H` is strictly an LACP-only state."
+        ],
+        "key_takeaways": [
+          "Use `lacp rate fast` on physical interfaces to reduce LACP control-plane failure detection from 90 seconds to 3 seconds.",
+          "Configure `port-channel min-links <n>` on `interface Port-channel` to bring down a degraded bundle and trigger routing/STP failover.",
+          "Configure `lacp max-bundle <n>` on `interface Port-channel` (1–8) to cap active links while keeping up to 8 additional links in Hot-Standby (`H`).",
+          "Lower `lacp system-priority` (default 32768) selects the controlling switch; lower `lacp port-priority` (default 32768) on that switch selects Active (`P`) vs. Hot-Standby (`H`) ports.",
+          "Verify `FA` flags in `show lacp internal`, `H` / `hot-sby` status in `show etherchannel summary`, and `show lacp sys-id` for system priority."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "5.4-mcq-1",
+          "source": "encor_v8_dikta",
+          "question": "True or false: LACP and PAgP allow you to set the maximum number of member links in an EtherChannel bundle.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because `lacp max-bundle <1-8>` (and hot-standby member links) is supported exclusively with LACP; PAgP does not support capping active bundle members with hot-standby spares.",
+          "why_others_fail": {
+            "A": "Only LACP supports `lacp max-bundle` (capping active links up to 8 while holding additional configured ports in Hot-Standby `(H)` state); PAgP has no equivalent feature."
+          }
+        },
+        {
+          "id": "5.4-mcq-2",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures four GigabitEthernet links in an LACP Port-Channel between S1 and S2 with `lacp max-bundle 2`. S1 has `lacp system-priority 100`, while S2 remains at the default `lacp system-priority 32768`. On S1, Gi0/1–Gi0/4 have default LACP port priorities (`32768`), whereas on S2, Gi0/3 and Gi0/4 are configured with `lacp port-priority 50`. Which two physical links enter the Bundled `(P)` state?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Gi0/1 and Gi0/2, because S1 wins the LACP System Priority election (`100 < 32768`) and breaks its own port-priority ties by lowest port number.",
+            "B": "Gi0/3 and Gi0/4, because S2 explicitly lowered `lacp port-priority` to 50 on those two interfaces.",
+            "C": "Gi0/1 and Gi0/3, because each switch independently selects one active link using its lowest local port priority.",
+            "D": "All four interfaces drop to Suspended `(s)` state because the two switches have mismatched LACP system priorities."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In LACP, the switch with the lowest LACP System ID (`2-byte System Priority + 6-byte MAC`) acts as the master decision-maker for active vs. hot-standby member selection. Because S1 has `lacp system-priority 100` (< S2's `32768`), S1's port priorities govern the bundle; since Gi0/1–Gi0/4 on S1 all tie at default `32768`, lowest port numbers Gi0/1 and Gi0/2 become `(P)` Bundled while Gi0/3 and Gi0/4 stay `(H)` Hot-Standby.",
+          "why_others_fail": {
+            "B": "S2's `lacp port-priority 50` settings are ignored because S2 lost the LACP System Priority election (`32768 > 100`) and defers entirely to S1's port ranking.",
+            "C": "Switches never make independent unilateral active/standby decisions in LACP, as that would select mismatched physical links across the cable.",
+            "D": "Differing `lacp system-priority` values are normal and required for deterministic master selection; they never cause `(s)` Suspended mismatches."
+          }
+        },
+        {
+          "id": "5.4-mcq-3",
+          "source": "encor_v1_2_generated",
+          "question": "A 4x10G LACP Layer 3 Port-Channel connects a distribution switch to a core router carrying 25 Gbps of peak traffic, alongside an alternate 2x10G routed backup path. The architect wants the entire Port-Channel to transition to `down/down`—forcing OSPF to reroute immediately—if fewer than three member links remain operational. Which command accomplishes this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure `port-channel min-links 3` under `interface Port-channel 1`.",
+            "B": "Configure `lacp max-bundle 3` under `interface Port-channel 1`.",
+            "C": "Configure `lacp rate fast` under `interface Port-channel 1`.",
+            "D": "Configure `port-channel min-links 3` under each physical member interface."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Configuring `port-channel min-links 3` under `interface Port-channel 1` forces the logical LACP Port-Channel down whenever fewer than 3 physical member ports are bundled `(P)`, triggering OSPF to converge onto the full-capacity alternate path rather than congesting 25 Gbps onto 1 or 2 surviving links.",
+          "why_others_fail": {
+            "B": "`lacp max-bundle 3` sets a ceiling of 3 *maximum* active links (placing a 4th link into Hot-Standby `(H)`), rather than enforcing a minimum active link threshold.",
+            "C": "`lacp rate fast` changes LACPDU keepalive intervals to 1 second (3-second timeout) and is configured on physical member interfaces, not on `interface Port-channel`.",
+            "D": "`port-channel min-links` is a Port-Channel-level command entered under `interface Port-channel <id>`, not on individual physical member interfaces."
+          }
+        },
+        {
+          "id": "5.4-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer enables `lacp rate fast` on the physical member interfaces of an LACP bundle on both switches. How does this change LACP convergence behavior compared to default LACP timers?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The peer transmits LACPDUs every 1 second, reducing the LACP protocol dead-detection timeout from 90 seconds to 3 seconds.",
+            "B": "The peer transmits LACPDUs every 5 seconds, reducing the LACP protocol dead-detection timeout from 45 seconds to 15 seconds.",
+            "C": "The local switch sends LACPDUs every 100 milliseconds for a 300-millisecond timeout matching BFD.",
+            "D": "LACP Fast only applies to `passive` ports and suppresses periodic LACPDUs once the bundle reaches `(P)` state."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Default (slow) LACP sends LACPDUs every 30 seconds with a 90-second (3 × 30s) timeout. Configuring `lacp rate fast` requests the neighbor to send LACPDUs every 1 second, accelerating LACP dead-peer detection to 3 seconds (3 × 1s).",
+          "why_others_fail": {
+            "B": "5s/15s are default EIGRP Hello/Hold timers on high-speed links, not LACP Fast timers (which are 1s/3s).",
+            "C": "LACP Fast uses a 1-second transmit interval (3s timeout), not 100ms sub-second timers (which require BFD or link-down carrier detection).",
+            "D": "`lacp rate fast` applies to both `active` and `passive` member interfaces and increases LACPDU frequency to 1/sec continuously rather than suppressing keepalives."
+          }
+        },
+        {
+          "id": "5.4-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "A 4-port LACP EtherChannel (Po10) has `port-channel min-links 3` configured. Currently, all 4 ports are up and bundled (`P`). Two fiber links are accidentally unplugged simultaneously. What happens to Po10 and the remaining two physical links?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Po10 remains Up (`SU`) with 2 active links because LACP only requires at least 1 link.",
+            "B": "Po10 transitions to Down (`SD`/`M`), and the remaining 2 links are suspended from forwarding in the bundle.",
+            "C": "The remaining 2 links automatically convert to Hot-Standby (`H`) while Po10 stays Up.",
+            "D": "Po10 stays Up, but STP increases the Port-channel cost to force traffic onto an alternate link."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "With `port-channel min-links 3`, at least 3 active bundled links are required for Po10 to stay Up. Dropping to 2 links violates the minimum threshold, bringing Po10 Down (`SD`) and placing the remaining links in suspended/not-in-use state (`M`).",
+          "why_others_fail": {
+            "A": "Default `min-links` is 1, but configuring `port-channel min-links 3` overrides that behavior and takes Po10 down when fewer than 3 links are active.",
+            "C": "Hot-Standby (`H`) occurs when active links *exceed* `lacp max-bundle`, not when active links fall below `min-links`.",
+            "D": "Po10 does not stay Up with a modified STP cost; it is brought down operationally so STP/IGP reconverges immediately."
+          }
+        },
+        {
+          "id": "5.4-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "SW1 and SW2 are connected via 4 LACP links (Gi0/1–Gi0/4) with `lacp max-bundle 2`. SW1 has `lacp system-priority 4096` and SW2 has `lacp system-priority 8192`. On SW1, Gi0/1–Gi0/2 have `lacp port-priority 100`, while Gi0/3–Gi0/4 have default port priority. On SW2, Gi0/3–Gi0/4 have `lacp port-priority 50`. Which ports become Active (`P`)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Gi0/3 and Gi0/4, because SW2 configured the lowest port priority of 50.",
+            "B": "Gi0/1 and Gi0/2, because SW1 has the lower System Priority (4096) and its lower port priorities (100) govern selection.",
+            "C": "All 4 ports become Active (`P`) because `max-bundle` only applies when `min-links` is configured.",
+            "D": "Gi0/1 and Gi0/2, because lower physical port numbers always override LACP priorities."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "SW1 wins the LACP System Priority election (4096 < 8192). Therefore, only SW1's `lacp port-priority` values are used to pick the 2 Active ports; Gi0/1 and Gi0/2 (priority 100 < 32768) become Active (`P`) and Gi0/3–Gi0/4 become Hot-Standby (`H`).",
+          "why_others_fail": {
+            "A": "SW2 lost the System Priority election (8192 > 4096), so SW2's `lacp port-priority` values are ignored.",
+            "C": "`lacp max-bundle 2` operates independently of `port-channel min-links` and strictly limits active `P` ports to 2.",
+            "D": "Physical port numbers are only used as a tie-breaker when `lacp port-priority` values are equal."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "5.4-lab-1",
+          "title": "Tune LACP Fast Timers, Min-Links, Max-Bundle & Hot-Standby Priorities",
+          "difficulty": "Advanced",
+          "scenario": "Switches S1 and S2 are connected by four links (`Gi0/1`–`Gi0/4`) in LACP `Port-channel 1`. Due to licensing/design constraints, only two links may be active simultaneously (`max-bundle 2`), with `Gi0/1` and `Gi0/2` deterministic active `(P)` and `Gi0/3`–`Gi0/4` in Hot-Standby `(H)`. S1 must act as LACP master, the bundle must shut down if fewer than 2 links are active, and LACP dead detection must occur within 3 seconds.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (lacp system-priority 100 / Master)\"] -->|\"Gi0/1, Gi0/2 (Pri 100 -> Bundled P)\"| S2[\"S2 (lacp system-priority 32768)\"]\n    S1 -.->|\"Gi0/3, Gi0/4 (Pri 32768 -> Hot-Standby H)\"| S2",
+          "task_requirements": [
+            "Configure S1 with global `lacp system-priority 100` so S1 wins master control over S2 (default `32768`).",
+            "On S1, set `lacp port-priority 100` on `Gi0/1` and `Gi0/2` so they are preferred over `Gi0/3` and `Gi0/4`.",
+            "On `Port-channel 1` (both switches), configure `lacp max-bundle 2` and `port-channel min-links 2`.",
+            "Enable `lacp rate fast` on all four physical member interfaces on both S1 and S2 for 1-second LACPDU transmission (3-second timeout).",
+            "Verify `Gi0/1`–`Gi0/2` are `(P)` and `Gi0/3`–`Gi0/4` are `(H)`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1",
+              "lacp system-priority 100",
+              "interface Port-channel 1",
+              " lacp max-bundle 2",
+              " port-channel min-links 2",
+              "interface range GigabitEthernet0/1 - 2",
+              " lacp port-priority 100",
+              " lacp rate fast",
+              "interface range GigabitEthernet0/3 - 4",
+              " lacp rate fast",
+              "! On S2",
+              "interface Port-channel 1",
+              " lacp max-bundle 2",
+              " port-channel min-links 2",
+              "interface range GigabitEthernet0/1 - 4",
+              " lacp rate fast"
+            ],
+            "required_syntax_elements": [
+              "lacp system-priority 100",
+              "lacp port-priority 100",
+              "lacp max-bundle 2",
+              "port-channel min-links 2",
+              "lacp rate fast"
+            ],
+            "verification_commands": [
+              "show etherchannel summary",
+              "show lacp sys-id",
+              "show lacp internal"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `lacp rate fast` on `Port-channel 1` instead of the physical member interfaces.",
+              "Changing `lacp port-priority` on S2 instead of S1 (the switch with the lower LACP System Priority).",
+              "Leaving `lacp rate fast` on only one side, resulting in asymmetric LACPDU timers."
+            ],
+            "grading_instructions": "Verify `show lacp sys-id` confirms S1 priority `100`, `show etherchannel summary` shows `Gi0/1(P)`, `Gi0/2(P)`, `Gi0/3(H)`, `Gi0/4(H)`, and `show lacp internal` confirms `Fast` (1s) rate on all members."
+          }
+        }
+      ]
+    },
+    {
+      "id": "5.5",
+      "title": "Troubleshooting & Load Balancing EtherChannel Bundles",
+      "page_range": {
+        "book": "118-121",
+        "pdf": "171-174"
+      },
+      "exam_domain": "3.1.b Troubleshoot static and dynamic EtherChannels",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Troubleshooting EtherChannel Consistency Parameters (Speed, Duplex, VLANs, Native VLAN, MTU)",
+        "Load Balancing Traffic with EtherChannel Bundles (port-channel load-balance XOR hash)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Synchronized Rowing Crew Inspection and Deterministic Mail Chutes",
+          "story": "An EtherChannel works like an eight-person rowing shell: before the coxswain lets any rower dip an oar into the water, every seat must pass an identical equipment check—same oar length (**Speed**), stroke direction (**Duplex**), allowed lane markings (**Allowed VLANs**), home dock (**Native VLAN**), and boat width (**MTU**). If even one physical cable has a mismatched speed or missing VLAN, the switch immediately sidelines that port (`(s)` Suspended or `err-disabled`) so it cannot poison the bundle.\n\nOnce rowing, the coxswain never splits a single conversation's letters across alternating oars (which would scramble TCP packet order!). Instead, a **port-channel XOR hash** computes a deterministic chute index from the flow's IP/MAC/Port numbers—sending all frames of Flow A down Lane 1 and Flow B down Lane 2."
+        },
+        "what_it_is": "EtherChannel requires strict attribute consistency across every physical member port; any discrepancy in speed, duplex, switchport mode, allowed/native VLANs, MTU, or STP cost causes ports to be suspended (`(s)`) or err-disabled by Port Aggregation checks. Equally critical, EtherChannel does NOT spray individual frames round-robin across links (to prevent out-of-order TCP delivery); instead, switches compute a per-flow XOR hash over configurable header fields (`port-channel load-balance`) to select one deterministic egress member per flow.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (10.1.1.10:51001)\"] -->|\"Flow 1\"| S1[\"S1 (Port-Channel 1: XOR Hash src-dst-ip)\"]\n    PC2[\"PC2 (10.1.1.11:51002)\"] -->|\"Flow 2\"| S1\n    S1 -->|\"XOR Bucket 0 -> Gi0/1 (P)\"| S2[\"S2 (Port-Channel 1)\"]\n    S1 -->|\"XOR Bucket 1 -> Gi0/2 (P)\"| S2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Troubleshooting EtherChannel Parameter and Mode Mismatches\n\nBecause an EtherChannel presents multiple physical links as a single logical interface, **every member port must share identical Layer 1 and Layer 2/3 attributes**. If a single parameter differs, the switch either refuses to bundle the port (leaving it `I`, `s`, or `d`) or triggers **EtherChannel Misconfiguration Guard** (`err-disabled`).\n\n**Mandatory Matching Parameters:**\n1. **Speed and Duplex:** All ports must run at the exact same speed and full duplex (half-duplex is not supported).\n2. **Switchport Mode:** All ports must be L2 (`switchport`) or all L3 (`no switchport`).\n3. **Trunking & VLANs (L2):** Matching `switchport mode` (`access` vs `trunk`), identical **Access VLAN** (if access), or identical **Trunk Encapsulation (802.1Q/ISL)**, **Native VLAN**, and **Allowed VLAN List** (if trunk).\n4. **STP Settings:** Matching STP port cost, port priority, and PortFast/Edge configuration per VLAN.\n5. **Protocol & Mode Compatibility:** Matching protocol (LACP vs PAgP vs On) and compatible modes (`active`/`active` or `active`/`passive`; `desirable`/`desirable` or `desirable`/`auto`; `on`/`on`).\n\n#### Common Failure Signatures\n- **Channel-Misconfig (`err-disabled`):** Occurs when one switch runs static `mode on` while the peer has **no** EtherChannel configured (or vice versa), causing STP to receive BPDUs with the same Bridge ID and Port ID on multiple unbundled ports—or different source MACs on bundled ports. The switch logs `%PM-4-ERR_DISABLE: channel-misconfig error detected on Po10`.\n- **Stand-Alone (`I`) Flag:** Port is configured for LACP/PAgP, but receives no compatible LACP/PAgP frames from the neighbor (e.g., neighbor is `mode on` or unconfigured).\n- **Suspended (`s`) / Unsuitable (`u`) Flag:** Parameter mismatch (e.g., mismatched allowed VLANs or native VLAN on one member) prevents bundling.\n\n```ios\nSW1# show etherchannel detail\nGroup state = L2\nPorts: 2   Maxports = 16\nPort-channels: 1 Max Port-channels = 16\nProtocol:   LACP\nMinimum Links: 0\n                Ports in the group:\n                -------------------\nPort: Gi0/1\n------------\nPort state    = Up Mstr Assoc In-Bndl\nChannel group = 10          Mode = Active          Gcchange = -\nPort-channel  = Po10        GC   =   -             Pseudo port-channel = Po10\nPort index    = 0           Load = 0x00            Protocol =   LACP\n\nFlags:  S - Device is sending Slow LACPDUs   F - Device is sending Fast LACPDUs\n        A - Device is in Active mode       P - Device is in Passive mode\n\nLocal information:\n                            LACP port     Admin     Oper    Port        Port\nPort      Flags   State     Priority      Key       Key     Number      State\nGi0/1     SA      bndl      32768         0xA       0xA     0x101       0x3D\n```\n\nTo clear an `err-disabled` Port-channel after fixing the root cause, issue `shutdown` followed by `no shutdown` on `interface Port-channel` (and member ports if needed), or rely on `errdisable recovery cause channel-misconfig`.\n\n---\n\n### EtherChannel Load Balancing and XOR Hashing\n\nEtherChannel does **not** load-balance traffic on a per-packet basis (which would cause out-of-order packet delivery for TCP/UDP flows). Instead, it uses **per-flow deterministic hashing**: every packet belonging to the same flow hashes to the **same** physical member interface.\n\n#### How the XOR Hash Works\nSwitches compute a **1-bit, 2-bit, or 3-bit hash index** using an **Exclusive-OR (XOR)** operation on the low-order bits of the selected header fields (up to 8 buckets for 8 links):\n- For a **2-port** bundle: **1 bit** (`0` or `1`) selects the port.\n- For a **4-port** bundle: **2 bits** (`00`, `01`, `10`, `11`) select the port.\n- For an **8-port** bundle: **3 bits** (`000` through `111`) select the port.\n\n**Supported Load-Balancing Methods (`port-channel load-balance <method>`):**\n\n| Method | Input Fields | Best Use Case / Pitfall |\n| :--- | :--- | :--- |\n| `src-mac` (default on many L2 switches) | Source MAC | Poor if all traffic arrives from one router's MAC |\n| `dst-mac` | Destination MAC | Poor if all traffic goes to one default gateway MAC |\n| `src-dst-mac` | Source + Dest MAC | Good for L2 server farms; poor across a single L3 hop |\n| `src-ip` / `dst-ip` | Source or Dest IP | Better across L3 hops; poor for single-server traffic |\n| **`src-dst-ip`** | Source + Dest IP | Good general-purpose L3/campus distribution |\n| **`src-dst-port`** / `src-dst-mixed-ip-port` | IP + TCP/UDP Ports | **Best** when few IPs generate many parallel TCP/UDP sessions |\n\n> **Uneven Link Counts (Polarization/Imbalance):** Because the hash outputs $2^n$ buckets (2, 4, or 8), bundles with **non-power-of-2** member counts (3, 5, 6, or 7 links) distribute traffic unevenly (for example, in a 3-link bundle, 8 buckets map 3:3:2, giving one link 25% and two links 37.5% each). Always design EtherChannels with **2, 4, or 8** active links.\n\n```ios\n! === Configure Global Load Balancing and Test Flow Hashing ===\nSW1(config)# port-channel load-balance src-dst-ip\nSW1(config)# end\n\nSW1# show etherchannel load-balance\nEtherChannel Load-Balancing Configuration:\n        src-dst-ip\n\nEtherChannel Load-Balancing Addresses Used Per-Protocol:\nNon-IP: Source XOR Destination MAC address\n  IPv4: Source XOR Destination IP address\n  IPv6: Source XOR Destination IP address\n\nSW1# test etherchannel load-balance interface port-channel 10 ip 10.1.1.10 10.2.2.25\nWould select Gi0/2 of Po10\n```\n\n**Output Interpretation:**\n- `show etherchannel load-balance` confirms the active global hash algorithm (`src-dst-ip`) and how Non-IP, IPv4, and IPv6 traffic are hashed.\n- `test etherchannel load-balance interface port-channel 10 ip 10.1.1.10 10.2.2.25` simulates the XOR calculation without sending traffic and proves that the flow from `10.1.1.10` to `10.2.2.25` deterministically maps to **`Gi0/2`**. Changing the destination IP to `10.2.2.26` can be tested immediately to verify distribution across `Gi0/1`.\n\n---\n\n### Bit-Level XOR Hashing Example and Port-Channel Verification\n\nTo predict which physical link a flow will take, convert the low-order octet(s) of the selected fields to binary and XOR them. Suppose `Po10` has **4 active links** (2-bit hash index: `00` = Gi0/1, `01` = Gi0/2, `10` = Gi0/3, `11` = Gi0/4) and uses **`src-dst-ip`**:\n- **Flow A:** Source `10.1.1.10` (`...00001010`, last 2 bits = `10`) → Dest `10.2.2.25` (`...00011001`, last 2 bits = `01`).\n  - XOR: `10 XOR 01 = 11` → Maps to **4th link (`Gi0/4`)**.\n- **Flow B:** Source `10.1.1.10` (`10`) → Dest `10.2.2.26` (`...00011010`, last 2 bits = `10`).\n  - XOR: `10 XOR 10 = 00` → Maps to **1st link (`Gi0/1`)**.\n\n#### Inspecting Logical Interface Health (`show interfaces port-channel`)\n```ios\nSW1# show interfaces Port-channel10\nPort-channel10 is up, line protocol is up (connected)\n  Hardware is EtherChannel, address is aabb.cc00.1001 (bia aabb.cc00.1001)\n  MTU 1500 bytes, BW 2000000 Kbit/sec, DLY 10 usec,\n     reliability 255/255, txload 12/255, rxload 8/255\n  Members in this channel: Gi0/1 Gi0/2\n```\n**Key Diagnostic Fields:**\n- **`BW 2000000 Kbit/sec`**: Reflects the aggregate bandwidth of the 2 active 1G members (2 Gbps). If one member drops, `BW` drops to `1000000 Kbit/sec`, which automatically updates EIGRP/OSPF/STP metrics.\n- **`Members in this channel: Gi0/1 Gi0/2`**: Lists only currently bundled (`P`) ports.\n- **`txload` / `rxload`**: Compare `show interfaces Gi0/1` and `show interfaces Gi0/2` `5 minute output rate` counters—if one member shows 90% load and the other shows 1%, the `port-channel load-balance` hash is polarized and must be changed to include IP/L4 port entropy.",
+        "exam_traps": [
+          "Default `src-mac` or `dst-mac` load balancing causes severe polarization when all traffic traverses a single router/default-gateway MAC address; switch to `src-dst-ip` or `src-dst-mixed-ip-port`.",
+          "Non-power-of-2 EtherChannel member counts (3, 5, 6, 7 links) cause uneven traffic distribution because the XOR hash maps onto 2, 4, or 8 buckets.",
+          "EtherChannel never load-balances per packet; all packets of a given flow follow the exact same physical member link, so a single high-throughput TCP flow is capped at one physical link's speed.",
+          "A `channel-misconfig` err-disable event occurs when one side is configured as `mode on` and the neighbor is not configured for EtherChannel at all, causing STP to detect identical BPDUs on multiple unbundled ports.",
+          "Different `switchport trunk allowed vlan` lists or native VLANs on member ports prevent bundling (`s`/`u` flag) even when LACP/PAgP modes match."
+        ],
+        "key_takeaways": [
+          "All member interfaces in an EtherChannel must match in speed, duplex, L2/L3 mode, trunk encapsulation, native VLAN, allowed VLANs, and STP port parameters.",
+          "Use `show etherchannel summary`, `show etherchannel detail`, and `show interfaces port-channel` to isolate `I` (stand-alone), `s` (suspended), and `channel-misconfig` errors.",
+          "EtherChannel hashes traffic per flow using XOR on low-order bits of MAC, IP, or TCP/UDP port fields—not per packet.",
+          "Use `2`, `4`, or `8` active member links for balanced hash distribution across all links.",
+          "Verify the active hash method with `show etherchannel load-balance` and simulate specific flows with `test etherchannel load-balance interface port-channel <id> ...`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "5.5-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. An administrator tried to implement an EtherChannel between two switches by grouping the six physical ports as shown. However, the administrator was not successful. What is the reason for that?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod05_01_2020-12-17_183455.jpg",
+          "code_block": null,
+          "options": {
+            "A": "An EtherChannel link can only be created between Layer 3 switches.",
+            "B": "An EtherChannel link can only be formed by grouping interfaces of the same type.",
+            "C": "An EtherChannel link can only be implemented on Gigabit Ethernet interfaces.",
+            "D": "An EtherChannel link can only be implemented on Fast Ethernet interfaces."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "As shown in the exhibit, the administrator attempted to bundle `Fa0/0`, `Gi0/0`, and `Fa0/1` into one EtherChannel. All physical member ports in an EtherChannel must share the exact same speed, duplex, and media type; mixing Fast Ethernet (`Fa`) and Gigabit Ethernet (`Gi`) ports fails.",
+          "why_others_fail": {
+            "A": "EtherChannel is supported on both Layer 2 and Layer 3 switches, not exclusively Layer 3 switches.",
+            "C": "EtherChannel works on Fast Ethernet, Gigabit Ethernet, 10GbE, and higher-speed interfaces—just not mixed together in the same bundle.",
+            "D": "EtherChannel is not limited to Fast Ethernet interfaces; Gigabit and multi-Gigabit links are standard."
+          }
+        },
+        {
+          "id": "5.5-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "Which three parameters must match, on the ports of two switches, for a PAgP Etherchannel to be created? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "speed",
+            "B": "duplex",
+            "C": "PAgP mode",
+            "D": "Port ID",
+            "E": "MAC address",
+            "F": "VLAN information"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "F"
+          ],
+          "why_correct": "For PAgP (or LACP) to bundle interfaces cleanly without placing ports into Suspended `(s)` state, all members must match on speed, duplex, and VLAN configuration (access VLAN, or trunk native VLAN and allowed VLAN list).",
+          "why_others_fail": {
+            "C": "PAgP modes must be *compatible* (`desirable`+`auto` or `desirable`+`desirable`), not identical (`auto`+`auto` matches textually yet fails to bundle!).",
+            "D": "Each physical port has its own unique Port ID; Port IDs never have to match across members or switches.",
+            "E": "Every switch port possesses a unique burned-in MAC address; MAC addresses never match across bundled ports."
+          }
+        },
+        {
+          "id": "5.5-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is configuring an EtherChannel trunk link to add additional allowed VLANs to pass the link. Which statement describes the process of this change?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The change should be made on the port channel interface at both sides.",
+            "B": "The change should be made on each physical interface of the EtherChannel.",
+            "C": "The change only needs to be made on one side of the EtherChannel link, because it will automatically propagate to the other side.",
+            "D": "The change can be made on the port channel interface at one side and the change will be negotiated to the other side."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Once an EtherChannel is formed, VLAN and trunk parameter changes (such as `switchport trunk allowed vlan add`) must be applied to the logical `interface Port-channel` on both ends so IOS propagates them uniformly across all member ports without creating parameter mismatches.",
+          "why_others_fail": {
+            "B": "Editing individual physical member interfaces piecemeal creates temporary or permanent allowed-VLAN mismatches that cause IOS to suspend `(s)` the mismatched members.",
+            "C": "Allowed VLAN lists are locally configured per switch and are never dynamically propagated across the trunk by DTP or LACP/PAgP.",
+            "D": "Neither LACP nor PAgP negotiates or syncs `allowed vlan` lists from one switch to its peer; both sides must be configured explicitly."
+          }
+        },
+        {
+          "id": "5.5-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "An access switch connects via a 4x1G L2 EtherChannel (`Port-channel 1`) to a core router/L3 switch. Using `show etherchannel load-balance`, an engineer discovers the switch is set to the legacy default `src-mac`. Hundreds of branch users download backups from a data center server behind the core router, yet `show interfaces` reveals 100% of return traffic from the server rides only `Gi0/1` while `Gi0/2`–`Gi0/4` sit nearly idle. Why, and what fixes it?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Every packet returning from the core router carries the router's single egress Source MAC address; changing to `port-channel load-balance src-dst-ip` (or `src-dst-mixed-ip-port`) hashes across Layer 3/4 headers instead.",
+            "B": "EtherChannel operates in active/standby mode by default; configuring `lacp max-bundle 4` enables traffic across all four cables.",
+            "C": "Return traffic uses `dst-mac` only; configuring `port-channel load-balance dst-mac` guarantees even distribution for single-flow backups.",
+            "D": "The switch is performing per-packet round-robin load balancing, which causes TCP window collapse on three of the four links."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Because routers rewrite the Layer 2 Source MAC at every hop, 100% of packets arriving from the core router share the exact same `src-mac`, hashing every flow to the same physical member (`Gi0/1`). Switching to `src-dst-ip` (or `src-dst-mixed-ip-port` when many TCP flows share few IPs) distributes flows evenly across all four member links.",
+          "why_others_fail": {
+            "B": "LACP defaults to `max-bundle 8` (all 4 links are already active `(P)`), so `max-bundle 4` does not alter the XOR hash input.",
+            "C": "Even with `dst-mac`, a single-server-to-single-host backup still hashes to one link, and if traffic heads *toward* the single core router MAC, `dst-mac` suffers the exact same bottleneck in reverse.",
+            "D": "Cisco EtherChannel never uses per-packet round-robin by default because it causes out-of-order TCP segments; it always hashes deterministically per flow."
+          }
+        },
+        {
+          "id": "5.5-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "While troubleshooting a newly deployed LACP trunk between S1 and S2, an engineer runs `show etherchannel summary` on S1 and observes `Po1(SU)` with `Gi0/1(P)` and `Gi0/2(s)`. What does the `(s)` flag on `Gi0/2` indicate?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Gi0/2 is suspended due to a local/member parameter mismatch (such as allowed VLANs, native VLAN, speed, duplex, or MTU) compared to the Port-Channel.",
+            "B": "Gi0/2 is operating in Hot-Standby mode because `lacp max-bundle 1` was reached.",
+            "C": "Gi0/2 is operating as a Stand-alone port because S2 is not sending LACP packets on that link.",
+            "D": "Gi0/2 is physically down (`notconnect`) due to a bad SFP transceiver or unplugged cable."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In `show etherchannel summary`, lowercase `(s)` stands for Suspended—meaning IOS detected a consistency parameter mismatch (for example, `Gi0/2` has a different `trunk allowed vlan`, `native vlan`, `speed`, `duplex`, or `mtu` than `Port-channel 1` / `Gi0/1`) and removed it from forwarding.",
+          "why_others_fail": {
+            "B": "A Hot-Standby LACP member caused by `max-bundle` displays `(H)`, not `(s)`.",
+            "C": "A port receiving no LACP/PAgP PDUs from the peer transitions to Stand-alone `(I)`, not `(s)`.",
+            "D": "A physically down interface displays `(D)` (Down), whereas `(s)` indicates an operational inconsistency suspension."
+          }
+        },
+        {
+          "id": "5.5-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "A 4-port L2 EtherChannel (Po10) connects an access switch to a single default-gateway router. Users report that only one 1G link in Po10 carries nearly 100% of upload traffic while the other three 1G links sit near 0% utilization. Which action resolves this imbalance?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Change the global setting to `port-channel load-balance dst-mac`.",
+            "B": "Change the global setting to `port-channel load-balance src-dst-ip` (or `src-dst-mixed-ip-port`).",
+            "C": "Remove one link from Po10 so the bundle uses 3 active links instead of 4.",
+            "D": "Enable `lacp rate fast` on all four member interfaces."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When all traffic is destined to a single router's gateway MAC, `dst-mac` (or `src-dst-mac` for single-router traffic) hashes every flow to the same link. Switching to `src-dst-ip` or `src-dst-mixed-ip-port` uses the varying client/server IP addresses and TCP/UDP ports to spread flows across all 4 links.",
+          "why_others_fail": {
+            "A": "`dst-mac` will still hash all traffic destined to the single gateway MAC onto one physical link.",
+            "C": "Reducing from 4 links to 3 creates an uneven non-power-of-2 bucket mapping and does not fix single-MAC hashing.",
+            "D": "`lacp rate fast` only speeds up LACPDU failure detection; it has no effect on traffic load-balancing hashes."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "5.5-lab-1",
+          "title": "Diagnose and Repair a Broken EtherChannel with Parameter & Mode Mismatches",
+          "difficulty": "Intermediate",
+          "scenario": "Following a maintenance window, `Port-channel 1` between S1 and S2 is degraded. On S1, `Gi0/1` is bundled `(P)`, `Gi0/2` shows `(s)` Suspended (missing VLAN 30 in `allowed vlan` and `duplex half`), and `Gi0/3` shows `(I)` Stand-alone (configured as `mode on` on S2 while S1 uses LACP `active`). Restore all three links to healthy `(P)` status.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (Po1 LACP Active)\"] -->|\"Gi0/1 (P) / Gi0/2 (s: Mismatch) / Gi0/3 (I: Peer On)\"| S2[\"S2 (Po1)\"]",
+          "task_requirements": [
+            "Inspect EtherChannel state and identify the root causes of `(s)` on `Gi0/2` and `(I)` on `Gi0/3`.",
+            "Correct `Gi0/2` on S1 so its duplex (`duplex full` / `auto`) and trunk allowed VLAN list (`10,20,30`) match `Port-channel 1`.",
+            "Correct `Gi0/3` on S2 from static `mode on` to LACP `mode active` (or `passive`) to match S1.",
+            "Re-enable any err-disabled/suspended interfaces (`shutdown` / `no shutdown` if required) and verify all three ports reach `(P)`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1 (fix Gi0/2 parameter mismatch and bounce)",
+              "interface GigabitEthernet0/2",
+              " duplex full",
+              " switchport trunk allowed vlan 10,20,30",
+              " shutdown",
+              " no shutdown",
+              "! On S2 (fix Gi0/3 mode mismatch)",
+              "interface GigabitEthernet0/3",
+              " no channel-group 1",
+              " channel-group 1 mode active"
+            ],
+            "required_syntax_elements": [
+              "duplex full",
+              "switchport trunk allowed vlan 10,20,30",
+              "channel-group 1 mode active"
+            ],
+            "verification_commands": [
+              "show etherchannel summary",
+              "show interfaces Gi0/2 switchport",
+              "show lacp neighbor"
+            ],
+            "common_mistakes_to_penalize": [
+              "Editing `Port-channel 1` alone without correcting mismatched physical interface `Gi0/2` attributes that prevented bundling.",
+              "Leaving S2 `Gi0/3` in `mode on` while S1 runs LACP `active`.",
+              "Forgetting to bounce (`shutdown`/`no shutdown`) an err-disabled/suspended interface after fixing the mismatch."
+            ],
+            "grading_instructions": "Verify `show etherchannel summary` reports `Po1(SU)` with `Gi0/1(P) Gi0/2(P) Gi0/3(P)` and zero `(s)`, `(I)`, or `err-disabled` ports."
+          }
+        },
+        {
+          "id": "5.5-lab-2",
+          "title": "Optimize and Test EtherChannel Load-Balancing Hashing",
+          "difficulty": "Foundation",
+          "scenario": "Switch S1 connects to Router R1 via a 4-link Layer 2 EtherChannel (`Port-channel 1`). Because S1 currently uses `src-mac` hashing, all return traffic from R1 hashes onto a single link. Reconfigure S1's global EtherChannel load-balancing method to include L3 IP and L4 port entropy and verify flow distribution with IOS test commands.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.1.10.10)\"] --> S1[\"S1 (Po1 Load-Balance Hash)\"]\n    PC2[\"PC2 (10.1.10.11)\"] --> S1\n    S1 -->|\"Gi0/1 - Gi0/4 (4x 1G Po1)\"| R1[\"R1 (Gateway 10.1.10.1)\"]",
+          "task_requirements": [
+            "Inspect the current global EtherChannel load-balancing algorithm on S1.",
+            "Configure S1 to load-balance using `src-dst-mixed-ip-port` (or `src-dst-ip` if platform lacks L4 port hashing).",
+            "Verify the active algorithm and test two distinct IP/port flows across `Port-channel 1` using `test etherchannel load-balance`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "port-channel load-balance src-dst-mixed-ip-port",
+              "end",
+              "test etherchannel load-balance interface port-channel 1 ip 10.1.10.10 172.16.50.10",
+              "test etherchannel load-balance interface port-channel 1 ip 10.1.10.11 172.16.50.10"
+            ],
+            "required_syntax_elements": [
+              "port-channel load-balance",
+              "src-dst",
+              "test etherchannel load-balance interface port-channel 1"
+            ],
+            "verification_commands": [
+              "show etherchannel load-balance",
+              "test etherchannel load-balance interface port-channel 1 ip 10.1.10.10 172.16.50.10",
+              "show interfaces Port-channel 1 etherchannel"
+            ],
+            "common_mistakes_to_penalize": [
+              "Attempting to configure `port-channel load-balance` inside `interface Port-channel 1` instead of global configuration mode.",
+              "Selecting `src-mac` or `dst-mac` when all traffic traverses a single router MAC address."
+            ],
+            "grading_instructions": "Verify `show etherchannel load-balance` confirms `src-dst-mixed-ip-port` (or `src-dst-ip`) and `test etherchannel load-balance` resolves egress member interfaces cleanly across distinct source IPs."
+          }
+        }
+      ]
+    }
+  ]
+}

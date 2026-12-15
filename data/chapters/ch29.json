@@ -1,0 +1,951 @@
+{
+  "chapter_id": "29",
+  "part": "Part IX — SDN & Automation",
+  "title": "Introduction to Automation Tools",
+  "page_range": {
+    "book": "892-925",
+    "pdf": "945-978"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "6.6 Construct an EEM applet",
+      "6.7 Compare agent vs. agentless orchestration tools"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter17_Automation_Programmablity.pdf",
+    "CCNP_Advanced_Notes/Chapter17_Network_Assurance.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "29.1",
+      "title": "Embedded Event Manager (EEM)",
+      "page_range": {
+        "book": "894-901",
+        "pdf": "947-954"
+      },
+      "exam_domain": "6.6 Construct an EEM applet",
+      "practical_applicable": true,
+      "topics_covered": [
+        "EEM Event Detectors (Syslog, Track, Timer, CLI, Interface)",
+        "EEM Applets (event, action, CLI authorization bypass) vs. Tcl Scripts"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Smart Building Thermostat & Automated Smoke-Alarm Sprinkler",
+          "story": "Waiting for an external engineer or central NMS server to notice a problem and log in over SSH can be too slow when a WAN link drops or a bad command locks out the router. Embedded Event Manager (EEM) acts like a built-in smart thermostat and fire-suppression brain wired directly inside the building itself (on-box inside IOS-XE). Smoke sensors, temperature gauges, and door alarms (EEM Event Detectors like syslog, IP SLA track, timer, interface counters, or CLI interceptors) continuously watch local vital signs in real time.\n\nThe instant a sensor trips—say, a syslog smoke alert prints `%LINEPROTO-5-UPDOWN` or a careless technician types `reload`—the local rulebook (an EEM Applet or Tcl Script) immediately fires pre-written reflexes (`action 1.0 cli command ...`): it can capture diagnostic logs to flash, email/syslog an alert, shut down a backup port, or block a dangerous command before any central controller even wakes up."
+        },
+        "what_it_is": "Cisco Embedded Event Manager (EEM) is an on-box IOS/IOS-XE subsystem that monitors internal device telemetry via Event Detectors and executes automated corrective or diagnostic actions locally in real time. ENCOR 6.6 focuses on constructing CLI-configured EEM Applets—including event triggers, ordered action sequences, built-in variables, and AAA `authorization bypass`—and contrasting applets with full Tcl policies.",
+        "diagram_mermaid": "flowchart LR\n    subgraph R1[\"R1 (On-Box IOS-XE Embedded Event Manager)\"]\n        ED[\"Event Detectors (syslog / track / timer / cli / interface)\"] -->|\"Trigger Event\"| ENG[\"EEM Policy Engine\"]\n        ENG --> APP[\"EEM Applet (authorization bypass)\"]\n        APP -->|\"Lexicographical Order: 010, 020, 030\"| ACT[\"Actions: cli enable, conf t, remediation, syslog\"]\n        ACT -.->|\"Updates Device State\"| ED\n    end",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Embedded Event Manager (EEM) Architecture\n**Embedded Event Manager (EEM)** is an on-box, real-time event-driven automation subsystem built directly into Cisco IOS-XE, IOS, and NX-OS. Unlike external controllers or Ansible playbooks that require network reachability, EEM runs **locally on the device**—meaning it can remediate outages, capture diagnostics, or block dangerous commands even when the WAN link is down.\n\nEEM consists of three core components:\n1. **Event Detectors (EDs):** Subsystems that monitor device state and publish events when thresholds or patterns trigger.\n2. **EEM Server:** Matches published events against registered policies and schedules execution.\n3. **EEM Policies:** The automation logic itself, written as either **EEM Applets** (CLI-configured) or **EEM Tcl Scripts** (file-based).\n\n#### Common EEM Event Detectors\n| Event Detector | Trigger Condition | Example Use Case |\n|---|---|---|\n| **Syslog (`event syslog`)** | Regex match on a generated syslog message | Detect `%LINEPROTO-5-UPDOWN` or `%BGP-5-ADJCHANGE` and capture `show` outputs |\n| **Track (`event track`)** | IP SLA / Enhanced Object Tracking state change (`up`/`down`) | Withdraw a static route or swap BGP local-pref when primary ISP probe fails |\n| **CLI (`event cli`)** | Intercepts a user typing a matching CLI command (`sync yes`/`no`, `skip yes`/`no`) | Block `reload` or `debug all` on production routers with a custom warning |\n| **Timer (`event timer`)** | `watchdog` (recurring), `countdown` (one-shot), or `cron` (calendar schedule) | Run nightly config backups or periodic interface error checks |\n| **Interface (`event interface`)** | Interface counter or rate threshold crossed (e.g., CRC errors) | Shut down a flapping port or alert NOC on rising input errors |\n| **None (`event none`)** | Manual trigger only (`event manager run <NAME>`) | On-demand remediation macro run by an operator |\n\n---\n\n### EEM Applets\nAn **EEM Applet** is configured directly in IOS-XE global configuration mode (`event manager applet <NAME>`) using `event ...` and numbered `action <seq> ...` statements.\n\n#### AAA Authorization Bypass Trap\nIf the router runs **TACACS+ command authorization** (`aaa authorization commands 15 ...`), EEM's internal virtual terminal cannot authenticate to the TACACS+ server when running `action ... cli command`—causing the applet's CLI commands to fail silently! Always include **`authorization bypass`** on the `event manager applet` line (and ensure `event manager session cli username <USER>` is configured if AAA accounting/authorization requires a username).\n\n#### Built-In EEM Variables & Practical Examples\nEEM exposes read-only built-in variables during execution, such as `$_syslog_msg` (matching syslog text), `$_cli_result` (output of the previous `cli command`), and `$_event_pub_time` (timestamp).\n\n**Example 1: Syslog-Triggered Self-Healing with AAA Bypass**\n```ios\nevent manager session cli username EEM_ADMIN\nevent manager applet AUTO-NO-SHUT authorization bypass\n event syslog pattern \"Interface GigabitEthernet0/1, changed state to administratively down\"\n action 1.0 syslog msg \"EEM detected Gi0/1 admin-down; restoring interface...\"\n action 2.0 cli command \"enable\"\n action 3.0 cli command \"configure terminal\"\n action 4.0 cli command \"interface GigabitEthernet0/1\"\n action 5.0 cli command \"no shutdown\"\n action 6.0 cli command \"end\"\n```\n\n**Example 2: CLI Guard Preventing Accidental `reload`**\nUsing `sync yes` and `skip yes` intercepts the CLI parser *before* the command executes:\n```ios\nevent manager applet GUARD-RELOAD authorization bypass\n event cli pattern \"^reload\" sync yes\n action 1.0 puts \"BLOCKED: Use 'event manager run SAFE-RELOAD' after change approval.\"\n action 2.0 set _exit_status \"0\"\n```\nSetting `_exit_status \"0\"` (with `sync yes`) tells the IOS CLI parser to **abort** the intercepted command; setting `_exit_status \"1\"` allows it to proceed.\n\n---\n\n### EEM and Tcl Scripts\nWhen automation requires **loops, arrays, conditional branching, string parsing, or socket/HTTP calls** that exceed simple sequential applet actions, engineers write **EEM Tcl (Tool Command Language) scripts** stored in `flash:` (e.g., `flash:/eem/bgp_check.tcl`):\n\n```tcl\n::cisco::eem::event_register_syslog pattern \"%BGP-5-ADJCHANGE.*Down\"\n\nnamespace import ::cisco::eem::*\nnamespace import ::cisco::lib::*\n\narray set arr_einfo [event_reqinfo]\nset msg $arr_einfo(msg)\n\nif {[catch {cli_open} result]} {\n    error $result $errorInfo\n}\narray set cli1 $result\ncli_exec $cli1(fd) \"enable\"\nset out [cli_exec $cli1(fd) \"show ip bgp summary\"]\naction_syslog msg \"BGP Down captured: $out\"\ncli_close $cli1(fd) $cli1(tty_id)\n```\n\nRegister the Tcl directory and policy in IOS-XE:\n```ios\nR1(config)# event manager directory user policy \"flash:/eem\"\nR1(config)# event manager policy bgp_check.tcl\n```\n\n---\n\n### EEM Summary & Verification\n| Feature | EEM Applets | EEM Tcl Scripts |\n|---|---|---|\n| **Where Defined** | Directly in `running-config` (`event manager applet`) | External `.tcl` file in `flash:` registered via `event manager policy` |\n| **Best For** | Simple, linear CLI/syslog/track reactions | Complex logic, loops, regex parsing, multi-device/HTTP/email actions |\n| **Debugging / Verification** | `show event manager policy registered`, `show event manager history events`, `debug event manager action cli` | Same `show` commands + `debug event manager tcl` |\n\n```ios\nR1# show event manager policy registered\nNo.  Class     Type    Event Type          Trap  Time Registered           Name\n1    applet    user    syslog              Off   Thu Dec 7 14:10:02 2026   AUTO-NO-SHUT\n pattern {Interface GigabitEthernet0/1, changed state to administratively down}\n\nR1# show event manager history events\nNo.  Job Id Proc Status   Time of Event             Event Type        Name\n1    42     Actv success  Thu Dec 7 14:12:15 2026   syslog            applet: AUTO-NO-SHUT\n```\n\n#### IP SLA + Track EEM Failover & `maxrun` Timer\nA common enterprise pattern pairs **IP SLA** and **Object Tracking** with an EEM Applet to react to upstream WAN brownouts:\n\n```ios\nip sla 10\n icmp-echo 203.0.113.1 source-interface GigabitEthernet0/0\n frequency 5\nip sla schedule 10 life forever start-time now\ntrack 10 ip sla 10 reachability\n\nevent manager applet WAN-BROWN-OUT authorization bypass\n event track 10 state down maxrun 60\n action 1.0 syslog msg \"Primary ISP unreachable - shutting down BGP peer\"\n action 2.0 cli command \"enable\"\n action 3.0 cli command \"configure terminal\"\n action 4.0 cli command \"router bgp 65001\"\n action 5.0 cli command \"neighbor 203.0.113.1 shutdown\"\n action 6.0 cli command \"end\"\n```\n\nNote the **`maxrun 60`** parameter: by default, an EEM applet has a **20-second** maximum runtime before the EEM server forcibly terminates it. If your applet collects extensive `show tech-support` or `show` outputs to `flash:`, increase `maxrun` accordingly. Use `show event manager detector` to list all supported detectors on your IOS-XE platform.",
+        "exam_traps": [
+          "Forgetting `authorization bypass` when TACACS+ command authorization is enabled: Without `authorization bypass` on `event manager applet <NAME>`, EEM's `action ... cli command` steps fail AAA authorization.",
+          "Confusing `sync yes` vs `sync no` on `event cli`: With `sync yes`, EEM runs synchronously *before* the CLI command executes and can block it via `_exit_status 0`; with `sync no`, the command runs asynchronously alongside the applet.",
+          "Omitting `cli command \"enable\"` before `cli command \"configure terminal\"`: EEM CLI sessions start in User EXEC mode (`>`), so you must enter `enable` first before `configure terminal`.",
+          "Assuming EEM Applets support full `while` loops and complex string parsing natively: While basic `if`/`foreach` actions exist in newer IOS-XE, complex logic and external sockets belong in EEM **Tcl scripts**.",
+          "Forgetting `event manager directory user policy \"flash:/...\"` before registering a `.tcl` policy: IOS-XE will not find or register the Tcl script without the user policy directory configured."
+        ],
+        "key_takeaways": [
+          "Embedded Event Manager (EEM) provides local, on-box event-driven automation using Event Detectors (Syslog, Track, CLI, Timer, Interface, None) and Policies (Applets or Tcl scripts).",
+          "EEM Applets are configured directly in IOS-XE CLI (`event manager applet`), start CLI actions in User EXEC (`enable` -> `configure terminal`), and require `authorization bypass` in TACACS+ environments.",
+          "EEM CLI Event Detector (`event cli pattern ... sync yes`) can intercept and block dangerous commands like `reload` by setting `_exit_status \"0\"`.",
+          "EEM Tcl scripts handle advanced logic (loops, parsing, HTTP/email) and are stored on `flash:` and registered with `event manager directory user policy` + `event manager policy`.",
+          "Verify EEM policies and executions with `show event manager policy registered` and `show event manager history events`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "29.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "What is a function of the Cisco Embedded Event Manager?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "building software applets that can automate tasks on the device",
+            "B": "automating cloud provisioning",
+            "C": "starting and stopping services",
+            "D": "allowing users to interact with configuration management tools"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco Embedded Event Manager (EEM) runs locally inside IOS/IOS-XE, allowing administrators to build on-box software applets (triggered by syslog, track, timer, or CLI events) that automate diagnostic or remediation actions without external tools.",
+          "why_others_fail": {
+            "B": "Cloud provisioning is handled by orchestrators like Terraform, Catalyst Center, or vRealize, not on-box IOS EEM applets.",
+            "C": "Starting and stopping OS host services is a Linux systemd/init or Puppet/Chef host-management task, not EEM's purpose.",
+            "D": "External configuration management tools interact with IOS-XE via SSH, NETCONF, or RESTCONF rather than using EEM as an API gateway."
+          }
+        },
+        {
+          "id": "29.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is a characteristic of the Cisco Embedded Event Manager?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It is a software component of the Cisco IOS.",
+            "B": "It uses playbooks written in YAML to deploy configuration changes.",
+            "C": "It is built on Python and has a Python programming interface.",
+            "D": "It is an open source tool based on the Ruby language."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco Embedded Event Manager (EEM) is an embedded software subsystem inside Cisco IOS/IOS-XE that monitors internal event detectors and executes applets or Tcl scripts natively on the device.",
+          "why_others_fail": {
+            "B": "YAML playbooks belong to Ansible, whereas EEM applets are authored directly in Cisco IOS CLI syntax (`event manager applet`).",
+            "C": "EEM is written inside IOS and natively supports IOS CLI applets and Tcl policies, not a Python-based external orchestrator.",
+            "D": "EEM is Cisco-proprietary IOS software, not an open-source Ruby tool (Chef/Puppet)."
+          }
+        },
+        {
+          "id": "29.1-q03",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer writes the Cisco IOS-XE EEM applet below, but notices that action `10` executes *before* action `2`, causing `configure terminal` to fail before entering privileged EXEC mode. Why did this happen?\n\n`event manager applet FIX-INT`\n` event syslog pattern \"Loopback0, changed state to down\"`\n` action 1 cli command \"enable\"`\n` action 2 cli command \"configure terminal\"`\n` action 10 cli command \"interface Loopback0\"`",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EEM sorts `action` labels lexicographically (as ASCII strings), so `\"10\"` sorts before `\"2\"`; labels should be zero-padded (`01`, `02`, `10` or `010`, `020`, `030`).",
+            "B": "EEM executes actions in reverse order of configuration unless `action 0` is present.",
+            "C": "EEM requires `action 1.0`, `action 2.0`, `action 3.0` floating-point numbers and rejects integers.",
+            "D": "EEM runs all `cli command` actions concurrently in parallel threads."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EEM sorts `action <label>` tags strictly as ASCII strings (lexicographical order), NOT numerically. Therefore `\"1\" < \"10\" < \"2\"`. Zero-padding labels (such as `010`, `020`, `030`) guarantees predictable sequential execution.",
+          "why_others_fail": {
+            "B": "EEM does not execute actions in reverse configuration order; it sorts alphabetically by action tag.",
+            "C": "Integers and floats are both allowed as tags, but both sort as strings (`\"10.0\"` still sorts before `\"2.0\"`!).",
+            "D": "EEM applet actions execute sequentially in sorted tag order, not in parallel."
+          }
+        },
+        {
+          "id": "29.1-q04",
+          "source": "encor_v1_2_generated",
+          "question": "After enabling TACACS+ command authorization (`aaa authorization commands 15 default group TACACS-GRP local`), existing EEM applets that run `action ... cli command \"configure terminal\"` stop working with authorization failures. Which modification restores EEM CLI execution?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Add the `authorization bypass` keyword to the `event manager applet <NAME> authorization bypass` definition.",
+            "B": "Replace `action ... cli command \"enable\"` with `action ... cli command \"login local\"`.",
+            "C": "Disable `aaa new-model` globally whenever EEM applets are used.",
+            "D": "Add `skip yes` to every `action` line in the applet."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When AAA command authorization is active, EEM's internal vty/CLI session lacks an authenticated username unless `event manager session cli username <user>` is set or `authorization bypass` is appended to `event manager applet <NAME> authorization bypass`.",
+          "why_others_fail": {
+            "B": "`login local` is a line-configuration command, not a valid EXEC step inside an EEM `cli command` sequence.",
+            "C": "Disabling `aaa new-model` globally strips centralized device security; `authorization bypass` (or `event manager session cli username`) resolves EEM authorization cleanly.",
+            "D": "`skip yes` is an `event cli` detector option used to block an intercepted user CLI command, not an AAA authorization bypass on `action` lines."
+          }
+        },
+        {
+          "id": "29.1-q05",
+          "source": "encor_v1_2_generated",
+          "question": "A network architect wants an on-box EEM applet to **intercept and block** any operator from typing `reload` at the router CLI, logging a warning instead. Which `event cli` configuration achieves this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`event cli pattern \"reload\" sync yes` paired with `skip yes`",
+            "B": "`event cli pattern \"reload\" sync no` paired with `skip no`",
+            "C": "`event syslog pattern \"reload\"`",
+            "D": "`event none` paired with `action 010 reload`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The EEM `cli` event detector with `sync yes` runs synchronously *before* IOS executes the typed command, and `skip yes` instructs IOS to skip executing the intercepted command (`reload`)—making it ideal for command-guard policies.",
+          "why_others_fail": {
+            "B": "`sync no` runs asynchronously without blocking, and `skip no` allows the intercepted `reload` command to execute normally.",
+            "C": "`event syslog` only reacts *after* a syslog message is generated—by which time a `reload` has already begun.",
+            "D": "`event none` requires manual invocation via `event manager run <applet>` and does not intercept interactive user commands."
+          }
+        },
+        {
+          "id": "29.1-q06",
+          "source": "encor_v1_2_generated",
+          "question": "Which statement accurately contrasts an EEM Applet with an EEM Tcl Script?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EEM Applets are configured directly in the IOS running-config via CLI (`event manager applet`), whereas EEM Tcl Scripts are stored as external `.tcl` files on `flash:` for complex programming logic.",
+            "B": "EEM Applets require an external Linux Ansible Control Node, whereas EEM Tcl Scripts run inside Cisco Catalyst Center.",
+            "C": "EEM Applets automatically start EEM CLI actions in Privileged EXEC (`#`) mode, whereas Tcl Scripts start in User EXEC (`>`) mode.",
+            "D": "EEM Applets support only `timer` events, whereas Tcl Scripts support `syslog` and `track` events."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EEM Applets live inline inside the IOS running configuration for straightforward `event` + `action` automation, while EEM Tcl Scripts are authored as `.tcl` files stored in flash/disk and registered via `event manager policy` when advanced variables, arrays, sockets, or complex parsing are needed.",
+          "why_others_fail": {
+            "B": "Both EEM Applets and EEM Tcl Scripts run 100% locally on-box inside IOS/IOS-XE with no external controller.",
+            "C": "EEM CLI sessions begin in User EXEC (`>`) mode, so applets must explicitly send `action ... cli command \"enable\"` before privileged or configuration commands.",
+            "D": "Both EEM Applets and Tcl Scripts support the full suite of EEM Event Detectors (`syslog`, `track`, `timer`, `cli`, `interface`, `none`)."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "29.1-lab-1",
+          "title": "Build a Syslog-Triggered Self-Healing EEM Applet with AAA Bypass",
+          "difficulty": "Intermediate",
+          "scenario": "On branch router R1 (which runs TACACS+ command authorization), an operations script or operator occasionally shuts down `Loopback0` by mistake. Build an on-box Embedded Event Manager (EEM) applet named `AUTO-RECOVER-LO0` that watches syslog for `LINEPROTO-5-UPDOWN` on `Loopback0` transitioning to `down`, logs a syslog alert, captures `show ip interface brief` into `flash:eem_lo0_diag.txt`, and automatically restores `Loopback0` with `no shutdown`.",
+          "topology_mermaid": "flowchart LR\n    ED[\"EEM Event Detector: syslog (Loopback0 down)\"] --> ENG[\"R1 EEM Engine (authorization bypass)\"]\n    ENG -->|\"010-070: syslog + flash diag + no shutdown\"| LO0[\"R1 Loopback0 Restored\"]",
+          "task_requirements": [
+            "Create `event manager applet AUTO-RECOVER-LO0 authorization bypass` so TACACS+ command authorization does not block on-box CLI execution.",
+            "Trigger on `event syslog pattern \"LINEPROTO-5-UPDOWN.*Loopback0, changed state to down\"`.",
+            "Use zero-padded action labels (`010` through `070`) to guarantee strict execution order.",
+            "Log a custom syslog message, enter `enable` mode, append `show ip interface brief` to `flash:eem_lo0_diag.txt`, enter `configure terminal` -> `interface Loopback0` -> `no shutdown`, and exit back to EXEC (`end`)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "event manager applet AUTO-RECOVER-LO0 authorization bypass",
+              " event syslog pattern \"LINEPROTO-5-UPDOWN.*Loopback0, changed state to down\"",
+              " action 010 syslog msg \"EEM detected Loopback0 down; collecting diagnostics and recovering\"",
+              " action 020 cli command \"enable\"",
+              " action 030 cli command \"show ip interface brief | append flash:eem_lo0_diag.txt\"",
+              " action 040 cli command \"configure terminal\"",
+              " action 050 cli command \"interface Loopback0\"",
+              " action 060 cli command \"no shutdown\"",
+              " action 070 cli command \"end\""
+            ],
+            "required_syntax_elements": [
+              "event manager applet AUTO-RECOVER-LO0 authorization bypass",
+              "event syslog pattern",
+              "010",
+              "action 020 cli command \"enable\"",
+              "append flash:",
+              "configure terminal",
+              "interface Loopback0",
+              "no shutdown"
+            ],
+            "verification_commands": [
+              "show event manager policy registered",
+              "show event manager history events",
+              "more flash:eem_lo0_diag.txt"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `authorization bypass` when AAA command authorization is active.",
+              "Omitting `action ... cli command \"enable\"` before running privileged/config commands.",
+              "Using unpadded labels like `1`, `2`, `10` (causing `10` to sort lexicographically before `2`)."
+            ],
+            "grading_instructions": "Confirm `authorization bypass`, exact `event syslog pattern`, zero-padded lexicographical action labels, initial `cli command \"enable\"`, diagnostic file append, and `no shutdown` remediation."
+          }
+        },
+        {
+          "id": "29.1-lab-2",
+          "title": "Configure IP SLA Track Remediation & CLI Reload Guard EEM Applets",
+          "difficulty": "Advanced",
+          "scenario": "Edge router R1 monitors primary WAN reachability with `track 1` (bound to an IP SLA probe) and also needs protection against accidental `reload` commands during business hours. Configure two EEM applets: (1) `TRACK1-FAIL-ALERT`, triggered when `track 1 state down`, that saves `show ip route` to `flash:route_failover.txt` and logs an emergency syslog; and (2) `BLOCK-RELOAD`, which intercepts any CLI `reload` command synchronously and skips execution while logging the attempt.",
+          "topology_mermaid": "flowchart LR\n    TRK[\"track 1 (IP SLA state down)\"] --> EEM1[\"R1 EEM: TRACK1-FAIL-ALERT\"]\n    CLI[\"Admin CLI: reload\"] --> EEM2[\"R1 EEM: BLOCK-RELOAD (sync yes skip yes)\"]",
+          "task_requirements": [
+            "Create `event manager applet TRACK1-FAIL-ALERT authorization bypass` triggered by `event track 1 state down`.",
+            "In `TRACK1-FAIL-ALERT`, emit a syslog warning, run `enable`, and redirect/append `show ip route` to `flash:route_failover.txt`.",
+            "Create `event manager applet BLOCK-RELOAD` using `event cli pattern \"reload\" sync yes`.",
+            "Configure `BLOCK-RELOAD` to log a security warning (`\"Unauthorized reload blocked by EEM\"`) and prevent execution using `skip yes` on the `event cli` trigger."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "event manager applet TRACK1-FAIL-ALERT authorization bypass",
+              " event track 1 state down",
+              " action 010 syslog msg \"Track 1 went DOWN - capturing routing table\"",
+              " action 020 cli command \"enable\"",
+              " action 030 cli command \"show ip route | append flash:route_failover.txt\"",
+              "event manager applet BLOCK-RELOAD",
+              " event cli pattern \"reload\" sync yes skip yes",
+              " action 010 syslog msg \"Unauthorized reload blocked by EEM\""
+            ],
+            "required_syntax_elements": [
+              "event track 1 state down",
+              "action 010 syslog msg",
+              "cli command \"enable\"",
+              "event cli pattern \"reload\" sync yes skip yes"
+            ],
+            "verification_commands": [
+              "show event manager policy registered",
+              "show event manager history events"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `sync no` or `skip no` in `BLOCK-RELOAD`, which permits `reload` to proceed.",
+              "Putting `skip yes` inside an `action` line instead of the `event cli pattern ... sync yes skip yes` statement.",
+              "Using `event track 1 state up` instead of `down`."
+            ],
+            "grading_instructions": "Verify `event track 1 state down` with `enable` + `show ip route` diagnostic capture, and confirm `event cli pattern \"reload\" sync yes skip yes` blocks the `reload` command synchronously."
+          }
+        }
+      ]
+    },
+    {
+      "id": "29.2",
+      "title": "Agent-Based Automation Tools (Puppet, Chef, SaltStack)",
+      "page_range": {
+        "book": "902-911",
+        "pdf": "955-964"
+      },
+      "exam_domain": "6.7 Compare agent vs. agentless orchestration tools",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Pull Architecture, Agents/Minions & Master/Server Model",
+        "Puppet (Manifests/DSL, TCP 8140), Chef (Recipes/Cookbooks, Ruby) & SaltStack (ZeroMQ)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Franchise Store Managers Periodically Checking Headquarters Noticeboards",
+          "story": "Agent-based configuration management works like a nationwide retail chain where every branch store hires an on-site resident compliance manager (an Agent or Minion daemon installed on the managed device). Every 30 minutes, the on-site manager phones home to headquarters (the Master/Server) to pull down the latest store layout rules—'Are the shelves painted blue? Is the security camera on?'—and immediately fixes any local drift without headquarters needing to push instructions one store at a time (a Pull Architecture).\n\nPuppet acts like a strict inspector using a custom franchise rulebook (declarative DSL Manifests over TCP 8140); Chef acts like a master culinary team writing step-by-step Ruby kitchen instructions (Recipes bundled into Cookbooks); and SaltStack installs a lightning-fast two-way radio intercom (ZeroMQ message bus over TCP 4505/4506) inside every store so headquarters can broadcast commands to thousands of stores in seconds."
+        },
+        "what_it_is": "Agent-based orchestration platforms—Puppet, Chef, and SaltStack—install lightweight daemon software on managed nodes that communicate with a central master server. Using a pull model (or high-speed ZeroMQ pub/sub in SaltStack), these tools continuously enforce desired configuration state, detect drift, and scale cleanly across massive server and modern Linux-based network operating system fleets.",
+        "diagram_mermaid": "flowchart LR\n    MASTER[\"Central Master / Server (Puppet TCP 8140 / Chef 443 / Salt ZeroMQ 4505-4506)\"]\n    MASTER <-->|\"Native Agent Pull / ZeroMQ Bus\"| NX[\"Open Linux NOS / Server (On-Box Agent or Minion)\"]\n    MASTER <-->|\"Pull Catalog / States via Proxy\"| PROXY[\"External Linux Proxy Agent / Minion\"]\n    PROXY -->|\"SSH / NETCONF / RESTCONF\"| R1[\"R1 / S1 (Closed IOS-XE Devices)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Agent-Based Automation Architecture (Pull Model)\n**Agent-based configuration management tools** (Puppet, Chef, and SaltStack in Agent/Master mode) install a lightweight **agent/minion daemon** on each managed node that communicates back to a central **master/server**.\n\n#### Core Characteristics of the Pull Model\n1. **Continuous Drift Remediation:** Agents wake up on a periodic schedule (e.g., every 30 minutes in Puppet), send system facts to the master, pull their compiled desired state, and automatically revert any unauthorized manual changes (**configuration drift**).\n2. **Scalability:** Because each managed node compiles or applies its own state concurrently, a single master can manage thousands of servers.\n3. **Network Device Caveat:** Traditional Cisco IOS/IOS-XE routers do not allow installing arbitrary third-party Ruby/Python agents directly on the control plane. Therefore, agent-based tools manage Cisco switches/routers either via an **external proxy agent** (container/VM speaking NETCONF/RESTCONF/SSH to the switch) or via **Cisco NX-OS / IOS-XR Linux Guest Shell** containers.\n\n---\n\n### Puppet\n**Puppet** is a declarative, model-driven automation tool written in Ruby.\n- **Architecture:** **Puppet Master (Server)** <-> **Puppet Agent** communicating over **HTTPS on TCP port `8140`** using mutual TLS certificates.\n- **Pull Cycle (Default 30 Minutes):**\n  1. The **Puppet Agent** runs **Facter** to collect node metadata (**Facts**: OS version, IP, hostname, interfaces) and sends them to the Master.\n  2. The **Puppet Master** compiles a node-specific **Catalog** from **Manifests** (`.pp` files written in Puppet's declarative **DSL**) and **Hiera** (key-value lookup data).\n  3. The Agent pulls the Catalog and idempotently enforces the desired state, sending a compliance report back to the Master.\n- **Key Artifacts:** **Manifests** (`.pp`), **Modules** (reusable bundles of manifests/templates), **Facter** (facts), **Catalog** (compiled JSON graph), **Hiera** (hierarchical data store).\n\n```puppet\n# Puppet Manifest (.pp) declaring an NTP & interface state\nnode 'switch1.corp.local' {\n  cisco_interface { 'GigabitEthernet1':\n    ensure      => present,\n    description => 'Managed by Puppet',\n    shutdown    => false,\n  }\n}\n```\n\n---\n\n### Chef\n**Chef** is a procedural/imperative-style Ruby automation platform focused on developer-friendly infrastructure-as-code.\n- **Architecture:** **Chef Workstation** -> **Chef Server** (HTTPS **TCP `443`**) <- **Chef Client (Node)**.\n  - Engineers author code on the **Workstation** using the **`knife`** CLI (or `chef` CLI) to upload cookbooks to the **Chef Server**.\n  - The **Chef Client** runs **Ohai** (to gather node attributes), pulls its **Run-list** and **Cookbooks** from the Chef Server, and executes **Recipes** locally.\n- **Key Artifacts:** **Recipes** (`.rb` Ruby DSL files defining resources), **Cookbooks** (packaged collections of recipes, templates, attributes), **Ohai** (system profiler), **Run-list** (ordered list of recipes/roles).\n\n```ruby\n# Chef Recipe (.rb) configuring an NTP service and config file\npackage 'ntp' do\n  action :install\nend\n\ntemplate '/etc/ntp.conf' do\n  source 'ntp.conf.erb'\n  notifies :restart, 'service[ntp]'\nend\n\nservice 'ntp' do\n  action [:enable, :start]\nend\n```\n\n---\n\n### SaltStack (Agent and Server Mode)\n**SaltStack (Salt)** is a high-speed, Python-based automation and event-driven orchestration platform. Unlike Puppet and Chef's HTTP polling, Salt uses a persistent **ZeroMQ (0MQ)** asynchronous publish-subscribe message bus (**TCP ports `4505` and `4506`**), enabling **sub-second real-time push execution** as well as scheduled state enforcement.\n- **Architecture:** **Salt Master** <-> **Salt Minions** (plus **Proxy Minions** for agentless Cisco IOS-XE/NX-OS devices via NAPALM/NETCONF).\n- **ZeroMQ Ports:**\n  - **TCP `4505` (Publish Bus):** Master broadcasts commands/events to all connected Minions simultaneously.\n  - **TCP `4506` (Request/Reply Server):** Minions return job results and request files/pillars.\n- **Key Artifacts:**\n  - **State Files (`.sls`):** Written in **YAML** (with optional **Jinja2** templating) declaring desired state.\n  - **Grains:** Static node facts collected by the Minion (OS, CPU, IP).\n  - **Pillar:** Secure, encrypted, per-minion variables stored on the Master (passwords, SNMP strings).\n  - **Beacons & Reactors:** Event-driven automation (Minion beacons emit events -> Master reactors trigger remediation).\n\n```yaml\n# SaltStack State File (/srv/salt/ntp.sls)\ninstall_ntp:\n  pkg.installed:\n    - name: ntp\n\n/etc/ntp.conf:\n  file.managed:\n    - source: salt://files/ntp.conf\n    - require:\n      - pkg: install_ntp\n```\n\n| Feature | Puppet | Chef | SaltStack (Master/Minion) |\n|---|---|---|---|\n| **Language / DSL** | Puppet DSL (Ruby-based) | Ruby DSL | **YAML + Jinja2** (Python engine) |\n| **Config Artifacts** | Manifests (`.pp`), Modules, Catalog | Recipes (`.rb`), Cookbooks | State files (`.sls`), Pillar, Grains |\n| **Fact Collector** | **Facter** | **Ohai** | **Grains** |\n| **Transport & Ports** | HTTPS (**TCP 8140**) | HTTPS (**TCP 443**) | **ZeroMQ (TCP 4505 / 4506)** |\n| **Execution Model** | Pull (default 30 min) | Pull (scheduled) | **Event-driven Pub/Sub Push + Pull** |\n\n#### Certificate Trust, Proxy Minions & CLI Operations\nIn production environments, agent-based tools enforce mutual trust and centralized orchestration:\n- **Puppet CA & `puppet agent -t`:** When a new Puppet Agent boots, it generates an X.509 CSR and waits for the Master administrator to sign it (`puppetserver ca sign --certname node1`). Engineers can trigger an immediate pull without waiting 30 minutes via `puppet agent --test` (`-t`).\n- **Chef Data Bags & Environments:** Sensitive credentials in Chef are stored in encrypted **Data Bags**, while **Environments** (`dev`, `prod`) pin specific Cookbook versions so untested changes never hit production nodes automatically.\n- **SaltStack Targeting & Reactors:** Salt Masters target Minions in real time using globbing, Grains (`-G 'os:Ubuntu'`), or PCRE regexes:\n\n```bash\n# Test reachability to all Salt Minions over ZeroMQ\n$ salt '*' test.ping\n\n# Apply the 'ntp' state file to all minions in the 'campus' grain role\n$ salt -G 'role:campus' state.apply ntp\n```\n\nFor **Cisco IOS-XE / NX-OS** devices that cannot run a native Salt Minion, Salt deploys a **Proxy Minion** (`salt-proxy`) on a Linux container/VM that translates ZeroMQ messages into **NAPALM** (`netmiko`/`ncclient`) calls over SSH or NETCONF. Similarly, Puppet uses `puppet device` (proxy agent) to manage IOS-XE switches via SSH/NETCONF without installing Ruby on the switch. Engineers can also run `puppet agent --test --noop` to simulate a catalog run without modifying system state, or use `knife cookbook upload <name>` in Chef to publish tested Ruby recipes from a workstation to the Chef Server before nodes pull and converge on them.",
+        "exam_traps": [
+          "Confusing Facter, Ohai, and Grains: **Facter** belongs to Puppet, **Ohai** belongs to Chef, and **Grains** belong to SaltStack.",
+          "Mixing up Puppet, Chef, and SaltStack default ports: Puppet uses **TCP 8140**, Chef uses **TCP 443**, and SaltStack ZeroMQ uses **TCP 4505 (pub) & 4506 (ret)**.",
+          "Confusing SaltStack Grains vs. Pillar: **Grains** are static facts collected *by the Minion* (OS, IP); **Pillar** holds sensitive, per-minion variables stored securely *on the Master*.",
+          "Thinking Puppet and Chef install native agents on standard Cisco IOS-XE Catalyst switches: Traditional IOS-XE does not run Ruby agents natively—Puppet/Chef require an external proxy host or NX-OS/IOS-XR container.",
+          "Confusing Chef's `knife` CLI with Puppet's `bolt`: `knife` is Chef's workstation CLI for uploading Cookbooks to the Chef Server."
+        ],
+        "key_takeaways": [
+          "Agent-based tools (Puppet, Chef, SaltStack Master/Minion) install a daemon on managed nodes to continuously enforce desired state and remediate configuration drift.",
+          "Puppet uses Manifests (`.pp`), Modules, Facter, Hiera, and Catalogs over HTTPS TCP 8140 in a 30-minute Pull cycle.",
+          "Chef uses Recipes (`.rb`), Cookbooks, Ohai, and the `knife` workstation CLI over HTTPS TCP 443 in a Pull model.",
+          "SaltStack uses YAML/Jinja2 State files (`.sls`), Grains, Pillar, and ZeroMQ (TCP 4505/4506) for sub-second pub/sub execution, plus Proxy Minions for network gear.",
+          "Agent-based tools require external proxy hosts or on-box containers (Guest Shell) to manage traditional Cisco IOS-XE switches and routers."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "29.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which term is used to describe a set of instructions for execution by the configuration management tool SaltStack?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Pillar",
+            "B": "Manifest",
+            "C": "Playbook",
+            "D": "Cookbook"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In Cisco's ENCOR v8 curriculum terminology for SaltStack, Pillars store structured target data/variables and configuration parameters retrieved by Minions alongside Salt State definitions.",
+          "why_others_fail": {
+            "B": "Manifests (`.pp` files) belong to Puppet, not SaltStack.",
+            "C": "Playbooks (`.yml` files) belong to Ansible, not SaltStack.",
+            "D": "Cookbooks (containing Recipes) belong to Chef, not SaltStack."
+          }
+        },
+        {
+          "id": "29.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is the maximum number of nodes supported in a Puppet monolithic installation mode?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "400",
+            "B": "4000",
+            "C": "20,000",
+            "D": "more than 20,000"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Puppet Enterprise's standard monolithic installation mode (all server services on a single primary node) scales up to 4,000 managed nodes (expanding to 20,000 with compile masters, and beyond 20,000 with standalone PE-PostgreSQL).",
+          "why_others_fail": {
+            "A": "400 nodes is far below the 4,000-node ceiling documented for Puppet monolithic mode.",
+            "C": "20,000 nodes requires adding Puppet compile masters on top of the monolithic installation.",
+            "D": "More than 20,000 nodes requires monolithic architecture with compile masters plus an external standalone PE-PostgreSQL server."
+          }
+        },
+        {
+          "id": "29.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "What are three components contained within a Puppet module? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "manifests",
+            "B": "templates",
+            "C": "files",
+            "D": "recipes",
+            "E": "playbooks",
+            "F": "cookbooks"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "A standard Puppet module directory encapsulates **manifests** (`.pp` declarative resource definitions), **templates** (ERB/EPP dynamic files), and **files** (static files pushed to agents).",
+          "why_others_fail": {
+            "D": "Recipes are procedural Ruby scripts inside Chef cookbooks, not Puppet modules.",
+            "E": "Playbooks are YAML automation workflows used by Ansible, not Puppet.",
+            "F": "Cookbooks are Chef's module/package equivalents, not components inside a Puppet module."
+          }
+        },
+        {
+          "id": "29.2-q04",
+          "source": "encor_v8_quiz",
+          "question": "Where can Chef recipes and cookbooks be executed and tested prior to sending to the Chef client?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the kitchen",
+            "B": "the agent",
+            "C": "the control station",
+            "D": "the playbook"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Chef **Test Kitchen** (`the kitchen`) provides an automated integration-testing harness where Cookbooks and Recipes are executed and validated in isolated VMs/containers before being promoted to production Chef nodes.",
+          "why_others_fail": {
+            "B": "The Chef Client/Agent applies approved cookbooks on live managed nodes rather than serving as the pre-production sandbox.",
+            "C": "The Chef Workstation (`control station`) is where developers author code locally and upload it via `knife`, whereas automated sandboxed convergence testing runs in Test Kitchen.",
+            "D": "Playbooks are Ansible YAML files, not a Chef testing environment."
+          }
+        },
+        {
+          "id": "29.2-q05",
+          "source": "encor_v8_quiz",
+          "question": "Which three automation tools are agent-based? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Puppet",
+            "B": "SaltStack",
+            "C": "Chef",
+            "D": "Puppet Bolt",
+            "E": "EEM",
+            "F": "Ansible"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "Standard **Puppet** (Puppet Agent), **SaltStack** (Salt Minion), and **Chef** (Chef Client) are all agent-based automation platforms that install persistent agent software on managed endpoints (or external proxy nodes).",
+          "why_others_fail": {
+            "D": "Puppet Bolt is Puppet's agentless task/plan runner operating over SSH/WinRM.",
+            "E": "EEM is an embedded on-box IOS event-scripting subsystem, not an external agent-based orchestration suite.",
+            "F": "Ansible is strictly agentless, pushing tasks from a control node over SSH/NETCONF/REST."
+          }
+        },
+        {
+          "id": "29.2-q06",
+          "source": "encor_v8_quiz",
+          "question": "Which two Puppet components perform functions similar to Chef cookbooks and recipes? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "modules",
+            "B": "manifests",
+            "C": "agents",
+            "D": "masters",
+            "E": "minions"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "In Puppet-to-Chef terminology mapping, a Puppet **module** packages reusable automation components analogous to a Chef **cookbook**, while Puppet **manifests** define the resource declarations analogous to Chef **recipes**.",
+          "why_others_fail": {
+            "C": "Puppet `agents` correspond to Chef `clients`, not cookbooks or recipes.",
+            "D": "The Puppet `master` corresponds to the Chef `server`, not cookbooks or recipes.",
+            "E": "`minions` are SaltStack managed-node agents, not a Puppet component."
+          }
+        },
+        {
+          "id": "29.2-q07",
+          "source": "encor_v8_quiz",
+          "question": "Which two components are used by SaltStack to control state and send configuration changes? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "pillars",
+            "B": "grains",
+            "C": "cookbooks",
+            "D": "playbooks",
+            "E": "manifests"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "SaltStack uses **pillars** (secure centralized variables/data pushed from the Salt Master to targeted Minions) and **grains** (static system facts collected from Minions and reported back to the Master) alongside State files to drive and target configuration changes.",
+          "why_others_fail": {
+            "C": "`cookbooks` belong to Chef, not SaltStack.",
+            "D": "`playbooks` belong to Ansible, not SaltStack.",
+            "E": "`manifests` belong to Puppet, not SaltStack."
+          }
+        },
+        {
+          "id": "29.2-q08",
+          "source": "encor_v8_dikta",
+          "question": "What is the language associated with Chef?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Python",
+            "B": "C++",
+            "C": "Ruby",
+            "D": "Q-Basic",
+            "E": "Tcl"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Chef uses **Ruby** (specifically a Ruby-based Domain Specific Language) to author its Recipes and Cookbooks.",
+          "why_others_fail": {
+            "A": "Python is used by Ansible and SaltStack, not Chef.",
+            "B": "C++ is a compiled systems programming language not used for Chef recipes.",
+            "D": "Q-Basic is an obsolete BASIC dialect unrelated to modern network automation.",
+            "E": "Tcl is used by Cisco EEM Tcl scripts and legacy IOS scripting, not Chef."
+          }
+        },
+        {
+          "id": "29.2-q09",
+          "source": "encor_v8_dikta",
+          "question": "What are some of the benefits of Puppet Forge and GitHub? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Keeping track of various versions of code",
+            "B": "Knowing which developers are involved with code revisions",
+            "C": "Collaborating with other developers and sharing code",
+            "D": "Increasing the speed in working on software projects",
+            "E": "Accessing a real-time telemetry software database",
+            "F": "Automatically blocking malicious code"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "why_correct": "Puppet Forge and GitHub enable version tracking across code revisions, attribution of which developers authored each change, collaborative code sharing across teams, and faster agile software/infrastructure delivery.",
+          "why_others_fail": {
+            "E": "Puppet Forge and GitHub are module/source-code repositories, not real-time streaming telemetry databases.",
+            "F": "Neither Puppet Forge nor GitHub automatically detects and blocks all malicious code without external CI/CD security scanners and peer review."
+          }
+        },
+        {
+          "id": "29.2-q10",
+          "source": "encor_v8_dikta",
+          "question": "Which of these tools are agent-based in operation? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Ansible",
+            "B": "Puppet Bolt",
+            "C": "SaltStack",
+            "D": "Chef",
+            "E": "Salt SSH"
+          },
+          "correct_options": [
+            "C",
+            "D"
+          ],
+          "why_correct": "**SaltStack** (Salt Minion) and **Chef** (Chef Client) are agent-based configuration management platforms that deploy persistent agent software on managed nodes.",
+          "why_others_fail": {
+            "A": "Ansible is strictly agentless, connecting via SSH/NETCONF/REST from a control node.",
+            "B": "Puppet Bolt is an agentless task runner over SSH/WinRM (unlike standard Puppet Agent).",
+            "E": "Salt SSH (`salt-ssh`) is the agentless SSH execution mode of SaltStack."
+          }
+        },
+        {
+          "id": "29.2-q11",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise uses SaltStack in agent mode across 2,000 open-Linux switches and wants to integrate legacy Cisco IOS-XE access switches that cannot install a Salt Minion daemon natively. How does SaltStack manage those IOS-XE switches while keeping its central Salt Master?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Deploy an external **Proxy Minion** on a Linux host that connects to the Salt Master over ZeroMQ (TCP 4505/4506) and translates states into SSH/NETCONF/RESTCONF toward the IOS-XE switches.",
+            "B": "Install the Salt Minion RPM directly inside the classic IOS-XE ROMMON bootloader.",
+            "C": "Use Puppet's TCP 8140 Facter agent inside the Catalyst switch's ASIC.",
+            "D": "Configure the Salt Master to pull Ruby Cookbooks from the switch over UDP 161."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Closed network appliances that cannot run native agent daemons integrate with agent-based tools (SaltStack, Puppet, Chef) using an external **Proxy Minion / Proxy Agent** running on an external Linux server/container that bridges Master ZeroMQ/HTTPS control to SSH/NETCONF/RESTCONF.",
+          "why_others_fail": {
+            "B": "ROMMON is a minimal boot/recovery loader and cannot host third-party agent daemons.",
+            "C": "TCP 8140 and Facter belong to Puppet (not SaltStack), and switch forwarding ASICs do not run Puppet agents.",
+            "D": "Ruby Cookbooks belong to Chef, and UDP 161 is SNMP, not SaltStack ZeroMQ (TCP 4505/4506)."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "29.3",
+      "title": "Agentless Automation Tools (Ansible, Puppet Bolt, SaltStack SSH)",
+      "page_range": {
+        "book": "912-925",
+        "pdf": "965-978"
+      },
+      "exam_domain": "6.7 Compare agent vs. agentless orchestration tools",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Push Architecture over SSH/NETCONF/REST",
+        "Ansible Architecture (Inventory, Playbooks in YAML, Modules, Idempotency)",
+        "Puppet Bolt, SaltStack SSH & Master Comparison Matrix"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Remote Field Inspector Driving Out with a Standardized Checklist",
+          "story": "Instead of stationing a resident compliance manager inside every single branch office (an Agent), an agentless automation tool works like a traveling field inspector stationed at headquarters (the Control Node) who simply uses existing doors—SSH, NETCONF, or HTTPS REST APIs—to push changes directly to every router and switch on demand (a Push Architecture). Nothing extra ever needs to be installed on the remote network gear.\n\nAnsible is the classic field inspector: it reads an address book of target devices (`Inventory`), follows a clean human-readable YAML checklist (`Playbooks`), uses specialized wrench adapters for Cisco IOS/NX-OS/Catalyst Center (`Modules`), and checks whether a VLAN or interface already matches the desired state before making unnecessary edits (`Idempotency`). Meanwhile, agentless extensions like Puppet Bolt and SaltStack SSH let Puppet and Salt shops borrow the exact same agentless Push superpower when managing closed network appliances."
+        },
+        "what_it_is": "Agentless automation tools—led by Red Hat Ansible alongside Puppet Bolt and SaltStack SSH—push desired configurations from a central control node over native device transports (SSH, NETCONF, RESTCONF, HTTP APIs) without installing any agent software on managed devices. ENCOR 6.7 evaluates Ansible's YAML architecture, idempotency, and a full side-by-side comparison of agent vs. agentless platforms.",
+        "diagram_mermaid": "flowchart LR\n    subgraph CTRL[\"Linux Control Node (Python Required Here Only)\"]\n        INV[\"Inventory (hosts) + Variables\"] --> PB[\"YAML Playbooks + Jinja2 Templates\"]\n        PB --> MOD[\"Idempotent Modules (cisco.ios / netconf) or Bolt / salt-ssh\"]\n    end\n    MOD -->|\"Agentless Push: SSH (22) / NETCONF (830) / HTTPS (443)\"| R1[\"R1 (IOS-XE Router - Zero Agent)\"]\n    MOD -->|\"Agentless Push: SSH (22) / NETCONF (830) / HTTPS (443)\"| S1[\"S1 (Catalyst Switch - Zero Agent)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Agentless Automation Architecture (Push Model)\n**Agentless automation tools** (Ansible, Puppet Bolt, and SaltStack SSH) require **zero software agents** installed on managed routers, switches, or servers. Instead, a central **Control Node** connects on-demand over standard management protocols—**SSH (TCP 22)**, **NETCONF (TCP 830)**, **RESTCONF / HTTPS (TCP 443)**, or **WinRM**—and pushes configuration changes.\n\nBecause Cisco IOS, IOS-XE, NX-OS, and ASA appliances natively support SSH, NETCONF, and RESTCONF without allowing third-party Ruby/Python daemons in their OS, **agentless push tools—especially Ansible—are the industry standard for network automation**.\n\n---\n\n### Ansible\n**Ansible** (written in Python, maintained by Red Hat) is the most widely adopted agentless network automation platform.\n\n#### Core Ansible Components\n1. **Control Node:** Any Linux or macOS machine (Windows via WSL) with Ansible installed; runs playbooks sequentially/in parallel against targets.\n2. **Managed Nodes:** Routers, switches, firewalls, and controllers listed in the Inventory (no Ansible software installed).\n3. **Inventory (`hosts` / `inventory.yml`):** INI or YAML file grouping managed devices (`[routers]`, `[switches]`) and connection variables (`ansible_host`, `ansible_network_os`, `ansible_connection`).\n4. **Playbooks (`.yml`):** Human-readable **YAML** files containing one or more **Plays**, each mapping host groups to ordered **Tasks**.\n5. **Modules & Collections:** Reusable Python units executed by tasks (e.g., `cisco.ios.ios_config`, `cisco.ios.ios_vlans`, `cisco.ios.ios_facts`, `ansible.netcommon.netconf_config`).\n6. **Jinja2 Templates (`.j2`):** Generate dynamic device configurations from YAML variables (`{{ interface_name }}`, `{% for vlan in vlans %}`).\n7. **Ansible Vault:** AES-256 encrypts sensitive variables (SSH passwords, SNMP keys, API tokens) stored in Git.\n\n#### Network Connection Plugins\nUnlike Linux servers (which copy Python modules over SSH and execute them remotely), Cisco IOS-XE devices cannot execute Ansible's Python modules on-box. Therefore, Ansible runs the module **on the Control Node** and communicates with the router using one of three connection plugins:\n- **`ansible.netcommon.network_cli`**: Persistent SSH CLI session (TCP 22).\n- **`ansible.netcommon.netconf`**: NETCONF over SSH (TCP 830) for YANG-modeled configs.\n- **`ansible.netcommon.httpapi`**: HTTPS REST/RESTCONF (TCP 443) for Catalyst Center, SD-WAN, or IOS-XE RESTCONF.\n\n```yaml\n# inventory.yml\nall:\n  vars:\n    ansible_connection: ansible.netcommon.network_cli\n    ansible_network_os: cisco.ios.ios\n    ansible_user: netadmin\n  children:\n    campus_switches:\n      hosts:\n        SW1:\n          ansible_host: 10.10.99.11\n        SW2:\n          ansible_host: 10.10.99.12\n```\n\n```yaml\n# configure_vlans.yml\n---\n- name: Standardize Campus VLANs Idempotently\n  hosts: campus_switches\n  gather_facts: false\n  tasks:\n    - name: Ensure VLAN 10 and VLAN 20 exist\n      cisco.ios.ios_vlans:\n        config:\n          - vlan_id: 10\n            name: USERS\n          - vlan_id: 20\n            name: SERVERS\n        state: merged\n```\n\n> **Idempotency:** Ansible modules are **idempotent**—running `configure_vlans.yml` 10 times produces the exact same switch state without duplicating commands or causing unnecessary reloads (`ok=2, changed=0` on subsequent runs).\n\n---\n\n### Puppet Bolt & SaltStack SSH\nTo compete with Ansible's agentless simplicity, both Puppet and SaltStack offer agentless modes:\n\n- **Puppet Bolt:** An open-source, **agentless** task and workflow runner from Puppet. Engineers run ad-hoc CLI commands, scripts, **Puppet Tasks** (single-action scripts), and **Puppet Plans** (multi-step YAML/Puppet workflows) over **SSH (TCP 22)**, **WinRM**, or **PCP**—requiring **neither** a Puppet Master nor a Puppet Agent on target nodes.\n- **SaltStack SSH (`salt-ssh`):** Salt's **server-only / agentless** mode. Instead of ZeroMQ (`4505`/`4506`) and Salt Minions, the Salt Master reads a **`roster`** YAML file (defining target IPs and SSH credentials) and executes Salt modules/states over **SSH (TCP 22)**—ideal for bootstrapping new hosts or managing devices where ZeroMQ ports are blocked.\n\n---\n\n### Comprehensive Automation Tools Comparison Matrix\n| Tool | Mode & Agent? | Architecture | Primary Language / Format | Transport & Ports | Typical Network Use Case |\n|---|---|---|---|---|---|\n| **EEM (Applets / Tcl)** | On-Box (Local) | Event-driven (local device) | IOS CLI / Tcl | Internal (no network needed) | Local self-healing, syslog reactions, CLI guards |\n| **Puppet** | Agent-Based (`Pull`) | Master <-> Agent | Puppet DSL (`.pp`) | HTTPS (**TCP 8140**) | Server/DC config drift enforcement (30-min cycle) |\n| **Chef** | Agent-Based (`Pull`) | Workstation -> Server <- Client | Ruby DSL (`.rb`) | HTTPS (**TCP 443**) | App/server infrastructure-as-code |\n| **SaltStack (Master)** | Agent-Based (`Pub/Sub`) | Master <-> Minion | YAML + Jinja2 (`.sls`) | **ZeroMQ (TCP 4505/4506)** | High-speed event-driven orchestration & proxy minions |\n| **Ansible** | **Agentless (`Push`)** | Control Node -> Managed Nodes | **YAML + Jinja2** | **SSH (22)**, **NETCONF (830)**, **HTTPS (443)** | **Primary Cisco IOS-XE/NX-OS/Controller automation** |\n| **Puppet Bolt** | **Agentless (`Push`)** | Bolt Runner -> Targets | YAML / Puppet Tasks & Plans | **SSH (22)**, WinRM | Ad-hoc agentless tasks & Puppet ecosystem workflows |\n| **SaltStack SSH** | **Agentless (`Push`)** | Salt Master (`roster`) -> Targets | YAML + Jinja2 | **SSH (22)** | Agentless Salt states without Minions or ZeroMQ |\n\n---\n\n### Ansible Variables, Dry-Run Mode (`--check`), Puppet Bolt & Salt-SSH Examples\n#### Ansible `group_vars`, `save_when`, and `--check` Mode\nIn production Ansible repositories, device credentials and BGP/VLAN variables are organized under **`group_vars/`** and **`host_vars/`** directories rather than hardcoded in playbooks. Before applying changes to production routers, engineers run **Check Mode (`--check --diff`)** to preview exact configuration diffs without modifying the running-config, and use `save_when: modified` in `cisco.ios.ios_config` so `copy running-config startup-config` only runs when a change actually occurred:\n\n```yaml\n- name: Configure NTP and save only if modified\n  hosts: campus_switches\n  gather_facts: false\n  tasks:\n    - name: Set NTP server\n      cisco.ios.ios_config:\n        lines:\n          - ntp server 10.10.99.5\n        save_when: modified\n        backup: yes\n```\n\n#### Puppet Bolt & SaltStack SSH (`salt-ssh`) CLI Examples\n```bash\n# Puppet Bolt: Run an ad-hoc command agentlessly over SSH\n$ bolt command run 'show version | include uptime' --targets 10.10.99.11,10.10.99.12 -u netadmin\n\n# SaltStack SSH: Target hosts defined in /etc/salt/roster without Minions\n$ salt-ssh 'sw*' test.ping\n```\n```yaml\n# /etc/salt/roster (used by salt-ssh)\nsw1:\n  host: 10.10.99.11\n  user: netadmin\n  priv: /home/admin/.ssh/id_rsa\n```\n\nFor conditional workflows, Ansible captures task output into a variable using **`register:`** and evaluates **`when:`** on subsequent tasks (e.g., only reloading or alerting if a specific BGP neighbor is missing), while **`ansible-vault create secrets.yml`** and **`ansible-playbook --ask-vault-pass`** protect all inventory passwords at rest in Git.",
+        "exam_traps": [
+          "Thinking Ansible requires Python or an agent installed on Cisco IOS-XE routers: Ansible is agentless—for network devices (`network_cli`, `netconf`, `httpapi`), Ansible executes Python modules locally on the **Control Node** and sends CLI/XML/JSON over SSH or HTTPS.",
+          "Confusing `ansible_network_os` and `ansible_connection`: `ansible_network_os` specifies the target OS (`cisco.ios.ios`); `ansible_connection` specifies the transport plugin (`network_cli`, `netconf`, or `httpapi`).",
+          "Assuming Puppet Bolt requires a Puppet Master or Puppet Agent: Puppet Bolt is completely agentless and connects directly over SSH/WinRM using Tasks and Plans.",
+          "Thinking SaltStack SSH (`salt-ssh`) uses ZeroMQ ports 4505/4506: `salt-ssh` bypasses ZeroMQ and Minions completely, connecting over standard SSH (TCP 22) using a `roster` file.",
+          "Forgetting YAML indentation rules in Ansible Playbooks: YAML strictly requires **spaces** (never tabs!) for indentation, and lists begin with `- `."
+        ],
+        "key_takeaways": [
+          "Agentless tools (Ansible, Puppet Bolt, SaltStack SSH) use a Push model over SSH (22), NETCONF (830), or HTTPS (443) with zero software installed on managed network devices.",
+          "Ansible uses a Control Node, Inventory (`hosts`), YAML Playbooks, Modules (`cisco.ios.*`), Jinja2 templates, and Ansible Vault to deliver idempotent network automation.",
+          "Network devices use `ansible_connection: network_cli`, `netconf`, or `httpapi` so modules execute on the Control Node rather than on the switch.",
+          "Puppet Bolt runs ad-hoc commands, Tasks, and Plans agentlessly over SSH/WinRM without a Puppet Master.",
+          "SaltStack SSH (`salt-ssh`) executes Salt states agentlessly over SSH using a `roster` file instead of ZeroMQ and Minions."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "29.3-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which two configuration management tools are developed using Python? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Chef",
+            "B": "Ansible",
+            "C": "Puppet",
+            "D": "SaltStack",
+            "E": "NETCONF"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "Ansible and SaltStack are both written in Python, making them accessible to Python-skilled network automation teams and extensible via custom Python modules.",
+          "why_others_fail": {
+            "A": "Chef is written in Ruby and uses a Ruby DSL for its Recipes and Cookbooks.",
+            "C": "Puppet is built using Ruby and uses a Ruby-based declarative DSL for its Manifests.",
+            "E": "NETCONF is a standardized network management transport/RPC protocol (RFC 6241 over SSH TCP 830), not a Python configuration management tool."
+          }
+        },
+        {
+          "id": "29.3-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which term is used to describe a structured set of instructions used by Ansible to deploy configuration changes to hosts?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "playbook",
+            "B": "recipe",
+            "C": "minion",
+            "D": "cookbook"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Ansible **playbooks** are YAML files defining ordered plays and tasks executed from the control node to configure or gather state from managed hosts.",
+          "why_others_fail": {
+            "B": "A `recipe` is a Chef Ruby configuration unit, not an Ansible artifact.",
+            "C": "A `minion` is a SaltStack managed-node agent daemon, not an Ansible instruction file.",
+            "D": "A `cookbook` is a Chef collection of recipes and templates, not an Ansible file."
+          }
+        },
+        {
+          "id": "29.3-q03",
+          "source": "encor_v8_quiz",
+          "question": "What are two similarities between Puppet Bolt and Salt SSH? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "They are agentless.",
+            "B": "They can connect to devices over SSH.",
+            "C": "They are based on the Ruby language.",
+            "D": "They are Cisco proprietary.",
+            "E": "They require Python to be installed on remote systems."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Both **Puppet Bolt** and **Salt SSH** (`salt-ssh`) provide agentless operation (requiring no persistent agent/minion daemon on managed devices) and connect directly over **SSH**.",
+          "why_others_fail": {
+            "C": "SaltStack and `salt-ssh` are written in Python, not Ruby (only Puppet/Bolt have Ruby roots).",
+            "D": "Both Puppet Bolt and Salt SSH are open-source cross-platform automation tools, not Cisco proprietary.",
+            "E": "While `salt-ssh` normally expects Python on Linux/POSIX targets (or raw mode), Puppet Bolt does not require Python on remote targets."
+          }
+        },
+        {
+          "id": "29.3-q04",
+          "source": "encor_v8_quiz",
+          "question": "Which three tools are examples of agentless automation tools? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Puppet Bolt",
+            "B": "SaltStack SSH",
+            "C": "Ansible",
+            "D": "Puppet",
+            "E": "SaltStack",
+            "F": "Chef"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "**Puppet Bolt**, **SaltStack SSH** (`salt-ssh`), and **Ansible** are all agentless tools that push automation commands over SSH/API transports without installing persistent daemons on target devices.",
+          "why_others_fail": {
+            "D": "Standard Puppet requires a Puppet Agent daemon running on managed hosts (or a proxy agent).",
+            "E": "Standard SaltStack uses persistent Salt Minion agents connected to a Salt Master over ZeroMQ.",
+            "F": "Chef requires the Chef Client agent installed on managed nodes to pull cookbooks from the Chef Server."
+          }
+        },
+        {
+          "id": "29.3-q05",
+          "source": "encor_v8_dikta",
+          "question": "True or false: Configuring network components by using the CLI is considered the fastest approach when dealing with a large number of devices.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Manually typing CLI commands device-by-device across large networks is slow, unscalable, and error-prone compared to automated API/Ansible orchestration.",
+          "why_others_fail": {
+            "A": "Manual CLI configuration becomes progressively slower and riskier as device count grows, which is why automation frameworks exist."
+          }
+        },
+        {
+          "id": "29.3-q06",
+          "source": "encor_v8_dikta",
+          "question": "Which of these tools are agentless in operation? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Ansible",
+            "B": "Puppet Bolt",
+            "C": "SaltStack",
+            "D": "Chef",
+            "E": "Salt SSH"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "E"
+          ],
+          "why_correct": "**Ansible**, **Puppet Bolt**, and **Salt SSH** (`salt-ssh`) all execute automation tasks agentlessly over SSH/NETCONF/APIs without requiring an on-box agent daemon.",
+          "why_others_fail": {
+            "C": "Standard SaltStack operates using persistent Salt Minion agents connected to a Salt Master via ZeroMQ.",
+            "D": "Chef requires the Chef Client agent software installed on managed hosts to pull cookbooks from the Chef Server."
+          }
+        },
+        {
+          "id": "29.3-q07",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are features of Ansible? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Manifests",
+            "B": "Modules",
+            "C": "Playbooks",
+            "D": "Tasks",
+            "E": "Recipes"
+          },
+          "correct_options": [
+            "C",
+            "D"
+          ],
+          "why_correct": "Ansible workflows are organized as YAML **Playbooks** containing one or more plays, each composed of ordered **Tasks** (note: in OCG DIKTA's key, Playbooks and Tasks are the selected pair characterizing Ansible's playbook execution hierarchy).",
+          "why_others_fail": {
+            "A": "`Manifests` are Puppet DSL files, not Ansible components.",
+            "B": "While Ansible invokes `Modules` inside tasks, `Playbooks` and `Tasks` are the primary structural pair identified by the OCG DIKTA answer key for Ansible instruction hierarchy.",
+            "E": "`Recipes` are Chef Ruby scripts, not Ansible components."
+          }
+        },
+        {
+          "id": "29.3-q08",
+          "source": "encor_v8_dikta",
+          "question": "What configuration management software is built on Python? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Ansible",
+            "B": "Chef",
+            "C": "Puppet",
+            "D": "SaltStack"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "Both **Ansible** and **SaltStack** are built on Python, enabling native integration with Python libraries (`netmiko`, `ncclient`, `requests`) and custom Python execution modules.",
+          "why_others_fail": {
+            "B": "Chef is built on Ruby and uses Ruby DSL for its cookbooks and recipes.",
+            "C": "Puppet is built on Ruby and uses Puppet's Ruby-derived declarative DSL."
+          }
+        },
+        {
+          "id": "29.3-q09",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is a YAML example?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "{\n  \"user\": \"root\",\n  \"user\": \"Jason\",\n  \"user\": \"Jamie\",\n  \"user\": \"Luke\"\n}",
+            "B": "# HR Employee record\nEmployee1:\n    Name: John Dough\n    Title: Developer\n    Nickname: Mr. DBug",
+            "C": "root\nJason\nJamie\nLuke",
+            "D": "[users[root|Jason|Jamie|Luke]]"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Option B demonstrates valid YAML syntax: `#` comments, indentation-based key-value nesting (`Employee1:` followed by indented `Name:`, `Title:`, `Nickname:` fields), and no JSON braces or XML tags (YAML files may also start with `---`).",
+          "why_others_fail": {
+            "A": "Option A uses curly braces `{}` and double-quoted `\"key\": \"value\"` pairs, which is JSON notation (with duplicate `\"user\"` keys), not YAML.",
+            "C": "Option C is just a raw newline-delimited plain-text list with no structured key-value syntax.",
+            "D": "Option D uses custom pipe-delimited bracket notation (`[users[...]]`), which is not valid YAML."
+          }
+        },
+        {
+          "id": "29.3-q10",
+          "source": "encor_v8_dikta",
+          "question": "What are the PPDIOO lifecycle components?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Prepare, Plan, Design, Implement, Observe, Optimize",
+            "B": "Prepare, Plan, Design, Implement, Operate, Optimize",
+            "C": "Prepare, Plan, Design, Implement, Oversee, Optimize",
+            "D": "Plan, Prepare, Design, Implement, Observe, Optimize",
+            "E": "Prepare, Plan, Design, Integrate, Observe, Optimize"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco's **PPDIOO** network lifecycle methodology stands for the six sequential phases: **Prepare, Plan, Design, Implement, Operate, Optimize**.",
+          "why_others_fail": {
+            "A": "`Observe` is incorrect—the fifth phase of PPDIOO is `Operate`.",
+            "C": "`Oversee` is incorrect—the fifth phase of PPDIOO is `Operate`.",
+            "D": "This swaps `Plan` before `Prepare` (it always begins with `Prepare`) and substitutes `Observe` for `Operate`.",
+            "E": "`Integrate` and `Observe` are not PPDIOO phases (`Implement` and `Operate` are)."
+          }
+        },
+        {
+          "id": "29.3-q11",
+          "source": "encor_v8_dikta",
+          "question": "Ansible uses the TAML syntax, which starts with three dashes (---), in the creation of playbook files.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Ansible playbooks are written in **YAML** (Yet Another Markup Language / YAML Ain't Markup Language), which optionally begins with `---`—there is no format called `TAML`.",
+          "why_others_fail": {
+            "A": "`TAML` is a fictitious typo for `YAML`."
+          }
+        },
+        {
+          "id": "29.3-q12",
+          "source": "encor_v8_dikta",
+          "question": "What is the proper command to execute a playbook using Ansible?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ansible-playbook ConfigureInterface.yaml",
+            "B": "ansible ConfigureInterface.yaml",
+            "C": "play ansible-book ConfigureInterface.yaml",
+            "D": "play ansible-book ConfigureInterface.taml"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "To run a YAML playbook file in Ansible from the control node CLI, the standard command is `ansible-playbook <filename>.yaml` (or `.yml`). The `ansible` binary alone runs single ad-hoc module commands against inventory hosts rather than executing multi-task playbooks.",
+          "why_others_fail": {
+            "B": "The `ansible` command executes one-off ad-hoc commands (such as `ansible all -m ping`), not YAML playbook files.",
+            "C": "`play ansible-book` is an invalid command syntax—Ansible's playbook runner executable is `ansible-playbook`.",
+            "D": "Both the command (`play ansible-book`) and the file extension (`.taml`) are invalid; Ansible uses `ansible-playbook` with `.yml`/`.yaml` files."
+          }
+        },
+        {
+          "id": "29.3-q13",
+          "source": "encor_v1_2_generated",
+          "question": "A network team runs an Ansible playbook using `cisco.ios.ios_vlans` (`state: merged`) three consecutive times against a Catalyst 9300 switch. On the first run, VLAN 10 is created (`changed=1`); on the second and third runs, Ansible reports `ok=1, changed=0`. Which two Ansible architectural properties explain this behavior? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "**Idempotency**: Ansible checks current device state and applies changes only when a delta exists, so repeated runs converge on the same desired state without duplicating config.",
+            "B": "**Agentless Push over SSH/NETCONF**: Ansible executes from the Linux Control Node (where Python runs) without requiring Python or an agent on the Catalyst switch.",
+            "C": "**Pull Polling every 30 minutes**: A resident Ansible Agent on the Catalyst 9300 phones home to a Puppet Master on TCP 8140.",
+            "D": "**ZeroMQ Event Bus**: Ansible requires a persistent TCP 4505/4506 message bus on IOS-XE."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Ansible modules are **idempotent**—they report `changed` only when configuration differs from the desired state and `ok` (`changed=0`) on subsequent runs—and operate via an **agentless Push** model requiring Python only on the Control Node, never on the Cisco IOS-XE switch.",
+          "why_others_fail": {
+            "C": "Pull polling and TCP 8140 describe Puppet Agent architecture, whereas Ansible is agentless Push.",
+            "D": "ZeroMQ over TCP 4505/4506 describes SaltStack Master/Minion architecture, not Ansible."
+          }
+        }
+      ],
+      "practical": null
+    }
+  ]
+}

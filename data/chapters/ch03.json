@@ -1,0 +1,874 @@
+{
+  "chapter_id": "3",
+  "part": "Part II — Layer 2",
+  "title": "Advanced STP Tuning",
+  "page_range": {
+    "book": "58-79",
+    "pdf": "111-132"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.1.c Configure and verify Spanning Tree enhancements (Root Guard, BPDU Guard)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter3_STP_RSTP_MSTP.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "3.1",
+      "title": "STP Topology Tuning",
+      "page_range": {
+        "book": "59-66",
+        "pdf": "112-119"
+      },
+      "exam_domain": "3.1.c Configure and verify STP enhancements",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Placing the Root Bridge (priority vs. root primary/secondary macros)",
+        "Modifying STP Root Port and Blocked Switch Port Locations (Cost)",
+        "Modifying STP Port Priority (Sender Port-ID Tie-Breaker)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Urban Planner Rigging Headquarters Status and Bridge Tolls",
+          "story": "Left to chance, an access-closet switch with the oldest, lowest MAC address could win the Root Bridge election, forcing core datacenter traffic to detour through a 1G closet link. To engineer deterministic paths, the urban planner pins a low numeric badge (`priority 4096`) onto Core-1 and a slightly higher backup badge (`priority 8192`) onto Core-2—or uses a one-time automated calculator (`root primary`) that peeks at the current lowest badge and undercuts it.\n\nNext, to steer which bridge stays open and which becomes the standby detour, the planner raises the toll price (`spanning-tree cost`) on the backup avenue so downstream intersections choose the cheaper avenue as their Root Port. When two parallel lanes run between the same pair of intersections, the planner adjusts the lane number priority (`port-priority`) on the *upstream* intersection's exit ramp to break the tie deterministically."
+        },
+        "what_it_is": "Default STP elections favor the oldest hardware MAC address, often placing the Root Bridge at the network edge and creating suboptimal Layer 2 forwarding paths aligned poorly with HSRP/VRRP Layer 3 gateways. Engineers deterministically control the active tree by setting explicit bridge priorities (or using Cisco's `root primary`/`root secondary` configuration macros), tuning interface STP path costs, and manipulating upstream sender port priorities for parallel links.",
+        "diagram_mermaid": "flowchart TD\n    S1[\"S1 (Root Primary VLAN 10: Prio 4096)\"] -->|\"Gi0/1 (port-priority 64 - Wins RP)\"| S3[\"S3 (Access Switch)\"]\n    S1 -.->|\"Gi0/2 (port-priority 128 - Tie-Breaker Loser BLK)\"| S3\n    S2[\"S2 (Root Secondary VLAN 10: Prio 28672 / Primary VLAN 20)\"] -->|\"Gi0/1 (VLAN 10 Cost Higher = BLK / VLAN 20 Fwd)\"| S3",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Placing the Root Bridge: Explicit Priority vs. Root Primary/Secondary Macros\n\nDeterministic STP design requires aligning the **STP Root Bridge** with the **First-Hop Redundancy Protocol (HSRP/VRRP) Active Gateway** at the Distribution/Core layer. Leaving default priorities (`32768 + VLAN ID`) allows the oldest switch with the lowest MAC address—often an outdated Access switch—to win the Root election, forcing all campus traffic through suboptimal 1G access uplinks.\n\nCisco IOS-XE provides two methods to configure Bridge Priority (valid values: multiples of **4096** from `0` to `61440`):\n\n1. **Explicit Priority (`spanning-tree vlan <list> priority <0-61440>`)**: Deterministic and static. Best practice is `4096` (or `0`) on the Primary Distribution switch and `8192` (or `4096`) on the Secondary Distribution switch.\n2. **Macro Commands (`root primary` / `root secondary`)**:\n   - `spanning-tree vlan <list> root primary`: A **one-time execution macro** (not a persistent config line). It inspects the current Root Bridge's priority: if the current Root is `> 24576`, it sets local priority to **`24576`**; if the current Root is `<= 24576`, it sets local priority to **`current_root_priority - 4096`** (unless the current root is `0`, in which case it fails).\n   - `spanning-tree vlan <list> root secondary`: Sets local priority statically to **`28672`** (assuming the primary is `24576` or lower).\n\n| Tuning Parameter | Scope | Valid Range / Increments | Where Evaluated in BPDU Tie-Breaker |\n| :--- | :--- | :--- | :--- |\n| **Bridge Priority** | Per-switch / Per-VLAN | `0–61440` (increments of `4096`) | **Step 1**: Lowest Root BID (and Step 3 Sender BID) |\n| **Port Cost (`cost`)** | Per-interface / Per-VLAN | `1–200,000,000` (802.1t) / `1–65535` (short) | **Step 2**: Lowest Cumulative Root Path Cost (RPC) |\n| **Port Priority (`port-priority`)** | Per-interface / Per-VLAN | `0–240` (increments of `16`, default `128`) | **Step 4**: Lowest **Sender** Port ID (`Prio.Nbr`) |\n\n### Modifying STP Root Port and Blocked Switch Port Locations (Path Cost)\n\nWhen a switch has multiple paths to the Root Bridge, changing `spanning-tree [vlan <id>] cost <value>` on an interface alters **Step 2 (Root Path Cost)**:\n- **Modifying Root Port Selection**: Lowering the cost on a local Alternate Blocked port (or raising the cost on the current Root Port) forces the switch to prefer the lower-cost path as its new Root Port.\n- **Modifying Blocked Port on a Horizontal Link**: Raising the cost on an upstream link indirectly raises the advertised RPC of a downstream switch, forcing the horizontal link's Designated/Blocked roles to flip.\n- **Per-VLAN Load Balancing**: By configuring `spanning-tree vlan 10 cost 1000` on `Gi1/0/1` and `spanning-tree vlan 20 cost 1000` on `Gi1/0/2` (or aligning per-VLAN Root Bridges), VLAN 10 forwards on `Gi1/0/1` while VLAN 20 forwards on `Gi1/0/2`.\n\n### Modifying STP Port Priority (Sender Port-ID Tie-Breaker)\n\nWhen two parallel links connect a downstream switch `SW3` to the **same** upstream switch `SW1` (without EtherChannel), both links have identical Root BID, identical RPC, and identical Sender BID. `SW3` breaks the tie using **Step 4: Lowest Sender Port ID (`Priority.PortNumber`)** advertised by `SW1`.\n- **Crucial Rule**: Configuring `spanning-tree port-priority` on `SW3` (the *receiving* switch) has **no effect** on `SW3`'s Root Port selection because `SW3` evaluates the **upstream Sender's Port ID**! You must configure `spanning-tree [vlan <id>] port-priority <0-240>` on **`SW1`'s egress interfaces**.\n- Port priority defaults to **`128`** and must be configured in multiples of **`16`** (`0, 16, 32, ..., 240`, or `64` increments on older Catalyst platforms).\n\n### IOS-XE Configuration & Verification Example\n\n```ios\n! Distribution Switch D1 (Primary Root for VLAN 10, Secondary for VLAN 20)\nspanning-tree vlan 10 priority 4096\nspanning-tree vlan 20 priority 8192\n!\n! Force downstream SW3 to prefer D1 Gi1/0/2 over Gi1/0/1 for VLAN 10 via Port Priority\ninterface GigabitEthernet1/0/2\n spanning-tree vlan 10 port-priority 64\n!\n! On Access Switch SW3: influence Root Port via Cost for VLAN 30\ninterface GigabitEthernet1/0/1\n spanning-tree vlan 30 cost 50000\n```\n\n```text\nSW3# show spanning-tree vlan 10\nVLAN0010\n  Spanning tree enabled protocol rstp\n  Root ID    Priority    4106\n             Address     001e.4a10.0001\n             Cost        20000\n             Port        2 (GigabitEthernet1/0/2)\n  Bridge ID  Priority    32778  (priority 32768 sys-id-ext 10)\n             Address     001e.4a30.0003\n\nInterface           Role Sts Cost      Prio.Nbr Type\n------------------- ---- --- --------- -------- --------------------------------\nGi1/0/1             Altn BLK 20000     128.1    P2p\nGi1/0/2             Root FWD 20000     128.2    P2p\n```\n\n**Diagnostic Notes**:\n- **`Root ID Priority 4106`**: Confirms `D1` (`4096 + 10`) is Root.\n- **`Port 2 (Gi1/0/2)`**: Even though `SW3` shows `Prio.Nbr 128.2` locally (higher local port number than `128.1`), `Gi1/0/2` won the Root Port role because `D1` advertised `Prio.Nbr 64.2` (lower than `128.1`) on its upstream egress port.\n\n### Deep Dive: Aligning STP with FHRP (HSRP/VRRP) and Asymmetric Path Prevention\n\nIn a collapsed-core or three-tier campus, **Layer 2 STP** and **Layer 3 FHRP (HSRP/VRRP/GLBP)** must be co-engineered on the Distribution switches (`D1` and `D2`):\n- **Aligned Design**: `D1` is **STP Root Bridge (`priority 4096`)** AND **HSRP Active** for VLAN 10; `D2` is **STP Secondary (`priority 8192`)** AND **HSRP Standby** for VLAN 10. Access switch `SW1` forwards VLAN 10 traffic directly up its Root Port to `D1`, which immediately routes it—zero extra hops across the `D1–D2` peer trunk.\n- **Misaligned Design (Suboptimal Tromboning)**: If `D2` is accidentally elected STP Root while `D1` is HSRP Active, `SW1` blocks its uplink to `D1`, sends all VLAN 10 frames up to `D2`, and `D2` must bridge them horizontally across the `D1–D2` trunk to `D1` for routing—doubling trunk utilization and latency.\n\n### Modifying Blocked Port Placement with Cost vs. Port Priority\n\n| Scenario | Best Tool to Use | Where to Configure |\n| :--- | :--- | :--- |\n| **Two different paths to Root have equal speed** (e.g., 1G via `SW2` vs. 1G via `SW4`) | `spanning-tree [vlan <id>] cost <val>` | On the **local** switch's non-preferred uplink (raise cost) or preferred uplink (lower cost) |\n| **Two parallel links to the SAME upstream switch** (without EtherChannel) | `spanning-tree [vlan <id>] port-priority <0-240>` | On the **upstream** switch's egress interfaces (lower priority wins) |\n| **Controlling which switch wins Root Bridge** | `spanning-tree vlan <id> priority <0-61440>` | Globally on the Primary (`4096`) and Secondary (`8192`) Distribution switches |\n\nRemember that **EtherChannel (LACP/PAgP)** bundles parallel links into a single logical `Port-channel` interface for STP, eliminating the need for `port-priority` tie-breaking while doubling active bandwidth.",
+        "exam_traps": [
+          "Configuring `spanning-tree port-priority` on the *downstream* switch instead of the *upstream* switch: for parallel links to the same upstream neighbor, STP breaks the tie using the **upstream Sender's Port ID**, not the local receiving Port ID.",
+          "Assuming `spanning-tree vlan 10 root primary` prevents a rogue switch with priority `0` from hijacking Root: `root primary` only sets a static priority (`24576` or `current - 4096`) at the moment you press Enter.",
+          "Forgetting to align the STP Root Bridge with the HSRP/VRRP Active router: if Root is on Distribution-1 and Active HSRP is on Distribution-2, all inter-VLAN traffic traverses the Distribution-to-Distribution peer link unnecessarily (suboptimal tromboning).",
+          "Supplying an invalid priority or port-priority increment: Bridge Priority requires multiples of `4096` (`0–61440`) and Port Priority requires multiples of `16` (`0–240` on IOS-XE).",
+          "Modifying `spanning-tree cost` without specifying `vlan <id>` when per-VLAN load balancing is intended: omitting `vlan <id>` changes the port cost for **all** VLANs on that trunk simultaneously."
+        ],
+        "key_takeaways": [
+          "Align the STP Root Bridge with the Active HSRP/VRRP gateway using explicit `spanning-tree vlan <id> priority 4096` (Primary) and `8192` (Secondary).",
+          "`root primary` is a one-time macro (sets `24576` or `current - 4096`); `root secondary` sets `28672`.",
+          "Adjust `spanning-tree [vlan <id>] cost <value>` on an interface to manipulate Step 2 (RPC) for Root Port or Blocked Port placement.",
+          "Adjust `spanning-tree [vlan <id>] port-priority <0-240>` on the **upstream** switch to break Step 4 (Sender Port ID) ties on parallel links.",
+          "Verify Root Bridge ID, local cost, and `Prio.Nbr` with `show spanning-tree vlan <id>`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "3.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "An administrator is troubleshooting a switch and wants to verify if it is a root bridge. What command can be used to do this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "show spanning-tree",
+            "B": "show running-config",
+            "C": "show startup-config",
+            "D": "show vlan"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Issuing 'show spanning-tree' (or 'show spanning-tree root') displays the Root ID, local Bridge ID, and explicitly states 'This bridge is the root' when the switch is the active Root Bridge.",
+          "why_others_fail": {
+            "B": "'show running-config' only shows locally configured STP commands and cannot determine which switch across the Layer 2 domain actually won the Root election.",
+            "C": "'show startup-config' shows saved NVRAM configuration, not operational STP state.",
+            "D": "'show vlan' lists VLANs and access port assignments without any Root Bridge status."
+          }
+        },
+        {
+          "id": "3.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "After the election of the root bridge has been completed, how will switches find the best paths to the root bridge?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Each switch will analyze the sum of the hops to reach the root and use the path with the fewest hops.",
+            "B": "Each switch will analyze the BID of all neighbors to reach the root and use the path through the lowest BID neighbors.",
+            "C": "Each switch will analyze the port states of all neighbors and use the designated ports to forward traffic to the root.",
+            "D": "Each switch will analyze the sum of all port costs to reach the root and use the path with the lowest cost."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Each non-root switch calculates the lowest cumulative Root Path Cost by summing the STP port costs along every path back to the elected Root Bridge and selecting the lowest-cost path as its Root Port.",
+          "why_others_fail": {
+            "A": "STP uses bandwidth-derived port costs rather than hop count; a two-hop 10G path (cost 4) beats a one-hop 100M path (cost 19).",
+            "B": "Neighbor Sender BID is only used as a tie-breaker when two paths have identical cumulative Root Path Cost.",
+            "C": "Neighbors' port states result from the election rather than serving as the path-selection metric."
+          }
+        },
+        {
+          "id": "3.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "What determines which switch becomes the STP root bridge for a given VLAN?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the lowest bridge ID",
+            "B": "the highest priority",
+            "C": "the highest MAC address",
+            "D": "the lowest IP address"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "All switches in a VLAN's broadcast domain compare Bridge IDs (2-byte priority + Extended System ID + 6-byte MAC address), electing the switch with the lowest Bridge ID as the Root Bridge.",
+          "why_others_fail": {
+            "B": "STP elects the LOWEST priority value (e.g., 4096 beats 32768), never the highest.",
+            "C": "If priorities tie, STP selects the LOWEST MAC address, not the highest.",
+            "D": "STP operates strictly at Layer 2 and never inspects IP addresses during Root Bridge elections."
+          }
+        },
+        {
+          "id": "3.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "Which statement is a characteristic of the STP network diameter?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "STP diameters are restricted by convergence times.",
+            "B": "Layer 2 root elections should be optimized by adjusting BPDU timers to match network diameter.",
+            "C": "Using lower bandwidth connections between switches will allow STP to have a larger network diameter.",
+            "D": "Portfast can be used to increase the allowable switched network diameter because it disables the forward delay and maximum age timers."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "STP default timers (Hello 2s, MaxAge 20s, Forward Delay 15s) assume a maximum Layer 2 diameter of 7 hops; larger diameters require tuning timers via 'spanning-tree vlan <id> root primary diameter <2-7>' because convergence timing constrains how far BPDUs can propagate before expiring.",
+          "why_others_fail": {
+            "B": "Adjusting BPDU timers/diameter does not optimize or alter Root Bridge election (which uses Bridge IDs).",
+            "C": "Interface bandwidth determines STP path cost, not the maximum supported hop-count diameter.",
+            "D": "PortFast applies strictly to host-facing edge ports and has no effect on multi-hop inter-switch STP diameter."
+          }
+        },
+        {
+          "id": "3.1-q05",
+          "source": "encor_v8_dikta",
+          "question": "A switch’s STP priority can be configured in increments of ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "1",
+            "B": "256",
+            "C": "2048",
+            "D": "4096"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Because the 12-bit Extended System ID occupies the lower 12 bits of the 16-bit Bridge Priority field (2^12 = 4096), the configurable 4-bit Bridge Priority can only be set in increments of 4096 (0 to 61440).",
+          "why_others_fail": {
+            "A": "Increments of 1 are reserved for the 12-bit Extended System ID (VLAN ID) added automatically by the switch.",
+            "B": "256 is not a valid STP Bridge Priority step (16 is used for Port Priority; 4096 is used for Bridge Priority).",
+            "C": "2048 corresponds to 2^11 and is rejected by Cisco IOS CLI, which requires multiples of 4096."
+          }
+        },
+        {
+          "id": "3.1-q06",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The advertised path cost includes the advertising link’s port cost as part of the configuration BPDU advertisement.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. A switch advertises its own current Root Path Cost inside outgoing Configuration BPDUs; the link's path cost is added on INGRESS by the receiving switch, not on egress by the sender.",
+          "why_others_fail": {
+            "A": "Adding path cost on egress would violate STP calculation rules because asymmetric or mismatched link interfaces require each receiving switch to add its local ingress port cost."
+          }
+        },
+        {
+          "id": "3.1-q07",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The switch port with the lower STP port priority is more preferred.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. Across all STP superiority vectors—Root BID, Root Path Cost, Sender BID, and Sender Port ID (Port Priority . Port Number)—lower numeric values are always preferred.",
+          "why_others_fail": {
+            "B": "Higher port priority values (e.g., 192 vs. default 128 or tuned 64) are less preferred and lose the Root Port tie-breaker."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "3.1-lab-1",
+          "title": "Engineer Deterministic Root Bridge Placement Aligned with FHRP & Per-VLAN Cost Tuning",
+          "difficulty": "Professional",
+          "scenario": "In a 3-switch campus (S1, S2, S3), access switch S3 currently has the lowest MAC address and won the Root Bridge election by default. Align VLAN 10's STP Root with S1 (HSRP Active) and backup Root with S2, and force S3's Gi0/2 uplink toward S1 to be blocked for VLAN 30 by tuning STP path cost.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (HSRP Active / VLAN 10 Root)\"] --- S2[\"S2 (VLAN 10 Secondary)\"]\n  S1 -->|\"Gi0/1\"| S3[\"S3 (Access Switch)\"]\n  S1 -.->|\"Gi0/2 (Higher Cost for VLAN 30)\"| S3",
+          "task_requirements": [
+            "Explicitly set S1 as Root Primary for VLAN 10 (priority 4096) and S2 as secondary (priority 8192) without relying on one-time macros.",
+            "Raise the STP path cost for VLAN 30 on S3 Gi0/2 to 500 so S3 selects its alternate path for VLAN 30.",
+            "Verify Root Bridge ownership and per-VLAN port roles on S1, S2, and S3."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree vlan 10 priority 4096",
+              "spanning-tree vlan 10 priority 8192",
+              "interface GigabitEthernet0/2",
+              "spanning-tree vlan 30 cost 500"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree vlan 10 priority 4096",
+              "spanning-tree vlan 10 priority 8192",
+              "spanning-tree vlan 30 cost 500"
+            ],
+            "verification_commands": [
+              "show spanning-tree vlan 10",
+              "show spanning-tree vlan 30",
+              "show spanning-tree root"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using 'root primary' macro without recognizing it sets static 24576 once rather than deterministic 4096.",
+              "Applying 'spanning-tree cost 500' globally on the interface without 'vlan 30', impacting all VLANs instead of only VLAN 30."
+            ],
+            "grading_instructions": "Confirm explicit multiples of 4096 for Root priority on S1/S2 and per-VLAN cost tuning on S3 Gi0/2."
+          }
+        },
+        {
+          "id": "3.1-lab-2",
+          "title": "Break Parallel-Link STP Ties Using Upstream Sender Port Priority",
+          "difficulty": "Expert",
+          "scenario": "Distribution switch S1 connects to access switch S2 over two parallel 1 Gbps trunks: Gi0/1 and Gi0/2. Both links share identical Root BID, cumulative RPC (4), and Sender BID. Currently, S2 selects Gi0/1 as its Root Port and blocks Gi0/2. Without modifying STP path cost, force S2 to elect Gi0/2 as its Root Port for VLAN 10.",
+          "topology_mermaid": "flowchart LR\n  S1[\"S1 (Upstream Root Bridge)\"] -->|\"Gi0/1 (Default Prio 128)\"| S2[\"S2 (Downstream Switch)\"]\n  S1 -->|\"Gi0/2 (Tuned Prio 64)\"| S2",
+          "task_requirements": [
+            "Identify which switch's port-priority controls the Sender Port-ID tie-breaker between S1 and S2.",
+            "Configure 'spanning-tree vlan 10 port-priority 64' on the correct interface of the UPSTREAM switch (S1 Gi0/2).",
+            "Verify on S2 that Gi0/2 transitions to Root/Forwarding and Gi0/1 moves to Alternate/Blocking for VLAN 10."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "interface GigabitEthernet0/2",
+              "spanning-tree vlan 10 port-priority 64"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree vlan 10 port-priority 64"
+            ],
+            "verification_commands": [
+              "show spanning-tree vlan 10",
+              "show spanning-tree interface GigabitEthernet0/2"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring 'spanning-tree port-priority' on the downstream switch (S2) instead of the upstream BPDU-sending switch (S1).",
+              "Using a port-priority value that is not a multiple of 16 (valid values: 0, 16, 32, ..., 240).",
+              "Changing 'spanning-tree cost' instead of honoring the requirement to break the tie using port-priority."
+            ],
+            "grading_instructions": "Verify the port-priority change (multiple of 16, lower than default 128) is applied specifically on upstream switch S1 Gi0/2 and NOT on downstream S2."
+          }
+        }
+      ]
+    },
+    {
+      "id": "3.2",
+      "title": "Additional STP Protection Mechanisms",
+      "page_range": {
+        "book": "67-72",
+        "pdf": "120-125"
+      },
+      "exam_domain": "3.1.c Root Guard & BPDU Guard (30% Infrastructure)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Root Guard (Root-Inconsistent State)",
+        "STP PortFast (Access & Trunk)",
+        "BPDU Guard (Err-Disable on BPDU Receipt)",
+        "BPDU Filter (Global vs. Interface-Level Behavioral Trap)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "VIP Club Bouncers, Express Lanes, and Soundproof Earplugs",
+          "story": "Think of a flagship campus network as an exclusive venue. **PortFast** is the express turnstile for verified guests (PCs, servers, APs) so they don't wait 30 seconds in a velvet-rope queue. **BPDU Guard** is the zero-tolerance security alarm on those express turnstiles: if a guest suddenly flashes a fake staff radio (any BPDU—even a weak one from a rogue desk switch), the turnstile immediately slams shut (`err-disabled`).\n\nOn inter-switch hallways leading down to branch closets where legitimate junior switches *do* belong, **Root Guard** acts like a regional manager: 'You can trade schedules with us, but the moment you claim to be the CEO (a superior BPDU), we quarantine your doorway (`root-inconsistent`) until you drop the claim.' Meanwhile, **BPDU Filter** is a tricky set of earplugs: globally, it gently stops transmitting on silent express doors but still listens for alarms; per-interface, it welds the earplugs shut—ignoring incoming BPDUs completely and risking catastrophic loops."
+        },
+        "what_it_is": "STP protection mechanisms harden the Layer 2 control plane against rogue switches, unauthorized Root Bridge takeovers, and access-port topology churn. PortFast bypasses Listening/Learning delays on edge ports, BPDU Guard err-disables edge ports upon receiving any BPDU, and Root Guard isolates downstream ports that advertise superior BPDUs into a `root-inconsistent` state. BPDU Filter suppresses BPDU transmission, but behaves very differently when applied globally versus per-interface.",
+        "diagram_mermaid": "flowchart TD\n    S1[\"S1 (Core Root Bridge, Priority 4096)\"] -->|\"Gi0/1 DP (Root Guard Enabled)\"| S2[\"S2 (Access Switch)\"]\n    S2 -.->|\"Superior BPDU from S2 -> S1 Gi0/1 root-inconsistent\"| S1\n    S2 -->|\"Gi0/10 (PortFast + BPDU Guard)\"| PC1[\"PC1 (End Host - Immediate Forwarding)\"]\n    S2 -.->|\"Gi0/11 (PortFast + BPDU Guard: Any BPDU -> err-disabled)\"| ROGUE[\"Rogue Switch (Blocked)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Root Guard\n\n**Root Guard** protects the STP topology from unauthorized or rogue switches claiming the Root Bridge role (for example, a newly connected switch with a lower Bridge Priority).\n- **Placement**: Configured per-interface on **Designated Ports** facing downstream access switches, customer-managed switches, or partner networks (`spanning-tree guard root`). Never configure Root Guard on a Root Port or an Alternate port toward the legitimate Root!\n- **Behavior**: If a superior BPDU arrives on a Root Guard-enabled port, the port immediately transitions to the **`root-inconsistent` (blocking)** state, dropping all user traffic while still listening to BPDUs.\n- **Recovery**: **Automatic**. Once the superior BPDUs stop arriving, the port automatically recovers and transitions back to Forwarding.\n\n### STP PortFast\n\n**STP PortFast** designates an access or server-facing port as an **RSTP Edge port**, allowing it to bypass Listening and Learning and transition **immediately to Forwarding** upon link-up—preventing DHCP/PXE timeouts and suppressing Topology Change Notifications (TCNs).\n- **Access vs. Trunk PortFast**:\n  - `spanning-tree portfast` (or globally `spanning-tree portfast default` for all access ports): Applies **only** to non-trunking access ports.\n  - `spanning-tree portfast trunk` (or `spanning-tree portfast edge trunk` in newer IOS-XE): Required for **VMware ESXi / Hyper-V hypervisors** or IP phones/APs that run 802.1Q trunks without participating in STP.\n- **BPDU Receipt Behavior**: PortFast alone does **not** block BPDUs; if a BPDU arrives on a PortFast port, the port simply **loses its Edge/PortFast operational status** and reverts to normal STP calculations (potentially creating a temporary loop). Therefore, always pair PortFast with **BPDU Guard**.\n\n### BPDU Guard\n\n**BPDU Guard** enforces the boundary of the STP domain by ensuring no switch or rogue BPDU generator can connect to a PortFast edge port.\n- **Placement**: Globally for all PortFast ports (`spanning-tree portfast bpduguard default`) or per-interface (`spanning-tree bpduguard enable`).\n- **Behavior**: Upon receiving **any** BPDU (superior or inferior), the port immediately transitions to **`err-disabled`** (`%SPANTREE-2-BLOCK_BPDUGUARD`), shutting down all traffic.\n- **Recovery**: **Manual** (`shutdown` / `no shutdown`) unless **Errdisable Auto-Recovery** is configured (`errdisable recovery cause bpduguard` and `errdisable recovery interval 300`).\n\n### BPDU Filter (Global vs. Interface-Level Behavioral Trap)\n\n**BPDU Filter** suppresses BPDU transmission/processing, but its behavior differs **dramatically** depending on whether it is configured **globally** or **per-interface**:\n\n| Feature | Placement | Behavior on BPDU Receipt | Recovery | Loop Risk? |\n| :--- | :--- | :--- | :--- | :--- |\n| **Root Guard** | Downstream Designated Ports | Moves port to `root-inconsistent` (Blocking) on **superior** BPDU | Automatic when superior BPDUs stop | Low |\n| **PortFast** | End-host / Hypervisor ports | Loses PortFast/Edge status; runs normal STP | N/A | Moderate (transient loop) |\n| **BPDU Guard** | End-host / PortFast ports | Places port in **`err-disabled`** on **any** BPDU | Manual or `errdisable recovery` | **None** (safest) |\n| **BPDU Filter (Global)** | `spanning-tree portfast bpdufilter default` | **Disables PortFast & BPDU Filter** on that port; runs normal STP | N/A | Low (reverts to STP) |\n| **BPDU Filter (Interface)** | `spanning-tree bpdufilter enable` | **Silently drops ALL incoming AND outgoing BPDUs** | N/A | **SEVERE (disables STP!)** |\n\n> **Critical Exam & Production Warning**: Configuring `spanning-tree bpdufilter enable` at the **interface level** completely blinds STP on that port—it neither sends nor processes BPDUs. If a physical loop is created on that port, a catastrophic broadcast storm will occur!\n\n### IOS-XE Hardening Configuration & Verification\n\n```ios\n! Global Edge Hardening + Auto-Recovery\nspanning-tree portfast default\nspanning-tree portfast bpduguard default\nerrdisable recovery cause bpduguard\nerrdisable recovery interval 300\n!\n! Hypervisor Trunk Port with Edge + BPDU Guard\ninterface GigabitEthernet1/0/15\n description ESXi-Host-01 Trunk\n switchport mode trunk\n switchport trunk allowed vlan 10,20,30\n spanning-tree portfast trunk\n spanning-tree bpduguard enable\n!\n! Downstream Switch Uplink with Root Guard\ninterface GigabitEthernet1/0/24\n description Uplink to Lab Switch\n switchport mode trunk\n spanning-tree guard root\n```\n\n```text\nSW-DIST1# show spanning-tree inconsistentports\nName                 Interface              Inconsistency\n-------------------- ---------------------- ------------------\nVLAN0010             GigabitEthernet1/0/24  Root Inconsistent\n\nNumber of inconsistent ports (segments) in the system : 1\n\nSW-ACC1# show interfaces status err-disabled\nPort      Name               Status       Reason               Err-disabled Vlans\nGi1/0/15  ESXi-Host-01 Trunk err-disabled bpduguard\n```\n\n**Diagnostic Notes**:\n- **`show spanning-tree inconsistentports`**: Lists all ports currently blocked by **Root Guard** (`Root Inconsistent`) or **Loop Guard** (`Loop Inconsistent`).\n- **`show interfaces status err-disabled`** & **`show errdisable recovery`**: Confirms `bpduguard` as the exact err-disable reason and shows the countdown timer if `errdisable recovery` is active.\n\n### Deep Dive: Interaction Matrix Between STP Protection Features\n\nBecause enterprise access switches often combine multiple STP protections, understanding how they interact—and which combinations conflict—prevents silent outages:\n\n1. **PortFast + BPDU Guard (Recommended Standard)**: PortFast brings the user port up in `0s` and suppresses TCNs; BPDU Guard shuts the port down (`err-disabled`) if anyone plugs in a rogue switch or loops two wall jacks together.\n2. **Global BPDU Filter + PortFast (`spanning-tree portfast bpdufilter default`)**: Sends ~10–11 BPDUs at link-up to check for a switch, then stops sending BPDUs. If a BPDU is ever received, it **disables PortFast and BPDU Filter** and runs normal STP. Safe, though **BPDU Guard** is preferred for strict edge enforcement.\n3. **Interface BPDU Filter (`spanning-tree bpdufilter enable`)**: **DANGEROUS.** Drops all incoming and outgoing BPDUs unconditionally. If paired with `bpduguard enable` on the same port, BPDU Filter drops incoming BPDUs *before* BPDU Guard can trigger—leaving the port completely unprotected against loops! Only use Interface BPDU Filter when intentionally isolating two separate administrative STP domains (and never on user access ports).\n4. **Root Guard (`spanning-tree guard root`)**: Placed on **Designated Ports** facing downstream switches or untrusted labs. Unlike BPDU Guard (which triggers on *any* BPDU), Root Guard triggers **only on superior BPDUs**, moving the port to `root-inconsistent` (Blocking) and auto-recovering when superior BPDUs stop.\n\n### Errdisable Auto-Recovery Verification\n\n```text\nSW-ACC1# show errdisable recovery\nErrDisable Reason            Timer Status\n-----------------            --------------\nbpduguard                    Enabled\nudld                         Enabled\n\nTimer interval: 300 seconds\n\nInterfaces that will be enabled at the next timeout:\nInterface      Errdisable reason      Time left(sec)\n---------      -----------------      --------------\nGi1/0/15       bpduguard              248\n```\n\n**Diagnostic Notes**:\n- If `bpduguard` is `Disabled` in `show errdisable recovery`, the port stays `err-disabled` permanently until an engineer resolves the loop and runs `shutdown` / `no shutdown`.",
+        "exam_traps": [
+          "Confusing **Global** BPDU Filter (`spanning-tree portfast bpdufilter default`) with **Interface** BPDU Filter (`spanning-tree bpdufilter enable`): Global BPDU Filter safely disables itself and reverts to normal STP if a BPDU arrives, whereas Interface BPDU Filter drops all inbound/outbound BPDUs and completely disables STP loop protection.",
+          "Configuring `spanning-tree portfast` on a trunk port without adding the `trunk` keyword: `spanning-tree portfast` alone is ignored while a port is in operational trunk mode (`spanning-tree portfast trunk` is required for hypervisors/APs).",
+          "Putting Root Guard on an uplink toward the Core/Root Bridge: Root Guard must ONLY go on **Designated Ports** facing downstream; placing it on a Root or Alternate port causes `root-inconsistent` blocking and isolates the switch.",
+          "Expecting BPDU Guard to auto-recover when the rogue switch is unplugged: unlike Root Guard (which auto-recovers), BPDU Guard puts the port into `err-disabled` until manually bounced (`shut`/`no shut`) or `errdisable recovery cause bpduguard` expires.",
+          "Configuring both `bpduguard enable` and `bpdufilter enable` on the same interface: Interface BPDU Filter drops incoming BPDUs *before* BPDU Guard can inspect them, silently neutralizing BPDU Guard!"
+        ],
+        "key_takeaways": [
+          "Root Guard (`spanning-tree guard root`) blocks superior BPDUs by placing Designated Ports into `root-inconsistent`, and auto-recovers once superior BPDUs cease.",
+          "PortFast (`spanning-tree portfast [trunk]`) transitions edge ports directly to Forwarding and suppresses TCNs.",
+          "BPDU Guard (`spanning-tree portfast bpduguard default` or `bpduguard enable`) immediately err-disables any edge port that receives a BPDU.",
+          "Global BPDU Filter reverts to normal STP upon receiving a BPDU, whereas Interface BPDU Filter (`spanning-tree bpdufilter enable`) drops all BPDUs and risks fatal Layer 2 loops.",
+          "Verify STP protection triggers with `show spanning-tree inconsistentports`, `show interfaces status err-disabled`, and `show errdisable recovery`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "3.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which two concepts relate to a switch port that is intended to have only end devices attached and intended never to be used to connect to another switch? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "bridge ID",
+            "B": "adge port",
+            "C": "extended system ID",
+            "D": "PortFast",
+            "E": "PVST+"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "Cisco's PVST+ 'PortFast' feature and the IEEE 802.1w RSTP 'edge port' designation both describe host-facing ports with no downstream switches attached, enabling immediate transition to Forwarding.",
+          "why_others_fail": {
+            "A": "The Bridge ID (BID) is the 8-byte switch identifier used globally in Root Bridge elections, not a host-port role.",
+            "C": "The Extended System ID embeds the VLAN ID into the switch Bridge ID, unrelated to edge-port forwarding behavior.",
+            "E": "PVST+ is Cisco's per-VLAN STP protocol implementation running across the entire switched fabric, not an edge-only port designation."
+          }
+        },
+        {
+          "id": "3.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which spanning-tree enhancement prevents the spanning-tree topology from changing by blocking a port that receives a superior BPDU?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "BDPU filter",
+            "B": "BPDU guard",
+            "C": "root guard",
+            "D": "PortFast"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Root Guard ('spanning-tree guard root') is enabled on Designated Ports facing downstream switches; if a superior BPDU arrives on that port, Root Guard places the port into 'root-inconsistent' (blocking) until the superior BPDUs cease.",
+          "why_others_fail": {
+            "A": "BPDU Filter suppresses sending BPDUs (and at interface level ignores inbound BPDUs completely), which does not selectively block superior-BPDU root takeovers.",
+            "B": "BPDU Guard err-disables a PortFast edge port upon receiving ANY BPDU (superior or inferior), rather than permitting downstream switches while blocking only superior BPDUs.",
+            "D": "PortFast merely skips Listening/Learning on edge ports and provides no superior-BPDU protection on its own."
+          }
+        },
+        {
+          "id": "3.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "On what switch ports should PortFast be enabled to enhance STP stability?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "all end-user ports",
+            "B": "only ports that attach to a neighboring switch",
+            "C": "all trunk ports that are not root ports",
+            "D": "only ports that are elected as designated ports"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "PortFast should be enabled only on ports connecting directly to end-user devices (PCs, printers, servers, APs) so they avoid the 30s Listening/Learning delay and do not trigger TCNs on host reboots.",
+          "why_others_fail": {
+            "B": "Enabling PortFast on inter-switch links bypasses Listening/Learning and can cause transient Layer 2 bridging loops.",
+            "C": "Non-root inter-switch trunk links can become Designated or Alternate ports in a loop and must undergo normal STP/RSTP convergence (not PortFast).",
+            "D": "Designated ports facing downstream switches must participate in normal STP checks rather than bypassing them with PortFast."
+          }
+        },
+        {
+          "id": "3.2-q04",
+          "source": "encor_v8_quiz",
+          "question": "Which Cisco switch feature ensures that configured switch edge ports do not cause Layer 2 loops if a port is mistakenly connected to another switch?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "BPDU guard",
+            "B": "extended system ID",
+            "C": "PortFast",
+            "D": "PVST+"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "BPDU Guard immediately transitions a PortFast-enabled edge port into the 'err-disabled' state if any BPDU is received, preventing an accidentally patched switch from forming a Layer 2 loop.",
+          "why_others_fail": {
+            "B": "The Extended System ID carries the VLAN number inside the Bridge ID and offers no loop protection on edge ports.",
+            "C": "PortFast alone simply reverts to normal STP if a BPDU arrives—it does not shut down/err-disable the misconnected port.",
+            "D": "PVST+ is the standard per-VLAN spanning-tree protocol and does not err-disable edge ports upon receiving BPDUs."
+          }
+        },
+        {
+          "id": "3.2-q05",
+          "source": "encor_v8_quiz",
+          "question": "What can be implemented to help mitigate the threat of a rogue switch becoming the root bridge in an STP domain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "root guard",
+            "B": "loop guard",
+            "C": "BPDU guard",
+            "D": "Source Guard"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Root Guard protects the planned STP topology by placing any inter-switch port that receives a superior BPDU into the 'root-inconsistent' state, preventing an unauthorized switch from claiming Root Bridge.",
+          "why_others_fail": {
+            "B": "Loop Guard prevents Alternate/Root ports from becoming Forwarding when BPDUs stop arriving on a unidirectional link; it does not block superior BPDUs.",
+            "C": "BPDU Guard protects access/PortFast edge ports from receiving any BPDU, whereas Root Guard specifically enforces Root Bridge placement on switch-facing ports where inferior BPDUs may still be expected.",
+            "D": "IP Source Guard (IPSG) is a DHCP snooping-based Layer 2 IP spoofing defense, unrelated to STP Root Bridge elections."
+          }
+        },
+        {
+          "id": "3.2-q06",
+          "source": "encor_v8_quiz",
+          "question": "What security benefit is gained from enabling BPDU guard on PortFast enabled interfaces?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "preventing rogue switches from being added to the network",
+            "B": "protecting against Layer 2 loops",
+            "C": "enforcing the placement of root bridges",
+            "D": "preventing buffer overflow attacks"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When BPDU Guard is active on PortFast access ports, any rogue or unauthorized switch plugged into a wall jack immediately sends a BPDU, causing the switch to err-disable the port and block the rogue device.",
+          "why_others_fail": {
+            "B": "While BPDU Guard indirectly helps avoid edge loops, its specific security benefit listed for PortFast access ports is preventing unauthorized/rogue switches from joining the L2 topology.",
+            "C": "Enforcing Root Bridge placement across legitimate downstream switch links is the job of Root Guard, not BPDU Guard.",
+            "D": "Buffer overflow attacks target application/OS memory and cannot be mitigated by Layer 2 STP BPDU Guard."
+          }
+        },
+        {
+          "id": "3.2-q07",
+          "source": "encor_v8_quiz",
+          "question": "**35.** **Refer to the exhibit. All edge ports are configured with the spanning-tree portfast command. Host1 is recently connected to port Fa0/1 on switch SW1. Which statement is true about the status of port Fa0/1?**",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod03_01_2020-12-17_144530.jpg",
+          "code_block": null,
+          "options": {
+            "A": "The port will transition into the blocking state.",
+            "B": "The port will transition immediately into the forwarding state.",
+            "C": "The port will transition into the blocking state and then immediately into the forwarding state.",
+            "D": "The port will transition into the blocking state and immediately transition through the listening and learning states."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In the exhibit, Host1 connects to access edge port Fa0/1 on SW1, which has 'spanning-tree portfast' configured. PortFast bypasses the 15s Listening and 15s Learning states and moves Fa0/1 directly into Forwarding.",
+          "why_others_fail": {
+            "A": "A PortFast edge port does not remain in Blocking unless a loop/BPDU Guard violation occurs.",
+            "C": "PortFast transitions directly to Forwarding on link-up without pausing in Blocking.",
+            "D": "Standard non-PortFast ports wait through Listening and Learning; PortFast explicitly skips both states."
+          }
+        },
+        {
+          "id": "3.2-q08",
+          "source": "encor_v8_quiz",
+          "question": "On what switch ports should BPDU guard be enabled to enhance STP stability?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "all PortFast-enabled ports",
+            "B": "only ports that attach to a neighboring switch",
+            "C": "all trunk ports that are not root ports",
+            "D": "only ports that are elected as designated ports"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "BPDU Guard should be enabled on all PortFast-enabled edge ports (either per-interface or globally via 'spanning-tree portfast bpduguard default') so any BPDU arriving at the user edge triggers err-disable.",
+          "why_others_fail": {
+            "B": "Ports attached to neighboring switches MUST exchange BPDUs to prevent loops; enabling BPDU Guard there would err-disable legitimate uplinks.",
+            "C": "Inter-switch trunk ports expect BPDUs from adjacent switches and would immediately err-disable under BPDU Guard.",
+            "D": "Designated Ports facing downstream switches expect BPDUs (e.g., TCNs or neighbor hellos); use Root Guard rather than BPDU Guard on switch-facing DPs."
+          }
+        },
+        {
+          "id": "3.2-q09",
+          "source": "encor_v8_dikta",
+          "question": "What happens to a switch port when a BPDU is received on it when BPDU guard is enabled on that port?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A message syslog is generated, and the BPDU is filtered.",
+            "B": "A syslog message is not generated, and the BPDU is filtered.",
+            "C": "A syslog message is generated, and the port is sent back to a listening state.",
+            "D": "A syslog message is generated, and the port is shut down."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "When BPDU Guard detects an incoming BPDU on a protected port, the switch logs a syslog error (%SPANTREE-2-BLOCK_BPDUGUARD) and immediately shuts down the port into the err-disabled state.",
+          "why_others_fail": {
+            "A": "Silently dropping BPDUs describes BPDU Filter, not BPDU Guard, which enforces err-disable shutdown.",
+            "B": "BPDU Guard neither silently filters BPDUs nor suppresses syslog alerts.",
+            "C": "BPDU Guard does not place the port into Listening; it err-disables the interface completely."
+          }
+        },
+        {
+          "id": "3.2-q10",
+          "source": "encor_v8_dikta",
+          "question": "Enabling root guard on a switch port does what?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Upon receipt of an inferior BPDU, the port is shut down.",
+            "B": "Upon receipt of a superior BPDU, the port is shut down.",
+            "C": "Upon receipt of an inferior BPDU, the BPDU is filtered.",
+            "D": "When the root port is shut down, only authorized designated ports can become root ports."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Root Guard monitors Designated Ports and immediately blocks/disables forwarding ('root-inconsistent' state) upon receiving a superior BPDU that would otherwise force the port to become a Root Port.",
+          "why_others_fail": {
+            "A": "Inferior BPDUs are harmless and allowed normally; Root Guard only reacts to SUPERIOR BPDUs.",
+            "C": "Root Guard does not silently filter inferior BPDUs; it processes them normally while blocking only superior BPDUs.",
+            "D": "Root Guard enforces where the Root Bridge CANNOT sit (blocking superior BPDUs on protected DPs), rather than restricting which DPs can become Root Ports after an election loss."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "3.2-lab-1",
+          "title": "Harden Access Edge and Hypervisor Trunks with PortFast, BPDU Guard, and Auto-Recovery",
+          "difficulty": "Professional",
+          "scenario": "Access switch S1 connects standard PCs on Gi0/1–20 and a VMware ESXi server on an 802.1Q trunk at Gi0/21. Deploy PortFast on both standard access ports and the hypervisor trunk, enable BPDU Guard globally on all PortFast ports, and configure automatic recovery from BPDU Guard err-disable after 120 seconds.",
+          "topology_mermaid": "flowchart LR\n  PC1[\"PC1 (Gi0/1 Access)\"] --> S1[\"S1 (Edge-Hardened Switch)\"]\n  PC2[\"PC2 (ESXi Trunk Gi0/21)\"] --> S1",
+          "task_requirements": [
+            "Enable PortFast and BPDU Guard globally for all access ports on S1.",
+            "Enable 'spanning-tree portfast trunk' specifically on hypervisor port Gi0/21.",
+            "Enable err-disable recovery for bpduguard with a 120-second recovery interval.",
+            "Verify operational PortFast and BPDU Guard status on Gi0/1 and Gi0/21."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree portfast default",
+              "spanning-tree portfast bpduguard default",
+              "errdisable recovery cause bpduguard",
+              "errdisable recovery interval 120",
+              "interface GigabitEthernet0/21",
+              "switchport mode trunk",
+              "spanning-tree portfast trunk"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree portfast default",
+              "spanning-tree portfast bpduguard default",
+              "errdisable recovery cause bpduguard",
+              "errdisable recovery interval 120",
+              "spanning-tree portfast trunk"
+            ],
+            "verification_commands": [
+              "show spanning-tree summary",
+              "show spanning-tree interface GigabitEthernet0/21 portfast",
+              "show errdisable recovery"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting the 'trunk' keyword on Gi0/21, which leaves PortFast inactive on 802.1Q trunk ports.",
+              "Using 'spanning-tree bpdufilter enable' on edge ports, which defeats BPDU Guard."
+            ],
+            "grading_instructions": "Full credit requires global PortFast + BPDU Guard defaults, explicit 'portfast trunk' on the ESXi trunk, and errdisable recovery configured for bpduguard at 120s."
+          }
+        },
+        {
+          "id": "3.2-lab-2",
+          "title": "Enforce Root Guard on Distribution Uplinks and Remediate Interface BPDU Filter",
+          "difficulty": "Expert",
+          "scenario": "Core Root Switch S1 connects to branch switch S2 on Gi0/1 and to access switch S3 on Gi0/2. A junior admin placed 'spanning-tree bpdufilter enable' on S1 Gi0/2, blinding STP and causing a loop when S3 connected back to S2. Meanwhile, S2 is about to be connected by a third-party vendor switch that must NEVER take over as Root Bridge.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (Core Root Bridge)\"] -->|\"Gi0/1 (Root Guard)\"| S2[\"S2 (Untrusted Branch)\"]\n  S1 -->|\"Gi0/2 (Remove Interface BPDU Filter)\"| S3[\"S3 (Access Switch)\"]",
+          "task_requirements": [
+            "Remove hazardous interface-level BPDU Filter from S1 Gi0/2 so normal STP BPDU exchange resumes.",
+            "Enable Root Guard on S1 Gi0/1 facing untrusted branch switch S2.",
+            "Verify Root Guard protection and check for any 'root-inconsistent' ports if S2 advertises a superior BPDU."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "interface GigabitEthernet0/2",
+              "no spanning-tree bpdufilter enable",
+              "interface GigabitEthernet0/1",
+              "spanning-tree guard root"
+            ],
+            "required_syntax_elements": [
+              "no spanning-tree bpdufilter enable",
+              "spanning-tree guard root"
+            ],
+            "verification_commands": [
+              "show spanning-tree inconsistentports",
+              "show spanning-tree interface GigabitEthernet0/1 detail",
+              "show spanning-tree interface GigabitEthernet0/2 detail"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring BPDU Guard instead of Root Guard on S1 Gi0/1 (BPDU Guard would err-disable a legitimate downstream switch trunk).",
+              "Enabling global 'portfast bpdufilter default' on an inter-switch trunk or failing to remove interface-level 'bpdufilter enable'."
+            ],
+            "grading_instructions": "Confirm removal of interface-level BPDU Filter on Gi0/2, placement of 'spanning-tree guard root' on Gi0/1, and verification using 'show spanning-tree inconsistentports'."
+          }
+        }
+      ]
+    },
+    {
+      "id": "3.3",
+      "title": "Problems with Unidirectional Links",
+      "page_range": {
+        "book": "73-76",
+        "pdf": "126-129"
+      },
+      "exam_domain": "3.1.c STP Loop Protection (30% Infrastructure)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Unidirectional Link Failure Mechanics",
+        "STP Loop Guard (Loop-Inconsistent State)",
+        "Unidirectional Link Detection (UDLD Normal vs. Aggressive)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "One-Way Walkie-Talkie Failure at a Drawbridge",
+          "story": "Imagine two drawbridge operators connected by separate transmit and receive walkie-talkie channels (Tx/Rx fiber strands). Bridge Operator B is currently holding his drawbridge closed (Blocking/Alternate) because he hears periodic 'Hold Steady' beacons from Operator A every 2 seconds. Suddenly, Operator B's *receive* wire breaks, while his *transmit* wire still works—so the link stays physically 'up' on both panels.\n\nAfter MaxAge (or 3 Hellos) of silence, Operator B assumes Bridge A collapsed, lowers his drawbridge into **Forwarding**, and begins routing cars across while also sending traffic back over his intact transmit wire—creating a catastrophic one-way loop! **STP Loop Guard** prevents this by locking the silent drawbridge (`loop-inconsistent`) if it unexpectedly stops hearing beacons, while **UDLD** continuously sends two-way echo checks ('Do you hear my ID?') and shuts down the broken fiber altogether."
+        },
+        "what_it_is": "Unidirectional link failures—typically caused by a broken fiber strand or faulty SFP transceiver where one direction transmits while the other stops receiving—leave Layer 1 link-status up while starving STP of incoming BPDUs. Without protection, a blocked Alternate or Root port ages out its stored BPDU and illegally transitions to Forwarding, causing a Layer 2 loop. STP Loop Guard prevents this at the STP layer (`loop-inconsistent`), while Cisco UDLD detects and err-disables unidirectional physical links at Layer 2.",
+        "diagram_mermaid": "flowchart TD\n    S1[\"S1 (Root Bridge)\"] -->|\"Bidirectional Link OK\"| S2[\"S2 (Upstream DP)\"]\n    S1 -->|\"Root Port (Fwd)\"| S3[\"S3 (Downstream Switch)\"]\n    S2 -.->|\"Broken Tx Fiber (No BPDUs reach S3)\"| S3\n    S3 -->|\"Rx Dead / Tx Alive: Loop Guard -> loop-inconsistent, UDLD Aggr -> err-disabled\"| S2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Unidirectional Link Failure Mechanics\n\nA **unidirectional link** occurs when traffic (and BPDUs) can travel in one direction (e.g., Tx -> Rx) but fails in the reverse direction. Common physical causes include:\n- A broken fiber strand (one of the two LC/SC fibers is severed, dirty, or has a failing SFP laser/photodiode).\n- A copper pair fault or misconfigured autonegotiation.\n- A software/ASIC forwarding hang where a switch stops transmitting BPDUs while keeping Layer 1 link-up.\n\n**Why Unidirectional Links Cause STP Loops**: Suppose `SW3` has a Root Port (`Gi1/0/1`) and an Alternate Blocked port (`Gi1/0/2`). If `Gi1/0/2` experiences a unidirectional failure where `SW3` **stops receiving BPDUs** from upstream `SW2` (even though `Gi1/0/2` remains physically `up/up`):\n1. `SW3` waits `Max Age (20s)` (or 3 Hellos = `6s` in RSTP).\n2. Because `Gi1/0/2` stops receiving BPDUs, `SW3` assumes the upstream topology disappeared, promotes `Gi1/0/2` from **Alternate Blocking** to **Designated Forwarding**, and starts transmitting frames out `Gi1/0/2`.\n3. If `Gi1/0/2`'s Tx path to `SW2` is still intact (or both ports forward), a **permanent Layer 2 forwarding loop** is formed!\n\n### STP Loop Guard\n\n**STP Loop Guard** prevents Alternate or Root ports from transitioning to Designated Forwarding when BPDUs unexpectedly stop arriving:\n- **Placement**: Globally (`spanning-tree loopguard default`) or per-interface on **Root and Alternate/Blocked ports** (`spanning-tree guard loop`). **Mutually exclusive** with Root Guard and PortFast on the same port.\n- **Behavior**: If a non-designated (Alternate/Blocked) or Root port stops receiving BPDUs and Max Age / 3-Hello timeout expires, Loop Guard places the port into the **`loop-inconsistent` (blocking)** state instead of promoting it to Designated Forwarding.\n- **Recovery**: **Automatic** as soon as BPDUs resume arriving on the port.\n- **Limitation**: Loop Guard operates at **Layer 2 STP**—it detects missing BPDUs, but does not protect non-STP EtherChannel member links or Layer 1 optical mismatches where bidirectional link-down is desired.\n\n### Unidirectional Link Detection (UDLD): Normal vs. Aggressive\n\n**UDLD (Unidirectional Link Detection)** is a Cisco Layer 2 protocol (using multicast MAC `01:00:0C:CC:CC:CC`, SNAP PID `0x0111`) that exchanges periodic **Hello** packets (default **15 seconds**) containing each port's Device ID and Port ID. Both neighbors must echo back each other's IDs to confirm bidirectional communication:\n\n| Feature / Mode | Loop Guard | UDLD Normal Mode (`udld enable`) | UDLD Aggressive Mode (`udld aggressive`) |\n| :--- | :--- | :--- | :--- |\n| **Layer / Scope** | STP (per-VLAN/instance, Root & Altn ports) | Physical link (fiber default; copper via `udld port`) | Physical link (fiber & copper) |\n| **Detection Trigger** | Missing BPDUs (`Max Age` 20s / `6s` RSTP) | Neighbor echo missing in UDLD Hello (`~45s`) | 8 rapid retries (`1s` each) after Hello loss (`~23s`) |\n| **Action on Failure** | Moves port to `loop-inconsistent` (Blocking) | Logs syslog warning & marks port **undetermined** (does **not** err-disable) | Places port into **`err-disabled`** (`%UDLD-4-UDLD_PORT_DISABLED`) |\n| **Recovery** | **Automatic** when BPDUs return | N/A (port stays up unless other error) | **Manual** (`shutdown`/`no shutdown` or `udld reset` / `errdisable recovery`) |\n\n> **Best Practice**: Deploy **both** **Loop Guard** (for STP-level BPDU loss/software hangs) and **UDLD Aggressive Mode** (for physical fiber/copper unidirectional faults and EtherChannel member protection).\n\n### IOS-XE Configuration & Verification Commands\n\n```ios\n! Global UDLD Aggressive on fiber + Loop Guard default\nudld aggressive\nspanning-tree loopguard default\n!\n! Explicit UDLD Aggressive on a copper trunk (udld aggressive global only covers fiber)\ninterface GigabitEthernet1/0/1\n description Copper Trunk to SW2\n switchport mode trunk\n udld port aggressive\n```\n\n```text\nSW3# show udld GigabitEthernet1/0/1\n\nInterface Gi1/0/1\n---\nPort enable administrative configuration setting: Enabled / in aggressive mode\nPort enable operational state: Enabled / in aggressive mode\nCurrent bidirectional state: Bidirectional\nCurrent operational state: Advertisement\nMessage interval: 15000 ms\nTime out interval: 5000 ms\n\n    Entry 1\n    ---\n    Expiration time: 40000 ms\n    Device ID: 1\n    Current neighbor state: Bidirectional\n    Device name: FOC2110Z0AB\n    Port ID: Gi1/0/1\n    Neighbor echo 1 device: FOC2110Z0CD\n    Neighbor echo 1 port: Gi1/0/1\n\nSW3# show spanning-tree inconsistentports\nName                 Interface              Inconsistency\n-------------------- ---------------------- ------------------\nVLAN0010             GigabitEthernet1/0/2  Loop Inconsistent\n```\n\n**Diagnostic Notes**:\n- **`udld aggressive` vs. `udld port aggressive`**: Global `udld aggressive` enables UDLD Aggressive **only on fiber-optic interfaces**; copper UTP trunks require interface-level `udld port aggressive`.\n- **`Current bidirectional state: Bidirectional`**: Confirms both switches see each other's Device ID and Port ID in `Neighbor echo`. If `Unknown` or `Tx/Rx mismatch` appears in Aggressive mode, the port is err-disabled and can be reset via `udld reset` (or `shut`/`no shut`).\n\n### Deep Dive: UDLD Frame Format, Timers, and Fiber vs. Copper Behavior\n\n**UDLD** operates independently of STP at Layer 2 using Cisco multicast MAC `01:00:0C:CC:CC:CC` (SNAP PID `0x0111`). Each UDLD-enabled port periodically transmits **UDLD Hello** frames containing:\n- **Device ID** (the switch's chassis serial number or base MAC)\n- **Port ID** (e.g., `Gi1/0/1`)\n- **Echo TLVs** listing every neighbor `{Device ID, Port ID}` recently heard on that link\n- **Message Interval** (default **15 seconds**) and **Timeout Interval** (`5 seconds`)\n\n**Why UDLD Aggressive Mode Matters**:\n- In **UDLD Normal Mode (`udld enable`)**, if a fiber strand breaks unidirectionally and UDLD Hellos stop arriving from the neighbor, the switch **only logs a syslog message** and marks the port state as `Undetermined`—it **leaves the port `up/up`**, which can still allow Layer 2 loops or blackholed EtherChannel member links!\n- In **UDLD Aggressive Mode (`udld aggressive` / `udld port aggressive`)**, when neighbor Hellos time out (`~15–45s`), the switch actively sends **8 rapid UDLD probe frames (1 per second)**. If no echo is received after 8 seconds, it **err-disables the port** (`%UDLD-4-UDLD_PORT_DISABLED`), cleanly removing the broken unidirectional link from both STP and EtherChannel.\n\n### Loop Guard vs. UDLD: Why Deploy Both?\n\n| Failure Scenario | Protected by Loop Guard? | Protected by UDLD Aggressive? |\n| :--- | :--- | :--- |\n| **Severed RX fiber strand on an Alternate Blocked port** | **Yes** (`loop-inconsistent` after `6s`/`20s`) | **Yes** (`err-disabled` after ~23s) |\n| **Switch CPU/ASIC bug stops sending BPDUs (link stays up)** | **Yes** (detects missing BPDUs) | **No** (UDLD Hellos may still be echoed) |\n| **Unidirectional link on an active EtherChannel member port** | **No** (Port-channel is a single logical STP port) | **Yes** (err-disables the specific broken member) |",
+        "exam_traps": [
+          "Assuming global `udld aggressive` enables UDLD on copper GigabitEthernet ports: global `udld enable` / `udld aggressive` applies **only to fiber-optic ports**; copper ports require interface-level `udld port [aggressive]`.",
+          "Confusing UDLD Normal Mode with Aggressive Mode: UDLD **Normal** mode only logs a syslog message and marks the port undetermined on unidirectional link loss—it does **not** shut down (`err-disable`) the port to break a loop.",
+          "Configuring Root Guard and Loop Guard on the same interface: they are **mutually exclusive** on the same port (`spanning-tree guard root` vs. `spanning-tree guard loop`); applying one overwrites the other.",
+          "Thinking Loop Guard err-disables a port: Loop Guard places the port into **`loop-inconsistent`** (STP Blocking) and **auto-recovers** when BPDUs return, whereas UDLD Aggressive places the port into **`err-disabled`**.",
+          "Forgetting `udld reset` in privileged EXEC mode: when UDLD Aggressive err-disables a port, you can recover all UDLD-disabled ports with `udld reset` (or `shutdown` / `no shutdown` / `errdisable recovery cause udld`)."
+        ],
+        "key_takeaways": [
+          "Unidirectional links allow traffic in one direction while dropping incoming BPDUs, causing Blocked/Alternate ports to age out and transition to Forwarding (creating L2 loops).",
+          "STP Loop Guard (`spanning-tree loopguard default` or `guard loop`) blocks missing-BPDU ports in `loop-inconsistent` state and auto-recovers when BPDUs return.",
+          "UDLD verifies bidirectional L2 connectivity using Hello echoes (`15s` interval) containing Device ID and Port ID.",
+          "UDLD Normal mode only logs undetermined links; UDLD Aggressive mode sends 8 1-second probes and `err-disables` the port on failure.",
+          "Global `udld aggressive` covers fiber ports only—configure `udld port aggressive` on copper trunks, and verify with `show udld <intf>` and `show spanning-tree inconsistentports`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "3.3-q01",
+          "source": "encor_v8_dikta",
+          "question": "UDLD solves the problem of ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "time for Layer 2 convergence",
+            "B": "a cable sending traffic in only one direction",
+            "C": "corrupt BPDU packets",
+            "D": "flapping network links"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Unidirectional Link Detection (UDLD) detects physical/L2 faults—such as a broken Tx or Rx fiber strand—where traffic passes in only one direction while link status remains up, preventing silent loops and blackholes.",
+          "why_others_fail": {
+            "A": "Fast Layer 2 convergence is solved by RSTP (802.1w), not UDLD.",
+            "C": "Corrupt frames and bad BPDUs are dropped by Layer 2 FCS CRC-32 validation.",
+            "D": "Flapping physical links are mitigated by interface dampening or storm-control/errdisable features, not UDLD."
+          }
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "Distribution switches S1 and S2 connect via redundant fiber trunks to access switch S3, with S3 blocking port Gi0/2 toward S2. A fiber patch fault breaks S2's transmit strand to S3 while S3's transmit strand to S2 remains intact, leaving both interfaces up/up. STP Loop Guard is enabled globally. What happens after BPDUs stop arriving on S3 Gi0/2?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "S3 promotes Gi0/2 to Designated Forwarding, creating a unidirectional Layer 2 loop.",
+            "B": "S3 transitions Gi0/2 into the loop-inconsistent (blocking/discarding) state until BPDUs resume.",
+            "C": "S3 places Gi0/2 into err-disabled state requiring manual 'shutdown' and 'no shutdown'.",
+            "D": "S3 converts Gi0/2 into root-inconsistent state and re-elects S2 as Root Bridge."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "STP Loop Guard monitors non-designated ports (Root and Alternate/Blocked ports). When BPDUs unexpectedly stop arriving on a physically up port, Loop Guard prevents it from aging out to Designated Forwarding and places it into the self-healing 'loop-inconsistent' (blocking) state until BPDUs return.",
+          "why_others_fail": {
+            "A": "Promoting Gi0/2 to Designated Forwarding is the exact failure behavior that occurs WITHOUT Loop Guard enabled.",
+            "C": "Err-disabled shutdown is triggered by UDLD Aggressive or BPDU Guard; STP Loop Guard uses the loop-inconsistent blocking state and auto-recovers.",
+            "D": "'root-inconsistent' is caused by Root Guard receiving a superior BPDU on a Designated Port, not by missing BPDUs on a non-designated port."
+          },
+          "id": "3.3-q02"
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "What is the critical behavioral difference between UDLD Normal mode and UDLD Aggressive mode when an interface stops receiving UDLD echoes from its neighbor while Layer 1 link status remains up?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "UDLD Normal err-disables the port after 15 seconds; UDLD Aggressive logs a warning and keeps the port up.",
+            "B": "UDLD Normal marks the port 'undetermined' and leaves it forwarding; UDLD Aggressive sends 8 rapid echoes (1/sec) and places the port in err-disabled if unanswered.",
+            "C": "UDLD Normal works only on copper UTP ports; UDLD Aggressive works only on 10G/40G fiber ports.",
+            "D": "UDLD Normal detects STP BPDU loss per VLAN; UDLD Aggressive detects superior BPDUs."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Under UDLD Normal mode, if echoes simply time out without an explicit neighbor/port mismatch, the switch marks the link 'undetermined', logs a syslog message, and leaves the port forwarding. UDLD Aggressive transmits 8 echoes at 1-second intervals and err-disables the port if no reply arrives.",
+          "why_others_fail": {
+            "A": "This reverses the two modes: Aggressive err-disables on silent timeout, whereas Normal leaves an undetermined port up.",
+            "C": "Both Normal and Aggressive modes support fiber and copper; the global commands ('udld enable' / 'udld aggressive') apply only to fiber, while copper ports use interface-level 'udld port [aggressive]'.",
+            "D": "UDLD uses its own Layer 2 frames (MAC 0100.0CCC.CCCC) per physical link, independent of STP BPDUs or VLANs."
+          },
+          "id": "3.3-q03"
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "An engineer enters the global command 'udld aggressive' on a Catalyst switch that uses SFP fiber uplinks and 1000BASE-T copper trunks to neighboring switches. Which interfaces are actually protected by UDLD Aggressive mode?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "All fiber and copper trunk interfaces automatically.",
+            "B": "Only fiber-optic interfaces; copper interfaces require interface-level 'udld port aggressive'.",
+            "C": "Only copper interfaces; fiber interfaces ignore global UDLD.",
+            "D": "Only access ports with PortFast enabled."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "On Cisco IOS/IOS-XE, the global commands 'udld enable' and 'udld aggressive' apply ONLY to fiber-optic interfaces. Copper twisted-pair ports must be explicitly enabled per interface with 'udld port [aggressive]'.",
+          "why_others_fail": {
+            "A": "Global UDLD never automatically activates on copper UTP interfaces.",
+            "C": "The exact opposite is true: global UDLD targets fiber ports, while copper requires per-interface configuration.",
+            "D": "UDLD is designed for inter-switch trunks, routed links, and EtherChannels—not host-facing PortFast ports."
+          },
+          "id": "3.3-q04"
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "Why should an engineer avoid enabling both 'spanning-tree guard root' and 'spanning-tree guard loop' on the same switch interface?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Enabling both automatically shuts down the port into err-disabled.",
+            "B": "They are mutually exclusive: Root Guard protects Designated Ports from superior BPDUs, while Loop Guard protects Root/Alternate Ports from missing BPDUs.",
+            "C": "Loop Guard disables Root Guard globally across every VLAN on the switch.",
+            "D": "Root Guard only functions in 802.1D while Loop Guard only functions in MSTP."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Root Guard and Loop Guard protect opposite STP port roles and are mutually exclusive per interface (configuring one overwrites/disables the other on IOS). Root Guard belongs on Designated Ports facing downstream/untrusted switches; Loop Guard belongs on non-designated Root/Alternate ports.",
+          "why_others_fail": {
+            "A": "IOS replaces the previous guard command on the interface rather than err-disabling the port.",
+            "C": "Both features are configured per-port (and Loop Guard optionally globally), without disabling Root Guard on other ports.",
+            "D": "Both Root Guard and Loop Guard are supported across PVST+, Rapid PVST+, and MSTP."
+          },
+          "id": "3.3-q05"
+        },
+        {
+          "id": "3.3-q06",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer runs `udld aggressive` in global configuration mode on a Catalyst 9300 switch. Later, a copper GigabitEthernet trunk (`Gi1/0/1`) experiences a unidirectional failure, but `show udld Gi1/0/1` shows UDLD is disabled. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Global `udld aggressive` only enables UDLD on fiber-optic interfaces; copper interfaces require interface-level `udld port aggressive`",
+            "B": "UDLD is incompatible with 802.1Q trunk ports and only operates on access ports",
+            "C": "UDLD Aggressive requires STP Loop Guard to be disabled before it activates",
+            "D": "Copper GigabitEthernet ports use `udld enable` globally instead of `udld aggressive`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "On Cisco IOS-XE switches, the global `udld enable` and `udld aggressive` commands apply exclusively to fiber-optic ports. Copper UTP ports must be explicitly configured with `udld port` or `udld port aggressive` at the interface level.",
+          "why_others_fail": {
+            "B": "UDLD operates at Layer 2 on both access and 802.1Q trunk links.",
+            "C": "UDLD and STP Loop Guard are complementary and commonly deployed together.",
+            "D": "Both global `udld enable` and global `udld aggressive` apply only to fiber-optic interfaces."
+          }
+        },
+        {
+          "id": "3.3-q07",
+          "source": "encor_v1_2_generated",
+          "question": "What is the key operational difference between STP Loop Guard and UDLD Aggressive Mode when a unidirectional link failure stops BPDUs and UDLD Hellos from arriving on a Blocked Alternate port?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Loop Guard places the port in `err-disabled` requiring manual recovery; UDLD Aggressive places it in `loop-inconsistent`",
+            "B": "Loop Guard places the port in `loop-inconsistent` (auto-recovers when BPDUs return); UDLD Aggressive places the port in `err-disabled`",
+            "C": "Loop Guard only logs a syslog warning; UDLD Aggressive blocks only VLAN 1",
+            "D": "Both Loop Guard and UDLD Aggressive require `udld reset` to restore forwarding"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Loop Guard moves the affected port to `loop-inconsistent` (STP Blocking) and automatically recovers when BPDUs resume, whereas UDLD Aggressive transitions the physical port to `err-disabled` (requiring manual recovery, `udld reset`, or `errdisable recovery`).",
+          "why_others_fail": {
+            "A": "The states are reversed: Loop Guard uses `loop-inconsistent`, and UDLD Aggressive uses `err-disabled`.",
+            "C": "Logging only without blocking describes UDLD Normal mode, not Loop Guard or UDLD Aggressive.",
+            "D": "Only UDLD Aggressive err-disabled ports use `udld reset`; Loop Guard auto-recovers."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "3.3-lab-1",
+          "title": "Deploy STP Loop Guard and UDLD Aggressive Mode Across Fiber and Copper Trunks",
+          "difficulty": "Expert",
+          "scenario": "Distribution switches S1 and S2 connect to access switch S3 via 10G fiber trunks (Gi0/1, Gi0/2) and a 1G copper UTP backup trunk (Gi0/3). To eliminate unidirectional link bridging loops, deploy STP Loop Guard for non-designated switch ports and enable UDLD Aggressive mode across BOTH the fiber and copper trunks.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (Root Bridge)\"] -->|\"Gi0/1 Fiber\"| S3[\"S3 (Access Switch)\"]\n  S2[\"S2 (Distribution)\"] -->|\"Gi0/2 Fiber & Gi0/3 Copper\"| S3",
+          "task_requirements": [
+            "Enable STP Loop Guard globally on S3 (while keeping PortFast enabled on user access ports).",
+            "Enable UDLD Aggressive mode globally on S3 (covering fiber trunks) AND explicitly on copper trunk Gi0/3.",
+            "Verify Loop Guard status, UDLD operational state ('Bidirectional'), and check for 'loop-inconsistent' ports."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree loopguard default",
+              "udld aggressive",
+              "interface GigabitEthernet0/3",
+              "udld port aggressive"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree loopguard default",
+              "udld aggressive",
+              "udld port aggressive"
+            ],
+            "verification_commands": [
+              "show spanning-tree summary",
+              "show spanning-tree inconsistentports",
+              "show udld",
+              "show udld GigabitEthernet0/3"
+            ],
+            "common_mistakes_to_penalize": [
+              "Assuming global 'udld aggressive' enables UDLD on copper UTP port Gi0/3 without 'udld port aggressive'.",
+              "Configuring 'udld enable' (Normal mode) instead of 'udld aggressive', which fails to err-disable on silent unidirectional loss.",
+              "Applying 'spanning-tree guard root' on the same port as Loop Guard."
+            ],
+            "grading_instructions": "Verify global 'spanning-tree loopguard default', global 'udld aggressive' for fiber, and per-interface 'udld port aggressive' specifically on copper port Gi0/3."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1112 @@
+{
+  "chapter_id": "9",
+  "part": "Part III — Routing",
+  "title": "Advanced OSPF",
+  "page_range": {
+    "book": "202-229",
+    "pdf": "255-282"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.2.b Configure simple OSPFv2/v3 environments (multiple normal areas, summarization, filtering)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter5_OSPF.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "9.1",
+      "title": "OSPF Areas & Route Types",
+      "page_range": {
+        "book": "204-208",
+        "pdf": "257-261"
+      },
+      "exam_domain": "3.2.b Multiple normal areas",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Multi-Area Hierarchical Design & Area 0 Backbone",
+        "Area ID Formats & Router Roles (Internal, Backbone, ABR, ASBR)",
+        "OSPF Route Types (O, O IA, O E1/E2, O N1/N2)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Corporate Headquarters and Regional Branch Offices",
+          "story": "Think of a nationwide corporation organized into Regional Branches (Non-Backbone Areas) connected exclusively through Corporate Headquarters (Area 0). Branches are strictly forbidden from mailing routing bulletins directly to one another; every cross-branch memo must pass through a Regional Director (ABR) sitting with one foot inside the branch and one foot inside Headquarters.\n\nThat hub-and-spoke Area 0 rule guarantees branches never pass circular rumors between themselves. Inside a single branch, internal memos carry the stamp `O` (Intra-Area); summaries arriving from Headquarters carry `O IA` (Inter-Area); and outside vendor flyers brought in by a Procurement Liaison (ASBR) are stamped `O E1/E2` (or `O N1/N2` when entering through a restricted NSSA branch)."
+        },
+        "what_it_is": "Multi-area OSPF partitions a large routing domain into a two-tier hierarchy anchored by the mandatory Backbone Area (Area 0) to isolate SPF recalculations and shrink LSDBs. Depending on interface placement and redistribution boundaries, routers assume distinct topological roles (Internal, Backbone, ABR, ASBR) and install routes classified as Intra-Area (`O`), Inter-Area (`O IA`), or External (`O E1/E2`, `O N1/N2`).",
+        "diagram_mermaid": "flowchart LR\n    subgraph A1[\"Area 1 (Non-Backbone)\"]\n        PC1[\"Internal Router (O Intra-Area)\"]\n    end\n    PC1 <-->|\"Type 1/2 LSAs\"| R1[\"R1 (ABR / Backbone Router)\"]\n    subgraph A0[\"Area 0 (Mandatory Backbone)\"]\n        R1 <-->|\"Type 3 Summary (O IA)\"| R2[\"R2 (ABR / Backbone Router)\"]\n    end\n    subgraph A2[\"Area 2 (Non-Backbone)\"]\n        R2 <-->|\"Type 3 Summary + Type 4/5\"| R3[\"R3 (ASBR -> O E1/E2)\"]\n    end",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Multi-Area Hierarchical Design & the Mandatory Area 0 Backbone\nIn a single-area OSPF domain, every router holds an identical Link-State Database (LSDB) containing every Type 1 Router LSA and Type 2 Network LSA across the entire autonomous system. Any link flap forces **every router** to execute a full Dijkstra Shortest Path First (SPF) calculation. Multi-area OSPF resolves this scaling bottleneck by partitioning the network into a **two-tier hierarchy** anchored by the **Backbone Area (Area 0 / `0.0.0.0`)**.\n\n* **Mandatory Area 0 Backbone Rule:** Every non-backbone area **must** attach directly (or logically via an OSPF Virtual Link) to Area 0. All inter-area traffic between two non-backbone areas (for example, Area 1 to Area 2) must traverse Area 0.\n* **Why Area 0 Prevents Inter-Area Routing Loops:** Inside a single area, OSPF operates as a pure Link-State protocol with a complete topological graph. **Between areas, OSPF behaves like a Distance-Vector protocol:** Area Border Routers (ABRs) advertise **Type 3 Summary LSAs** containing only `{prefix, mask, metric}`—stripping out the underlying topological links. Because Distance-Vector advertisements lack full graph visibility, OSPF enforces a loop-free **hub-and-spoke topology** centered on Area 0. Furthermore, per RFC 2328 split-horizon rules, an ABR with an active Area 0 connection will **never** take a Type 3 Summary LSA learned from a non-backbone area and flood it back into Area 0 or another non-backbone area.\n* **Operational Benefits of Multi-Area OSPF:**\n  * **LSDB Size Reduction:** Type 1 and Type 2 LSAs remain strictly inside their originating area, shrinking memory consumption on internal routers.\n  * **SPF Fault Isolation:** When a link flaps in Area 1, only Area 1 routers run a full SPF. Routers in Area 0 and Area 2 only run a **Partial Route Calculation (PRC)** if an ABR withdraws or updates a Type 3 Summary LSA—and if summarization (`area range`) is active, Area 0 and Area 2 perform zero recalculation.\n  * **Hierarchical Summarization & Filtering:** Policy boundaries (`area range` and `area filter-list`) can be enforced cleanly at ABRs.\n\n---\n\n### 2. Area ID Formats & OSPF Router Roles\nAn OSPF **Area ID** is a **32-bit unsigned integer** configurable in either **decimal notation** (`0` to `4294967295`) or **dotted-decimal IPv4-style notation** (`0.0.0.0` to `255.255.255.255`). Cisco IOS normalizes both formats to the same 32-bit value, so `area 0` and `area 0.0.0.0` are identical, and `area 51` equals `area 0.0.0.51`. However, `area 0.0.1.0` equals decimal `256`, **not** `area 1`! Both neighbors on a shared link must agree on the exact 32-bit Area ID in their OSPF Hello packets or the adjacency will fail to form.\n\n| Router Role | Topological Definition | Control-Plane Responsibility & LSDB Scope |\n| :--- | :--- | :--- |\n| **Internal Router** | **All** OSPF-enabled interfaces belong to a **single area** (e.g., all in Area 1). | Maintains a single LSDB for that area; runs full Dijkstra SPF only for that area. |\n| **Backbone Router** | Has **at least one** active OSPF interface in **Area 0**. | Participates in the Area 0 LSDB and transits inter-area traffic between ABRs. |\n| **Area Border Router (ABR)** | Has active OSPF interfaces in **two or more areas**, with **at least one active/up interface in Area 0** (Cisco IOS rule). | Maintains a **separate LSDB per attached area**, executes independent SPF per area, and translates Intra-Area routes into **Type 3 Summary LSAs**. |\n| **Autonomous System Boundary Router (ASBR)** | Injects non-OSPF routes into OSPF via `redistribute` or `default-information originate`. | Originates **Type 5 AS-External LSAs** (or **Type 7 NSSA External LSAs** when inside an NSSA) and sets the `E` bit in its Type 1 Router LSA. |\n\n> **Critical Cisco IOS ABR Rule:** A single router can hold multiple roles simultaneously (for instance, an ABR is always also a Backbone Router, and may also be an ASBR). However, if a router connects Area 1 and Area 2 **without any active/up interface in Area 0**, Cisco IOS does **not** set the ABR `B` bit in its Type 1 Router LSA and refuses to translate Type 3 Summary LSAs between Area 1 and Area 2. Even a Loopback interface placed in Area 0 satisfies the Area 0 attachment requirement.\n\n---\n\n### 3. OSPF Route Types (`O`, `O IA`, `O E1/E2`, `O N1/N2`)\nWhen OSPF installs routes into the Cisco IOS Routing Information Base (RIB), it tags each prefix with a route code reflecting the LSA type and metric calculation model used:\n\n| RIB Code | Route Type | Originating Router / LSA | Metric Calculation & Flooding Scope |\n| :--- | :--- | :--- | :--- |\n| **`O`** | **Intra-Area** | Local Area **Type 1** (Router) & **Type 2** (Network) LSAs | Computed via full Dijkstra SPF inside the local area. Metric = cumulative interface costs to the destination subnet. |\n| **`O IA`** | **Inter-Area** | **ABR** via **Type 3 Summary LSA** | Flooded from Area 0 to non-backbone areas (and vice versa). Total cost = `SPF_cost_to_ABR + Type3_advertised_cost`. |\n| **`O E1`** | **External Type 1** | **ASBR** via **Type 5 AS-External LSA** (`E-bit = 0`) | Flooded domain-wide (blocked from Stub/Totally Stub/NSSA areas). Total cost = `External_Seed_Metric + Internal_SPF_cost_to_ASBR`. |\n| **`O E2`** | **External Type 2** | **ASBR** via **Type 5 AS-External LSA** (`E-bit = 1`, default) | Flooded domain-wide. RIB displays **only** the fixed `External_Seed_Metric` (default `20` for most redistributed protocols, `1` for BGP); internal forward cost to the ASBR is used strictly as a tie-breaker. |\n| **`O N1`** | **NSSA External Type 1** | **ASBR inside an NSSA** via **Type 7 LSA** (`E-bit = 0`) | Flooded only inside the NSSA; NSSA ABR translates Type 7 into **Type 5** when advertising into Area 0. Adds internal SPF cost to ASBR. |\n| **`O N2`** | **NSSA External Type 2** | **ASBR inside an NSSA** via **Type 7 LSA** (`E-bit = 1`, default) | Default for routes redistributed into an NSSA. Fixed external metric inside the NSSA; translated to Type 5 (`O E1`/`O E2`) at the NSSA ABR. |\n\n---\n\n### 4. IOS-XE Configuration & Verification\nMulti-area OSPF can be configured using classic `network` statements under `router ospf <pid>` or interface-level `ip ospf <pid> area <area-id>` commands. Interface-level configuration is preferred in modern IOS-XE deployments because it avoids wildcard mask errors and explicitly binds the interface to an area.\n\n```ios\nR1(config)# interface Loopback0\nR1(config-if)#  ip address 10.0.0.1 255.255.255.255\nR1(config-if)#  ip ospf 1 area 0\nR1(config-if)# interface GigabitEthernet0/0\nR1(config-if)#  ip address 10.1.0.1 255.255.255.252\nR1(config-if)#  ip ospf 1 area 0\nR1(config-if)# interface GigabitEthernet0/1\nR1(config-if)#  ip address 10.1.1.1 255.255.255.252\nR1(config-if)#  ip ospf 1 area 0.0.0.1\nR1(config-if)# router ospf 1\nR1(config-router)#  router-id 1.1.1.1\n```\n\nInspecting `show ip ospf` confirms the router's ABR/ASBR status and attached areas, while `show ip route ospf` reveals the installed OSPF route codes and metrics:\n\n```text\nR1# show ip ospf\n Routing Process \"ospf 1\" with ID 1.1.1.1\n Start time: 00:01:12.400, Time elapsed: 01:14:22.104\n It is an area border router\n    Area BACKBONE(0)\n        Number of interfaces in this area is 2\n    Area 0.0.0.1\n        Number of interfaces in this area is 1\n\nR3# show ip route ospf\nCodes: L - local, C - connected, S - static, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n\n      10.0.0.0/8 is variably subnetted, 5 subnets, 2 masks\nO        10.1.1.0/30 [110/2] via 10.1.1.1, 00:12:10, GigabitEthernet0/0\nO IA     10.1.2.0/30 [110/3] via 10.1.1.1, 00:11:45, GigabitEthernet0/0\nO E2  172.16.10.0/24 [110/20] via 10.1.1.1, 00:08:02, GigabitEthernet0/0\nO E1  172.16.20.0/24 [110/23] via 10.1.1.1, 00:07:50, GigabitEthernet0/0\n```\n\n**Output Interpretation:**\n* **`It is an area border router`**: Confirms R1 has active interfaces in Area 0 (`BACKBONE(0)`) and Area `0.0.0.1`, enabling Type 3 LSA generation.\n* **`O 10.1.1.0/30 [110/2]`**: Intra-Area route with Administrative Distance `110` and cumulative SPF cost `2`.\n* **`O IA 10.1.2.0/30 [110/3]`**: Inter-Area route learned from an ABR Type 3 Summary LSA (`SPF cost 1 + Type 3 advertised cost 2 = 3`).\n* **`O E2 172.16.10.0/24 [110/20]`**: External Type 2 route displaying only its fixed seed metric (`20`), even though R3's internal cost to the ASBR is non-zero.\n* **`O E1 172.16.20.0/24 [110/23]`**: External Type 1 route adding the seed metric (`20`) to the internal SPF cost to reach the ASBR (`3`), yielding `23`.",
+        "exam_traps": [
+          "Connecting Area 1 and Area 2 on a single router with NO Area 0 interface and wondering why neither area sees the other's routes: Cisco IOS requires an active/up Area 0 interface for a router to set the ABR `B` bit and generate Type 3 LSAs.",
+          "Configuring `area 10` on Router A and `area 0.0.0.10` on Router B expecting them to mismatch, or `area 0.0.1.0` thinking it equals `area 1`: `area 10` equals `0.0.0.10` (they match!), whereas `area 0.0.1.0` equals integer `256`.",
+          "Thinking a router with interfaces only in Area 0 is an ABR: it is strictly a Backbone Router; an ABR must connect Area 0 to at least one non-backbone area.",
+          "Assuming `O N2` routes appear as `O N2` across the entire OSPF domain: Type 7 LSAs stay inside the NSSA; an NSSA ABR translates them into Type 5 (`O E1`/`O E2`) when advertising into Area 0.",
+          "Expecting `O E2` routes to display their total path cost in `show ip route`: `O E2` displays only the fixed external seed metric (`20` by default), hiding the internal SPF cost to the ASBR."
+        ],
+        "key_takeaways": [
+          "Multi-area OSPF requires all non-backbone areas to connect to Area 0 (Backbone) to prevent inter-area Distance-Vector loops.",
+          "On Cisco IOS, a true ABR must have active interfaces in at least two areas, one of which MUST be Area 0.",
+          "Area IDs are 32-bit integers configurable interchangeably in decimal or dotted-decimal (`area 0` == `area 0.0.0.0`, while `area 0.0.1.0` == `256`).",
+          "OSPF RIB codes distinguish Intra-Area (`O`), Inter-Area (`O IA`), External (`O E1`/`O E2`), and NSSA External (`O N1`/`O N2`) routes.",
+          "`O E1` adds internal SPF cost to the external seed metric, whereas `O E2` displays only the fixed seed metric and uses internal cost only as a tie-breaker."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "9.1-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "What are two effects of using multiple OSPF areas? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "prevention of a flood of queries",
+            "B": "reduction in the size of the LSDB",
+            "C": "reduction in the size of the neighbor table",
+            "D": "limits on the propagation of type 1 and 2 LSAs",
+            "E": "decrease in the number of DR and BDR elections"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "Partitioning an OSPF domain into multiple areas isolates intra-area topology details behind ABR boundaries. Consequently, each area maintains a smaller Link-State Database (LSDB) (B) and Type 1 Router / Type 2 Network LSAs are confined strictly to their originating area (D), reducing SPF frequency and CPU/memory overhead.",
+          "why_others_fail": {
+            "A": "Query flooding is an EIGRP DUAL stuck-in-active (SIA) concern when routes go active; OSPF is a link-state protocol that floods LSAs rather than DUAL queries.",
+            "C": "OSPF neighbor tables store directly attached adjacencies per interface; splitting a router's interfaces into multiple areas does not shrink the number of direct OSPF neighbors.",
+            "E": "DR and BDR elections occur per multi-access broadcast or NBMA segment regardless of how areas are divided."
+          }
+        },
+        {
+          "id": "9.1-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. What is indicated by the O IA in the router output?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod09_01_2020-12-18_084339.jpg",
+          "code_block": null,
+          "options": {
+            "A": "The route was manually configured.",
+            "B": "The route was learned from within the area.",
+            "C": "The route was learned from outside the internetwork.",
+            "D": "The route was learned from another area."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "In Cisco IOS `show ip route ospf` output, `O IA` denotes an OSPF Inter-Area route derived from a Type 3 Summary LSA originated by an Area Border Router (ABR) for a prefix belonging to another OSPF area.",
+          "why_others_fail": {
+            "A": "Manually configured static routes appear with code `S` in the IPv4 routing table, not `O IA`.",
+            "B": "Routes learned from within the same OSPF area via Type 1 and Type 2 LSAs appear simply as `O` (Intra-Area).",
+            "C": "Routes redistributed into OSPF from outside the OSPF domain (ASBR Type 5 or Type 7 LSAs) appear as `O E1`/`O E2` or `O N1`/`O N2`, not `O IA`."
+          }
+        },
+        {
+          "id": "9.1-mcq-03",
+          "source": "encor_v8_quiz",
+          "question": "When does an OSPF router become an ABR?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "when the router has interfaces in different areas",
+            "B": "when the router is configured as an ABR by the network administrator",
+            "C": "when the router has the highest router ID",
+            "D": "when the router has an OSPF priority of 0"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "An OSPF router automatically assumes the ABR role when it has active OSPF interfaces in multiple areas (on Cisco IOS, at least one active interface must be in Area 0 to generate Type 3 Summary LSAs). No explicit `abr` command exists.",
+          "why_others_fail": {
+            "B": "There is no IOS CLI command to manually designate a router as an ABR; the role is determined dynamically by interface area assignments.",
+            "C": "The highest OSPF Router ID wins DR/BDR election ties on multi-access segments when priorities match, not ABR status.",
+            "D": "An OSPF interface priority of `0` prevents a router from becoming a DR or BDR on that segment; it has no relationship to ABR status."
+          }
+        },
+        {
+          "id": "9.1-mcq-04",
+          "source": "encor_v8_dikta",
+          "question": "True or false: A router with an interface associated with Area 1 and Area 2 will be able to inject routes learned from one area into another area.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. On Cisco IOS/IOS-XE, a router connected only to Area 1 and Area 2—with no active interface in Area 0 (Backbone)—is NOT considered a functioning ABR and refuses to originate Type 3 Summary LSAs between Area 1 and Area 2, enforcing the hub-and-spoke Area 0 loop-prevention rule.",
+          "why_others_fail": {
+            "A": "True is incorrect because without an active Area 0 attachment (physical, Loopback, or Virtual Link), Cisco IOS suppresses Type 3 LSA translation between non-backbone areas."
+          }
+        },
+        {
+          "id": "9.1-mcq-05",
+          "source": "encor_v8_dikta",
+          "question": "True or false: A member router contains a complete copy of the LSDBs for every area in the routing domain.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. An OSPF router only builds and stores separate LSDBs for the specific areas to which its interfaces belong. Internal routers hold only one area's LSDB, whereas an ABR holds separate LSDBs only for its attached areas—never for unattached areas across the entire domain.",
+          "why_others_fail": {
+            "A": "True is incorrect because maintaining a single domain-wide detailed LSDB would defeat the scalability purpose of multi-area OSPF; Type 1 and Type 2 LSAs never leave their originating area."
+          }
+        },
+        {
+          "id": "9.1-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer configures `area 10` on Router A and `area 0.0.0.10` on Router B across a shared point-to-point link, and `area 0.0.1.0` on Router C for a separate link to Router D (`area 1`). Which statement accurately describes the OSPF adjacency outcomes?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both Router A–B and Router C–D form OSPF adjacencies because IOS normalizes all Area IDs.",
+            "B": "Router A–B forms an adjacency (`area 10` == `0.0.0.10`), while Router C–D fails because `0.0.1.0` equals decimal `256`, not `1`.",
+            "C": "Router A–B fails because decimal and dotted-decimal Area IDs cannot interoperate.",
+            "D": "Both adjacencies fail unless both routers use dotted-decimal `0.0.0.x` notation."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "OSPF Area IDs are 32-bit integers that can be entered in decimal or dotted-decimal format. `area 10` and `area 0.0.0.10` represent the identical 32-bit value (`10`), so A and B form an adjacency. However, `0.0.1.0` converts to `(1 * 256) = 256`, which mismatches `area 1` on Router D.",
+          "why_others_fail": {
+            "A": "Router C (`0.0.1.0` = `256`) and Router D (`1` = `0.0.0.1`) have different 32-bit Area IDs, so Hello packets are rejected.",
+            "C": "Decimal and dotted-decimal formats are fully interoperable as long as they evaluate to the same 32-bit integer.",
+            "D": "IOS converts decimal Area IDs into 32-bit values automatically; matching notations are not required."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "9.2",
+      "title": "Link-State Advertisements (LSAs)",
+      "page_range": {
+        "book": "209-216",
+        "pdf": "262-269"
+      },
+      "exam_domain": "3.2.a & 3.2.b OSPF LSAs & Area Types",
+      "practical_applicable": false,
+      "topics_covered": [
+        "LSA Sequence Numbers, MaxAge (3600s), LSRefreshTime (1800s) & Flooding",
+        "LSA Type 1: Router Link (Area-Scoped)",
+        "LSA Type 2: Network Link (DR-Generated, Area-Scoped)",
+        "LSA Type 3: Summary Link (ABR-Generated, Inter-Area)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Three Tiers of Architectural Blueprints with Expiration Stamps",
+          "story": "Think of an OSPF Link-State Database as a building's filing cabinet holding three distinct blueprint sheets, each stamped with an ink clock (`LS Age`) and revision number (`Sequence Number`). A **Type 1 Router LSA** is each engineer's floorplan of their own office and directly wired hallways—kept strictly inside that wing (Area). A **Type 2 Network LSA** is the conference room roster drawn up by the Meeting Chair (DR), listing everyone plugged into that shared switch.\n\nA **Type 3 Summary LSA** is the Building Manager's simplified hallway directory posted at the lobby door: instead of handing visitors every room's internal blueprint, the ABR simply posts 'East Wing Rooms 101–105: 2 minutes away.' To keep old rumors from haunting the cabinet forever, every author re-signs and re-stamps their sheets every 30 minutes (`LSRefreshTime = 1800s`), and any abandoned sheet hitting 60 minutes (`MaxAge = 3600s`) is shredded across the entire wing."
+        },
+        "what_it_is": "Link-State Advertisements (LSAs) are the atomic topology records stored inside every router's LSDB and reliably flooded across OSPF areas. Every LSA is tracked by Sequence Number, `LSRefreshTime` (1800s), and `MaxAge` (3600s), with **Type 1 (Router)**, **Type 2 (Network)**, and **Type 3 (Summary)** LSAs forming the core intra-area and inter-area SPF graph.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Area 1 / DR on S1)\"] <-->|\"Type 1 Router & Type 2 Network LSAs (Stay Inside Area 1)\"| S1[\"S1 (Area 1 Segment)\"]\n    S1 <-->|\"Identical Area 1 LSDB\"| R2[\"R2 (ABR: Area 1 + Area 0)\"]\n    R2 -->|\"Originates Type 3 Summary LSA into Area 0 (Adv Router = R2)\"| R3[\"R3 (Area 0 Router)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. LSA Mechanics: Header, Sequence Numbers, Age, and Flooding\nEvery OSPF Link-State Advertisement (LSA) begins with a standardized **20-byte LSA Header** containing three fields that uniquely identify an LSA instance (`LS Type`, `Link State ID`, `Advertising Router`) and three fields that govern freshness and database synchronization (`LS Age`, `LS Sequence Number`, `LS Checksum`).\n\n* **LSA Sequence Numbers (`LS Sequence Number`):**\n  * A signed **32-bit integer** using linear sequence numbering starting at `0x80000001` (lowest/initial) and incrementing by `1` (`0x80000002`, `0x80000003`, ...) up to `0x7FFFFFFF` (highest) each time the originating router updates the LSA.\n  * When a router receives a new copy of an LSA, it compares the **Sequence Number** first (higher wins). If sequence numbers tie, it compares the **Checksum** (higher wins), and if those tie, it compares **LS Age** (an age of `MaxAge = 3600` seconds wins immediately; otherwise an age difference > `MaxAgeDiff` of `900` seconds prefers the younger LSA).\n  * If a router's LSA reaches `0x7FFFFFFF`, it prematurely ages the LSA to `MaxAge` (`3600`), floods it to flush the old instance, and originates a fresh LSA starting back at `0x80000001`.\n* **LSA Age (`LS Age`) & Periodic Refresh / Flooding:**\n  * Every LSA is originated with **`LS Age = 0`** seconds and increments by `1` every second while sitting in each router's LSDB (plus `InfTransDelay` during transmission).\n  * **LSRefreshTime (`1800` seconds / 30 minutes):** Even if the network is completely stable, the **originating router** (and *only* the originating router) re-originates each of its LSAs every **30 minutes** with `LS Age = 0` and `Sequence Number + 1`, flooding it via Link-State Update (LSU) packets.\n  * **MaxAge (`3600` seconds / 60 minutes):** If an originating router dies or fails to refresh an LSA within `3600` seconds, the LSA hits `MaxAge`, is flooded across its scope with `Age = 3600`, and is purged from every router's LSDB.\n  * **Premature Aging (Flushing):** To withdraw a prefix immediately (e.g., an interface goes down and no alternate link exists, or an LSA is no longer valid), the originating router sets `LS Age = 3600` and floods the LSA so peers purge it immediately rather than waiting 60 minutes.\n\n---\n\n### 2. Core OSPF LSA Types (Types 1–5 and Type 7)\nUnderstanding the **originating router**, **Link State ID**, and **flooding scope** of each LSA type is essential for reading `show ip ospf database`:\n\n| LSA Type | Name | Originated By | Link State ID | Flooding Scope | Purpose |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **Type 1** | **Router LSA** | Every OSPF router | Originating Router's **RID** | **Single Area** | Describes all local OSPF interfaces, link types, neighbor RIDs/DRs, and costs. |\n| **Type 2** | **Network LSA** | **DR** on multi-access segment | **DR's interface IP** | **Single Area** | Lists subnet mask and all fully/2-way attached routers on that broadcast/NBMA segment. |\n| **Type 3** | **Summary LSA** | **ABR** | **Network Prefix** | **Inter-Area** (regenerated by each ABR) | Advertises inter-area `{prefix, mask, metric}` between Area 0 and non-backbone areas. |\n| **Type 4** | **ASBR Summary LSA** | **ABR** | **ASBR's Router ID** | **Inter-Area** (except NSSA/Stub) | Tells routers in other areas how to reach an ASBR located in a different area. |\n| **Type 5** | **AS-External LSA** | **ASBR** | **External Network Prefix** | **Entire OSPF Domain** (except Stub/NSSA) | Advertises redistributed external prefixes; unmodified by ABRs. |\n| **Type 7** | **NSSA External LSA** | **ASBR inside NSSA** | **External Network Prefix** | **NSSA Area Only** | Carries external routes inside an NSSA; translated to Type 5 by the NSSA ABR. |\n\n---\n\n### 3. Deep Dive: Type 1 (Router), Type 2 (Network), and Type 3 (Summary) LSAs\n* **Type 1: Router LSA:**\n  * Every router generates **exactly one Type 1 LSA per attached area**.\n  * Contains router role flags: **`B` bit** (Area Border Router), **`E` bit** (ASBR), and **`V` bit** (Virtual Link endpoint).\n  * Each OSPF interface is encoded as one of four **Link Types**:\n    1. **Point-to-Point (`Link Type 1`):** Link ID = Neighbor RID; Link Data = local interface IP. Typically paired with a **Stub Network (`Link Type 3`)** entry describing the `/30` or `/31` IP subnet.\n    2. **Transit Network (`Link Type 2`):** Multi-access segment with a DR. Link ID = **DR's interface IP**; Link Data = local router's interface IP. Points SPF to the Type 2 Network LSA!\n    3. **Stub Network (`Link Type 3`):** Passive interfaces, Loopbacks (`/32`), or P2P subnet prefixes. Link ID = Network address; Link Data = Subnet mask.\n    4. **Virtual Link (`Link Type 4`):** Link ID = Neighbor ABR RID; Link Data = local interface IP toward transit area.\n* **Type 2: Network LSA:**\n  * Originated **only by the Designated Router (DR)** on Broadcast or NBMA segments where at least one adjacency exists. Pure Point-to-Point or Loopback networks **never** generate Type 2 LSAs.\n  * Acts as the \"pseudonode\" in the SPF graph, listing the **Network Mask** and the **Router IDs** of all attached routers (including the DR itself).\n* **Type 3: Summary LSA:**\n  * Originated by an **ABR** for every intra-area prefix in one area to advertise it into other attached areas (or from Area 0 into non-backbone areas).\n  * Carries only `{Prefix, Network Mask, Metric}`—the Advertising Router is the **ABR's RID** (changed at each ABR hop as it crosses Area 0).\n  * **Split-Horizon Rule:** If an ABR with an active Area 0 link receives a Type 3 LSA over a **non-backbone area**, it places it in that area's LSDB only and **never** propagates it into Area 0 or other areas.\n\n---\n\n### 4. Inspecting `show ip ospf database` Field by Field\nBelow is a realistic `show ip ospf database` output from an ABR (R1, RID `1.1.1.1`) connected to Area 0 and Area 1, followed by detailed Type 1, Type 2, and Type 3 inspection:\n\n```text\nR1# show ip ospf database\n\n            OSPF Router with ID (1.1.1.1) (Process ID 1)\n\n                Router Link States (Area 0)\n\nLink ID         ADV Router      Age         Seq#       Checksum Link count\n1.1.1.1         1.1.1.1         412         0x80000005 0x00A4B2 3\n2.2.2.2         2.2.2.2         418         0x80000004 0x0081C9 2\n\n                Net Link States (Area 0)\n\nLink ID         ADV Router      Age         Seq#       Checksum\n10.1.0.2        2.2.2.2         419         0x80000002 0x004F11\n\n                Summary Net Link States (Area 0)\n\nLink ID         ADV Router      Age         Seq#       Checksum\n10.1.1.0        1.1.1.1         390         0x80000001 0x00C31D\n10.2.2.0        2.2.2.2         405         0x80000001 0x009E44\n\n                Router Link States (Area 1)\n\nLink ID         ADV Router      Age         Seq#       Checksum Link count\n1.1.1.1         1.1.1.1         395         0x80000003 0x003D88 2\n3.3.3.3         3.3.3.3         398         0x80000003 0x007A19 2\n```\n\nAnd inspecting a specific Type 1 Router LSA and Type 3 Summary LSA:\n\n```text\nR1# show ip ospf database router 1.1.1.1\n  LS age: 425\n  Options: (No TOS-capability, DC)\n  LS Type: Router Links\n  Link State ID: 1.1.1.1\n  Advertising Router: 1.1.1.1\n  LS Seq Number: 80000005\n  Checksum: 0xA4B2\n  Length: 60\n  Area Border Router\n  Number of Links: 3\n\n    Link connected to: a Transit Network\n     (Link ID) Designated Router address: 10.1.0.2\n     (Link Data) Router Interface address: 10.1.0.1\n      Number of MTID metrics: 0\n       TOS 0 Metrics: 1\n\nR1# show ip ospf database summary 10.2.2.0\n  LS age: 410\n  LS Type: Summary Links(Network)\n  Link State ID: 10.2.2.0 (summary Network Number)\n  Advertising Router: 2.2.2.2\n  LS Seq Number: 80000001\n  Network Mask: /24\n        MTID: 0         Metric: 2\n```\n\n**Field-by-Field Interpretation:**\n* **`Link ID` vs. `ADV Router`:** In `Router Link States`, `Link ID` and `ADV Router` are identical (`1.1.1.1`). In `Net Link States`, `Link ID` (`10.1.0.2`) is the DR's interface IP, while `ADV Router` (`2.2.2.2`) is the DR's Router ID.\n* **`Area Border Router`:** Confirms the `B` bit is set in R1's Type 1 LSA.\n* **`Transit Network`:** Points to DR `10.1.0.2`, instructing SPF to look up the Type 2 Network LSA with `Link ID 10.1.0.2` to discover all other routers on that Ethernet segment.\n* **`Summary Links(Network)`:** Shows prefix `10.2.2.0/24` advertised by ABR `2.2.2.2` with an advertised cost of `2`.",
+        "exam_traps": [
+          "Assuming `Link ID` in `show ip ospf database` is always the Advertising Router's RID: for Type 2 Network LSAs, `Link ID` is the DR's interface IP address while `ADV Router` is the DR's Router ID; for Type 3 Summary LSAs, `Link ID` is the network prefix.",
+          "Thinking Type 2 Network LSAs exist on Point-to-Point links or Loopbacks: Type 2 LSAs are originated ONLY by the DR on Broadcast or NBMA multi-access segments.",
+          "Assuming Type 1 and Type 2 LSAs flood across ABRs: Type 1 and Type 2 LSAs are strictly area-scoped; ABRs run SPF locally and advertise only Type 3 Summary LSAs across area boundaries.",
+          "Confusing `LSRefreshTime` (`1800`s / 30 min) with `MaxAge` (`3600`s / 60 min): the originating router refreshes LSAs every 30 minutes (`Age=0`, `Seq+1`); `MaxAge` is when an unrefreshed or flushed LSA expires.",
+          "Believing Type 5 AS-External LSAs are regenerated with a new `ADV Router` at each ABR: Type 5 LSAs flood domain-wide unmodified with the original ASBR's RID, which is why ABRs generate Type 4 ASBR Summary LSAs to tell other areas how to reach that ASBR."
+        ],
+        "key_takeaways": [
+          "LSA freshness is resolved by comparing Sequence Number (`0x80000001` to `0x7FFFFFFF`), then Checksum, then LS Age (`MaxAge = 3600`s).",
+          "Originating routers refresh LSAs every 30 minutes (`LSRefreshTime = 1800`s) and flush withdrawn LSAs by flooding them with `LS Age = 3600`.",
+          "Type 1 Router LSAs exist in 100% of OSPF areas; Type 2 Network LSAs are generated only by DRs on multi-access segments.",
+          "Type 3 Summary LSAs are originated by ABRs, carry `{prefix, mask, metric}`, and are never re-advertised from a non-backbone area back into Area 0.",
+          "Type 5 AS-External LSAs flood domain-wide unmodified with the ASBR's RID, while Type 4 LSAs tell other areas how to reach that ASBR."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "9.2-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Which three LSA types build the SPF tree for intra-area and interarea routes? (Choose three).",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "type 1",
+            "B": "type 2",
+            "C": "type 3",
+            "D": "type 4",
+            "E": "type 5",
+            "F": "type 7"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "Intra-area and inter-area SPF computations rely exclusively on Type 1 Router LSAs (A, intra-area links and interfaces), Type 2 Network LSAs (B, DR-generated multi-access transit segments), and Type 3 Summary LSAs (C, ABR-advertised inter-area prefixes).",
+          "why_others_fail": {
+            "D": "Type 4 ASBR Summary LSAs only locate an ASBR's Router ID for external Type 5 routes; they do not build intra-area or inter-area reachability.",
+            "E": "Type 5 AS-External LSAs advertise redistributed routes from outside the OSPF AS (`O E1`/`O E2`), not intra-area or inter-area routes.",
+            "F": "Type 7 NSSA External LSAs carry external redistributed prefixes inside a Not-So-Stubby Area (`O N1`/`O N2`)."
+          }
+        },
+        {
+          "id": "9.2-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "What type of OSPF LSA is originated by ASBR routers to advertise external routes?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "type 1",
+            "B": "type 2",
+            "C": "type 3",
+            "D": "type 5"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "An Autonomous System Boundary Router (ASBR) originates Type 5 AS-External LSAs (D) to flood redistributed external prefixes (`O E1`/`O E2`) or an injected default route across all non-stub OSPF areas.",
+          "why_others_fail": {
+            "A": "Type 1 Router LSAs are originated by every OSPF router to describe its own links and interfaces within a single area.",
+            "B": "Type 2 Network LSAs are originated by the Designated Router (DR) on multi-access segments to list attached Router IDs and the segment mask.",
+            "C": "Type 3 Summary LSAs are originated by ABRs (not ASBRs) to advertise inter-area prefixes (`O IA`) across area borders."
+          }
+        },
+        {
+          "id": "9.2-mcq-03",
+          "source": "encor_v8_quiz",
+          "question": "What period of time must elapse before an LSA is purged from the local LSBD if not updated with a new LSA?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "900 seconds",
+            "B": "1800 seconds",
+            "C": "3600 seconds",
+            "D": "7200 seconds"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Per RFC 2328 and the source explanation, every LSA carries a 16-bit `LS Age` counter that increments while sitting in the LSDB; if it is not refreshed before hitting `MaxAge` (3600 seconds / 60 minutes), the LSA is deemed invalid and purged from the LSDB. (Note: This corrects the upstream NetAcad answer-key typo that marked B `1800 seconds` despite the explanation explicitly stating `3600 seconds`.)",
+          "why_others_fail": {
+            "A": "900 seconds (15 minutes) is not a standard OSPF LSA refresh or purge timer.",
+            "B": "1800 seconds (30 minutes) is `LSRefreshTime`—the interval at which the originating router re-floods an active LSA with `LS Age = 0` and an incremented sequence number, not the `MaxAge` purge threshold.",
+            "D": "7200 seconds (120 minutes) is twice `MaxAge`; LSAs are flushed and removed once they reach 3600 seconds."
+          }
+        },
+        {
+          "id": "9.2-mcq-04",
+          "source": "encor_v8_dikta",
+          "question": "How many OSPF link-state announcement (LSA) types are used for routing traditional IPv4 packets?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Two",
+            "B": "Three",
+            "C": "Five",
+            "D": "Six",
+            "E": "Seven"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Traditional OSPFv2 for IPv4 uses six routing LSA types: Type 1 (Router), Type 2 (Network), Type 3 (Summary), Type 4 (ASBR Summary), Type 5 (AS-External), and Type 7 (NSSA External). (Type 6 Group Membership was deprecated/unused for standard unicast IPv4 routing, and Types 9–11 are Opaque LSAs for MPLS-TE/extensibility.)",
+          "why_others_fail": {
+            "A": "Two omits Type 3, Type 4, Type 5, and Type 7 LSAs needed for inter-area and external IPv4 routing.",
+            "B": "Three accounts only for intra-area and inter-area Types 1–3, omitting external Types 4, 5, and 7.",
+            "C": "Five omits Type 7 NSSA External LSAs used in Not-So-Stubby Areas.",
+            "E": "Seven counts Type 6 (MOSPF, unused) or Opaque LSAs; standard IPv4 OSPF routing relies on Types 1, 2, 3, 4, 5, and 7."
+          }
+        },
+        {
+          "id": "9.2-mcq-05",
+          "source": "encor_v8_dikta",
+          "question": "What is the LSA age field in the LSDB used for?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "For version control—to ensure that the most recent LSA is present",
+            "B": "To age out old LSAs by removing an LSA when its age reaches zero",
+            "C": "For troubleshooting—to identify exactly when the LSA was advertised",
+            "D": "To age out old LSAs by removing an LSA when it reaches 3600 seconds"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "The `LS Age` field counts upward in seconds from `0` (at origination/refresh). When `LS Age` reaches `MaxAge` (3600 seconds), routers treat the LSA as expired and purge it from the LSDB—and originators intentionally set `LS Age = 3600` to flush withdrawn routes immediately.",
+          "why_others_fail": {
+            "A": "LSA version control relies primarily on the 32-bit `LS Sequence Number` (and checksum), not `LS Age` (except when an LSA hits `MaxAge` 3600 to force a flush).",
+            "B": "LSAs age upward from `0` toward `3600`, not downward toward `0`; `0` represents a freshly originated or refreshed LSA.",
+            "C": "`LS Age` counts seconds elapsed up to 3600s, not an absolute wall-clock timestamp for origination forensics."
+          }
+        },
+        {
+          "id": "9.2-mcq-06",
+          "source": "encor_v8_dikta",
+          "question": "Which LSA type exists in all OSPF areas?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Network",
+            "B": "Summary",
+            "C": "Router",
+            "D": "AS external"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Every OSPF router originates a Type 1 Router LSA for each area in which it has active OSPF interfaces, so Type 1 Router LSAs exist in 100% of OSPF areas (Normal, Stub, Totally Stubby, and NSSA).",
+          "why_others_fail": {
+            "A": "Type 2 Network LSAs only exist in areas containing multi-access (Broadcast/NBMA) segments with a DR; areas composed solely of point-to-point links have no Type 2 LSAs.",
+            "B": "Type 3 Summary LSAs only exist in multi-area designs and are suppressed (except default `0.0.0.0`) inside Totally Stubby and Totally NSSA areas.",
+            "D": "Type 5 AS-External LSAs are blocked from entering Stub, Totally Stubby, NSSA, and Totally NSSA areas."
+          }
+        },
+        {
+          "id": "9.2-mcq-07",
+          "source": "encor_v8_dikta",
+          "question": "True or false: When an ABR receives a network LSA, the ABR forwards the network LSA to the other connected areas.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Type 2 Network LSAs are strictly area-scoped and never cross an ABR boundary. Instead, the ABR runs SPF using Type 1 and Type 2 LSAs inside the local area and summarizes the resulting intra-area subnets into Type 3 Summary LSAs for other areas.",
+          "why_others_fail": {
+            "A": "True is incorrect because flooding Type 2 Network LSAs across areas would expose local multi-access topology details outside the area, breaking OSPF's hierarchical LSDB isolation."
+          }
+        },
+        {
+          "id": "9.2-mcq-08",
+          "source": "encor_v8_dikta",
+          "question": "When a type 3 LSA is received in a nonbackbone area, what does the ABR do?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Discards the type 3 LSA and does not process it",
+            "B": "Installs the type 3 LSA for only the area where it was received",
+            "C": "Advertises the type 3 LSA to the backbone area and displays an error",
+            "D": "Advertises the type 3 LSA to the backbone area"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Per RFC 2328 loop-prevention rules, an ABR with an active Area 0 connection inserts Type 3 LSAs learned over a non-backbone area ONLY into that non-backbone area's LSDB and ignores them for inter-area SPF / re-advertisement—never flooding them into Area 0 or other non-backbone areas.",
+          "why_others_fail": {
+            "A": "The ABR does not discard the LSA completely; it still stores it in the LSDB of the specific non-backbone area where it arrived.",
+            "C": "The ABR neither advertises non-backbone Type 3 LSAs into Area 0 nor raises an error message.",
+            "D": "Advertising a non-backbone Type 3 LSA into Area 0 would violate split-horizon loop prevention and risk inter-area routing loops when dual ABRs exist."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "9.3",
+      "title": "Discontiguous Networks & OSPF Path Selection",
+      "page_range": {
+        "book": "217-220",
+        "pdf": "270-273"
+      },
+      "exam_domain": "3.2.b Multiple normal areas & Path Selection",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Discontiguous Area 0 & Virtual Links",
+        "OSPF Path Selection Order (Intra-Area > Inter-Area > E1 > E2)",
+        "Equal-Cost Multipathing (ECMP) in OSPF"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Skybridge Across a Branch Office and the Strict Rank-Over-Distance Rule",
+          "story": "Suppose Corporate Headquarters (Area 0) gets split into an East HQ and West HQ separated by a regional branch (Area 1). Normally, branch directors refuse to relay Headquarters memos across a branch, leaving the two halves of HQ blind to each other. Building a **Virtual Link** is like suspending an enclosed glass skybridge straight across Area 1's roof—connecting East HQ and West HQ directly into one continuous Area 0!\n\nMeanwhile, when choosing routes, OSPF obeys an ironclad Rank-Over-Distance hierarchy: an Intra-Area memo (`O`) from inside your own building ALWAYS beats an Inter-Area memo (`O IA`) from across town, which ALWAYS beats an external flyer (`O E1` then `O E2`), even if the external route claims a tiny distance score."
+        },
+        "what_it_is": "When Area 0 becomes partitioned or a non-backbone area lacks direct Area 0 attachment, an OSPF Virtual Link tunnels an Area 0 adjacency across a non-stub transit area. Simultaneously, OSPF evaluates candidate paths using a deterministic route-type hierarchy (`O > O IA > E1 > E2`) before comparing cumulative metrics or installing ECMP paths.",
+        "diagram_mermaid": "flowchart LR\n    A0_W[\"Area 0 (West)\"] --- R1[\"R1 (ABR RID 1.1.1.1)\"]\n    R1 <-->|\"Area 1 (Normal Transit Area)\"| R3[\"R3 (Area 1 Internal)\"]\n    R3 <-->|\"Area 1 (Normal Transit Area)\"| R2[\"R2 (ABR RID 2.2.2.2)\"]\n    R2 --- A0_E[\"Area 0 (East)\"]\n    R1 <-.->|\"area 1 virtual-link 2.2.2.2 (Logical Area 0)\"| R2\n    P1[\"1. O (Intra-Area)\"] --> P2[\"2. O IA (Inter-Area)\"] --> P3[\"3. O E1 (External Type 1)\"] --> P4[\"4. O E2 (External Type 2)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Discontiguous Area 0 & OSPF Virtual Links\nOSPF's loop-free inter-area architecture requires **Area 0 to be contiguous** and every non-backbone area to connect directly to Area 0. During network mergers, acquisitions, or link failures, two scenarios violate this rule:\n1. **Discontiguous Area 0:** Area 0 is split into two isolated partitions (e.g., Area 0 West and Area 0 East) separated by a non-backbone area (e.g., Area 1). Because ABRs obey the Type 3 split-horizon rule—refusing to re-advertise Type 3 LSAs learned from a non-backbone area back into Area 0—the two Area 0 halves become blind to each other's routes.\n2. **Indirectly Connected Non-Backbone Area:** A new area (e.g., Area 2) connects only to Area 1, with no physical path to Area 0. The router between Area 1 and Area 2 lacks an Area 0 interface and cannot act as an ABR.\n\nAn **OSPF Virtual Link** repairs either condition by tunneling a logical **Area 0** adjacency across a **normal transit area**.\n\n* **Configuration Rule:** Configured on **both ABRs** bordering the shared transit area, referencing each peer's **32-bit OSPF Router ID** (never the transit interface IP!):\n```ios\nR1(config)# router ospf 1\nR1(config-router)#  area 1 virtual-link 2.2.2.2\n\nR2(config)# router ospf 1\nR2(config-router)#  area 1 virtual-link 1.1.1.1\n```\n* **Virtual Link Mechanics & Restrictions:**\n  * Treated logically as an **unnumbered Point-to-Point interface inside Area 0** (`OSPF_VL0`), riding over the unicast IP path computed by SPF inside the transit area (`Area 1`).\n  * **Transit Area Restriction:** The transit area **MUST be a normal (standard) area**—never a Stub, Totally Stubby, or NSSA area.\n  * **DoNotAge (`DC`) LSAs:** Virtual links set the `DoNotAge` bit on LSAs exchanged over the virtual link so routers do not need to re-flood periodic 30-minute refreshes across the transit tunnel, though unicast Hellos (default `10s` / Dead `40s`) still verify liveness.\n  * **Design Best Practice:** Virtual links are a **temporary migration or repair mechanism**; long-term production designs should establish physical Area 0 links or GRE tunnels placed directly in Area 0.\n\n```text\nR1# show ip ospf virtual-links\nVirtual Link OSPF_VL0 to router 2.2.2.2 is up\n  Run as demand circuit\n  DoNotAge LSA allowed.\n  Transit area 1, via interface GigabitEthernet0/0\n   Transmit Delay is 1 sec, State POINT_TO_POINT,\n   Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5\n    Hello due in 00:00:07\n    Adjacency State FULL (Hello suppressed)\n```\n\n---\n\n### 2. OSPF Path Selection Order (`O > O IA > O E1 > O E2`)\n**CRITICAL RULE:** OSPF does **not** compare numeric costs across different route types! Before comparing metrics (and regardless of Administrative Distance, which defaults to `110` for all OSPF routes), OSPF enforces the strict RFC 2328 route-type hierarchy:\n\n| Priority | Route Type | RIB Code | Metric Comparison Rule |\n| :--- | :--- | :--- | :--- |\n| **1 (Highest)** | **Intra-Area** | `O` | Lowest cumulative SPF cost within the local area wins. Beats any `O IA`, `E1`, or `E2` regardless of cost! |\n| **2** | **Inter-Area** | `O IA` | Lowest `SPF_cost_to_ABR + Type3_cost` wins. Beats any `E1` or `E2` regardless of cost! |\n| **3** | **External Type 1** | `O E1` *(and `O N1`)* | Lowest `External_Seed + Internal_SPF_cost_to_ASBR` wins. Beats any `E2`/`N2` regardless of cost! |\n| **4 (Lowest)** | **External Type 2** | `O E2` *(and `O N2`)* | **External seed metric compared FIRST**; if external seed metrics tie, lowest **internal forward cost to the ASBR** breaks the tie. |\n\n* **Why This Hierarchy Exists:** Enforcing `O > O IA` guarantees **inter-area loop prevention**. If an ABR preferred a lower-cost `O IA` route learned through a non-backbone area over an `O` route inside Area 0, traffic could bounce in a loop between ABRs.\n* **Classic `O E2` Exam Trap:** Suppose Path A is `O E2` with external seed `20` and internal cost to ASBR `100` (total `120`), while Path B is `O E2` with external seed `25` and internal cost `1` (total `26`). **Path A wins** because `O E2` evaluates the external seed (`20 < 25`) *before* looking at internal forward cost!\n\n---\n\n### 3. Equal-Cost Multipathing (ECMP) in OSPF\nWhen multiple candidate paths of the **exact same winning route type** tie for the lowest metric, OSPF installs multiple next-hops into the RIB and CEF Forwarding Information Base (FIB):\n\n* **ECMP Eligibility:**\n  * Two `O` routes with identical cumulative SPF cost.\n  * Two `O IA` routes with identical total inter-area cost.\n  * Two `O E1` routes with identical `(seed + internal cost)`.\n  * Two `O E2` routes with **both** identical external seed metric **and** identical internal forward cost to the ASBR (note: if two ASBRs advertise the same `O E2` prefix with seed `20`, and the local router has equal internal cost to both ASBRs, ECMP occurs!).\n* **Maximum Paths Tuning:** By default, Cisco IOS-XE installs up to **`4`** equal-cost OSPF paths (`maximum-paths 4`). This can be tuned from `1` (disables ECMP) up to `32` (platform-dependent):\n\n```ios\nR3(config)# router ospf 1\nR3(config-router)#  maximum-paths 2\n```\n\n```text\nR3# show ip route 10.50.0.0\nRouting entry for 10.50.0.0/24\n  Known via \"ospf 1\", distance 110, metric 20, type extern 2, forward metric 10\n  Last update from 10.1.23.2 on GigabitEthernet0/1, 00:04:12 ago\n  Routing Descriptor Blocks:\n  * 10.1.13.1, from 1.1.1.1, 00:04:12 ago, via GigabitEthernet0/0\n      Route metric is 20, traffic share count is 1\n    10.1.23.2, from 2.2.2.2, 00:04:12 ago, via GigabitEthernet0/1\n      Route metric is 20, traffic share count is 1\n```\n\n**Output Interpretation:** Both next-hops (`10.1.13.1` and `10.1.23.2`) share `metric 20` (`extern 2`) and `forward metric 10`, so OSPF installs both into the RIB with `traffic share count is 1`.\n\n---\n\n### 4. Step-by-Step OSPF Path Selection Walkthrough & `show ip ospf` Verification\nTo solidify RFC 2328 path selection, consider a router `R4` learning the same destination subnet `172.20.10.0/24` through four candidate OSPF paths simultaneously:\n\n1. **Candidate A:** `O IA` via ABR-1, cumulative cost = `12`\n2. **Candidate B:** `O E1` via ASBR-1, external seed = `5`, internal SPF cost to ASBR-1 = `4` (total = `9`)\n3. **Candidate C:** `O E2` via ASBR-2, external seed = `1`, internal SPF cost to ASBR-2 = `1`\n4. **Candidate D:** `O` (Intra-Area) via R5, cumulative cost = `250`\n\nEven though Candidate D has the highest numeric cost (`250`), **`O` (Intra-Area) unconditionally beats `O IA`, `O E1`, and `O E2`**. If Candidate D goes down, Candidate A (`O IA`, cost `12`) wins next—beating both `O E1` (`9`) and `O E2` (`1`)!\n\n* **Why Virtual Links Require Special Care in Path Selection:** A Virtual Link is logically an **Area 0** link (`O` inside Area 0), yet its underlying transport traverses a non-backbone transit area (e.g., Area 1). When an ABR computes paths over a Virtual Link, it uses the **SPF cost across Area 1** as the interface cost of `OSPF_VL0`, and sets the `V` bit in its Area 1 Type 1 Router LSA. Furthermore, Cisco IOS automatically enables **`Capability` / `Transit` (Area 1)** so traffic between the two Area 0 partitions uses the shortest physical path through Area 1 without creating loops.\n\n```text\nR3# show ip protocols\n*** IP Routing is NSF aware ***\n\nRouting Protocol is \"ospf 1\"\n  Outgoing update filter list for all interfaces is not set\n  Incoming update filter list for all interfaces is not set\n  Router ID 3.3.3.3\n  Number of areas in this router is 1. 1 normal 0 stub 0 nssa\n  Maximum path: 2\n  Routing for Networks:\n    10.1.13.0 0.0.0.3 area 1\n    10.1.23.0 0.0.0.3 area 1\n  Routing Information Sources:\n    Gateway         Distance      Last Update\n    1.1.1.1              110      00:14:22\n    2.2.2.2              110      00:14:20\n  Distance: (default is 110)\n```\n\n**Output Interpretation:**\n* **`Maximum path: 2`**: Confirms ECMP is capped at 2 parallel paths instead of the IOS default `4`.\n* **`1 normal 0 stub 0 nssa`**: Verifies Area 1 is a **normal** area—a mandatory prerequisite for R1 and R2 to build their Area 0 Virtual Link across Area 1.",
+        "exam_traps": [
+          "Configuring `area 1 virtual-link <interface-IP>` instead of the peer's 32-bit OSPF Router ID: virtual links strictly reference the remote ABR's Router ID and fail if given a transit interface IP that differs from the RID.",
+          "Attempting to build an OSPF virtual link across a Stub or NSSA transit area: transit areas for virtual links MUST be normal (standard) areas.",
+          "Assuming an `O IA` route with total cost `5` will beat an `O` route with total cost `500`: OSPF NEVER compares metrics across different route types—`Intra-Area (O)` ALWAYS beats `Inter-Area (O IA)`, which ALWAYS beats `E1`, which ALWAYS beats `E2`.",
+          "Thinking an `O E2` route with external cost `20` and internal cost `10` (total 30) beats an `O E2` route with external cost `25` and internal cost `1` (total 26): for `E2`, OSPF compares ONLY the external seed metric first (`20 < 25`), using internal forward cost strictly as a tie-breaker.",
+          "Expecting ECMP between two `O E2` routes with the same external seed metric (`20`) when the internal SPF cost to ASBR1 is `5` and to ASBR2 is `10`: the internal forward-cost tie-breaker selects ASBR1 only unless both internal costs also tie."
+        ],
+        "key_takeaways": [
+          "OSPF Virtual Links repair discontiguous Area 0 or connect isolated areas across a normal (non-stub) transit area using the peer ABRs' 32-bit Router IDs.",
+          "Virtual Links act logically as unnumbered Point-to-Point interfaces in Area 0 and allow `DoNotAge` LSAs.",
+          "OSPF strictly ranks route types in the order `O` (Intra-Area) > `O IA` (Inter-Area) > `O E1` > `O E2` before comparing numeric metrics.",
+          "For `O E2` ties, OSPF compares the external seed metric first and uses internal forward cost to the ASBR only as a tie-breaker.",
+          "OSPF ECMP installs equal-cost paths of the same winning route type up to `maximum-paths` (default `4`, configurable `1–32`)."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "9.3-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Which statement describes the creation of LSAs by ABRs in the discontinuous network situation?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Type 3 LSAs received from Area 0 are created for nonbackbone areas.",
+            "B": "Type 1 LSAs received from nonbackbone areas are forwarded into the backbone area.",
+            "C": "Type 3 LSAs received from a nonbackbone area are created in other nonbackbone areas.",
+            "D": "Type 1 LSAs received by the ABR are forwarded into other nonbackbone areas."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Under RFC 2328 Type 3 LSA rules, an ABR translates Type 3 LSAs learned from Area 0 into attached non-backbone areas (A), while Type 3 LSAs received over a non-backbone area are kept only in that area's LSDB and are never propagated into Area 0 (including a partitioned Area 0) or other areas.",
+          "why_others_fail": {
+            "B": "Type 1 Router LSAs are strictly area-scoped; ABRs translate their prefixes into Type 3 Summary LSAs rather than forwarding raw Type 1 LSAs.",
+            "C": "ABRs do not relay Type 3 LSAs received from one non-backbone area directly into other non-backbone areas; inter-area transit must pass through Area 0.",
+            "D": "Type 1 LSAs never cross an area boundary into other non-backbone areas."
+          }
+        },
+        {
+          "id": "9.3-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "What is the default maximum number of equal-cost paths supported by OSPF?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "2",
+            "B": "4",
+            "C": "8",
+            "D": "16"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco IOS OSPF defaults `maximum-paths` to `4`, allowing up to 4 equal-cost best paths (of the same highest-priority route type) to be installed simultaneously in the RIB and CEF FIB.",
+          "why_others_fail": {
+            "A": "2 is lower than the IOS OSPF default of 4 equal-cost paths.",
+            "C": "8 is not the default; `maximum-paths` must be explicitly configured if 8 ECMP paths are desired (platforms typically allow up to 16 or 32).",
+            "D": "16 is the maximum configurable ECMP limit on many IOS platforms, not the default value."
+          }
+        },
+        {
+          "id": "9.3-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "True or false: OSPF uses the shortest total path metric to identify the best path for every internal OSPF route (intra-area and interarea).",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. OSPF does NOT compare raw numeric cost across different route types first. Under RFC 2328 path selection precedence, Intra-Area (`O`) routes ALWAYS beat Inter-Area (`O IA`) routes regardless of metric; total path cost only decides ties within the same route-type tier.",
+          "why_others_fail": {
+            "A": "True is incorrect because an `O` route with cost 500 still beats an `O IA` route with cost 5 to guarantee loop-free inter-area forwarding."
+          }
+        },
+        {
+          "id": "9.3-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "R1 (RID 1.1.1.1) and R2 (RID 2.2.2.2) are ABRs separating two halves of Area 0 across Area 1. An engineer configures `area 1 virtual-link 10.1.12.2` on R1 pointing to R2's Area 1 interface IP (`10.1.12.2`), and configures Area 1 as a Stub area to reduce LSAs. Which two issues prevent the Virtual Link from reaching `FULL` state? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The `area <transit-area> virtual-link` command requires the peer ABR's OSPF Router ID (`2.2.2.2`), not its transit interface IP.",
+            "B": "Virtual Links cannot traverse a Stub, Totally Stubby, or NSSA transit area; Area 1 must be a normal area.",
+            "C": "Virtual Links must be configured under `area 0` instead of `area 1` on both ABRs.",
+            "D": "Virtual Links require `ip ospf network point-to-point` on all physical interfaces inside Area 1.",
+            "E": "Virtual Links only support OSPFv3 and cannot carry IPv4 Area 0 LSAs."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "An OSPF Virtual Link identifies the remote ABR by its 32-bit OSPF Router ID (`2.2.2.2`), not a physical interface IP, and RFC 2328 prohibits building a Virtual Link across any Stub or NSSA area because Type 1/2/3 transit LSAs and full Area 0 adjacency semantics require a normal transit area.",
+          "why_others_fail": {
+            "C": "The area ID in `area <id> virtual-link <rid>` must always be the shared transit area (`area 1`), never `area 0`.",
+            "D": "Physical interfaces inside Area 1 can remain Broadcast or Point-to-Point; the Virtual Link itself acts logically as an unnumbered Point-to-Point link in Area 0.",
+            "E": "Virtual Links are fully supported in both OSPFv2 (IPv4) and OSPFv3 (IPv6)."
+          }
+        },
+        {
+          "id": "9.3-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "An OSPF router learns `192.168.50.0/24` via four distinct OSPF paths:\n- Path 1: `O IA` with cumulative cost `12`\n- Path 2: `O E1` with external seed `5` and internal SPF cost to ASBR `4`\n- Path 3: `O E2` with external seed `1` and internal SPF cost to ASBR `1`\n- Path 4: `O` (Intra-Area) with cumulative cost `250`\nWhich path does OSPF install into the IP routing table?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Path 1 (`O IA`, cost 12)",
+            "B": "Path 2 (`O E1`, total cost 9)",
+            "C": "Path 3 (`O E2`, external seed 1)",
+            "D": "Path 4 (`O`, cost 250)"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "OSPF enforces strict route-type precedence (`O` Intra-Area > `O IA` Inter-Area > `O E1` > `O E2`) before ever comparing numeric metrics. Therefore, Path 4 (`O` Intra-Area) unconditionally beats `O IA`, `O E1`, and `O E2` despite having a higher numeric cost (`250`).",
+          "why_others_fail": {
+            "A": "An `O IA` Inter-Area route ranks second behind any Intra-Area (`O`) route, even when the `O IA` cost (`12`) is lower.",
+            "B": "An `O E1` External Type 1 route ranks third behind `O` and `O IA` routes regardless of its lower total cost (`9`).",
+            "C": "An `O E2` External Type 2 route has the lowest preference among OSPF route types and always loses to `O`, `O IA`, and `O E1`."
+          }
+        },
+        {
+          "id": "9.3-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An OSPF router learns `172.30.10.0/24` as an `O E2` route from two ASBRs:\n- Via ASBR1: external seed metric `20`, internal SPF cost to ASBR1 `50`\n- Via ASBR2: external seed metric `25`, internal SPF cost to ASBR2 `2`\nWhich path does the router install in its RIB?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Via ASBR1 because `O E2` compares the external seed metric (`20 < 25`) first.",
+            "B": "Via ASBR2 because its combined total cost (`27`) is lower than ASBR1's combined cost (`70`).",
+            "C": "Both paths via ECMP because both are `O E2` routes with Administrative Distance `110`.",
+            "D": "Via ASBR2 because internal SPF cost to the ASBR is evaluated before the external seed metric."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "For `O E2` routes, OSPF compares ONLY the external seed metric first (`20` vs `25`). Because `20 < 25`, ASBR1 wins immediately without ever evaluating the internal forward cost to the ASBR.",
+          "why_others_fail": {
+            "B": "Adding external seed plus internal SPF cost is how `O E1` routes are compared, not `O E2`.",
+            "C": "ECMP for `O E2` requires both the external seed metric AND the internal forward cost to tie.",
+            "D": "Internal forward cost to the ASBR is used strictly as a tie-breaker when two `O E2` paths have the exact same external seed metric."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "9.3-lab-01",
+          "title": "Repairing Discontiguous Area 0 with an OSPF Virtual Link & Tuning ECMP",
+          "difficulty": "Intermediate",
+          "scenario": "A regional merger split Area 0 into West (R1 Loopback0 `1.1.1.1/32` in Area 0) and East (R2 Loopback0 `2.2.2.2/32` in Area 0), separated by normal transit Area 1 through core router R3 (`3.3.3.3`). You must restore Area 0 continuity via an OSPF Virtual Link between R1 and R2 and restrict OSPF equal-cost load balancing on R3 to at most 2 paths.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (ABR RID 1.1.1.1 / Lo0 Area 0)\"] <-->|\"Gi0/0 Area 1 (10.1.13.0/30)\"| R3[\"R3 (Area 1 Transit RID 3.3.3.3)\"]\n    R3 <-->|\"Gi0/1 Area 1 (10.1.23.0/30)\"| R2[\"R2 (ABR RID 2.2.2.2 / Lo0 Area 0)\"]\n    R1 <-.->|\"area 1 virtual-link (Area 0 Tunnel)\"| R2",
+          "task_requirements": [
+            "On R1 (`router ospf 1`), establish an OSPF Virtual Link across transit Area 1 to R2 using R2's OSPF Router ID (`2.2.2.2`).",
+            "On R2 (`router ospf 1`), configure the matching OSPF Virtual Link across transit Area 1 to R1 using R1's OSPF Router ID (`1.1.1.1`).",
+            "On R3 (`router ospf 1`), limit OSPF Equal-Cost Multipathing (ECMP) to `2` paths using `maximum-paths`.",
+            "Verify the Virtual Link reaches `FULL` state with `DoNotAge` enabled and confirm inter-area routes appear across both Area 0 halves."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router ospf 1",
+              "R1(config-router)# area 1 virtual-link 2.2.2.2",
+              "R2(config)# router ospf 1",
+              "R2(config-router)# area 1 virtual-link 1.1.1.1",
+              "R3(config)# router ospf 1",
+              "R3(config-router)# maximum-paths 2"
+            ],
+            "required_syntax_elements": [
+              "area 1 virtual-link 2.2.2.2",
+              "area 1 virtual-link 1.1.1.1",
+              "maximum-paths 2"
+            ],
+            "verification_commands": [
+              "show ip ospf virtual-links",
+              "show ip ospf neighbor",
+              "show ip route ospf",
+              "show ip protocols"
+            ],
+            "common_mistakes_to_penalize": [
+              "Specifying the peer's physical transit interface IP instead of its 32-bit OSPF Router ID (`1.1.1.1` / `2.2.2.2`).",
+              "Configuring `area 0 virtual-link` instead of specifying transit `area 1`.",
+              "Leaving Area 1 configured as `area 1 stub` or `nssa`, which breaks Virtual Link formation."
+            ],
+            "grading_instructions": "Confirm both ABRs reference `area 1 virtual-link` with the remote ABR's exact Router ID (`2.2.2.2` on R1, `1.1.1.1` on R2) and that R3 configures `maximum-paths 2` under `router ospf 1`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "9.4",
+      "title": "Route Summarization",
+      "page_range": {
+        "book": "220-223",
+        "pdf": "273-276"
+      },
+      "exam_domain": "3.2.b OSPF Summarization",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Summarization Fundamentals & Null0 Loop Prevention",
+        "Inter-Area Summarization (area range on ABR)",
+        "Summarization Metric Calculation & Configuration"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Warehouse Aisle Directory Consolidation at the Loading Dock",
+          "story": "Imagine a giant warehouse divided into Building 1 and Main Hub (Area 0). Inside Building 1 sit four shelves: `10.1.0.0/24` (2 minutes walk), `10.1.1.0/24` (5 minutes), `10.1.2.0/24` (8 minutes), and `10.1.3.0/24` (20 minutes). Instead of posting four separate shelf signs in the Main Hub, the Building 1 Dock Manager (ABR) hangs a single consolidated sign: 'Shelves `10.1.0.0/22` — allow 20 minutes' (RFC 2328 conservative worst-case cost).\n\nTo guarantee that delivery carts looking for an empty shelf inside that `10.1.0.0/22` block don't get turned around and sent back into Main Hub in an infinite loop, the Dock Manager simultaneously places a local 'Shelf Empty — Discard Here' bin (`Null0` route) right at Building 1's loading dock."
+        },
+        "what_it_is": "OSPF supports manual route summarization strictly at area boundaries (ABRs via `area range` for Type 3 LSAs) and AS boundaries (ASBRs via `summary-address` for Type 5/7 LSAs). Summarization hides intra-area topology churn, installs an automatic `Null0` loop-prevention discard route, and computes the summary Type 3 metric using the highest (worst) active component cost under RFC 2328.",
+        "diagram_mermaid": "flowchart LR\n    A1[\"Area 1 Intra-Area: 10.1.0.0/24 to 10.1.3.0/24\"] --> R1[\"R1 (ABR: area 1 range 10.1.0.0 255.255.252.0)\"]\n    R1 -->|\"Single Type 3 Summary 10.1.0.0/22 (Highest Component Cost)\"| R2[\"R2 (Area 0)\"]\n    R1 -->|\"Auto Local RIB Entry\"| NULL0[\"Null0 (Drops Unused Sub-Prefixes)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Summarization Fundamentals & Automatic `Null0` Loop Prevention\nBecause every router within an OSPF area **must** possess an identical LSDB for Dijkstra SPF to converge without loops, **OSPF cannot summarize routes inside an area**. Route summarization in OSPF is strictly a **boundary function** permitted at only two locations:\n\n1. **Area Border Router (ABR):** Summarizes **Intra-Area** routes into **Type 3 Summary LSAs** using `area <source-area> range <prefix> <mask> [cost <val>]`.\n2. **Autonomous System Boundary Router (ASBR):** Summarizes **External** routes into **Type 5 (or Type 7) LSAs** using `summary-address <prefix> <mask>`.\n\nWhenever an ABR or ASBR activates a summary route (meaning at least one more-specific component route exists), Cisco IOS automatically installs a local **discard route to `Null0`** (`AD 110`) in the summarizing router's RIB:\n* **Why `Null0` Is Mandatory:** Suppose ABR R1 summarizes `10.1.0.0/24` through `10.1.2.0/24` into `10.1.0.0/22` toward Area 0, while `10.1.3.0/24` is unallocated. If a packet destined for `10.1.3.50` arrives from Area 0 (which only knows `10.1.0.0/22`), R1 has no `/24` match for `10.1.3.0/24`. Without a `Null0` discard route, R1 could match a default route `0.0.0.0/0` pointing back into Area 0, creating a **forwarding loop** between Area 0 and R1. With `10.1.0.0/22 -> Null0` installed, Longest Prefix Match (LPM) drops `10.1.3.50` cleanly while active `/24` prefixes (`10.1.0.0/24`–`10.1.2.0/24`) continue matching their more-specific `/24` RIB entries.\n\n---\n\n### 2. Inter-Area Summarization (`area range` on ABR)\n* **Critical Directionality Rule:** The `<area-id>` in `area <id> range <prefix> <mask>` **always identifies the SOURCE area where the component subnets originate**—never the destination area receiving the summary!\n  * For example, if `10.1.0.0/24`–`10.1.3.0/24` live in **Area 1** and you want to advertise a single `10.1.0.0/22` summary into **Area 0**, you configure `area 1 range 10.1.0.0 255.255.252.0` on the ABR.\n* **Origination & Withdrawal Behavior:**\n  * The ABR advertises the Type 3 summary LSA **if and only if at least one Intra-Area (`O`) component route** in that source area matches the summary block.\n  * When all matching component routes in Area 1 go down, the ABR immediately withdraws the Type 3 summary LSA and removes the local `Null0` route.\n  * **SPF Stability:** If `10.1.2.0/24` flaps inside Area 1 while `10.1.0.0/24` remains up, Area 0 never receives an LSA update and never runs an SPF or PRC calculation.\n* **Scope Limitation:** `area range` summarizes **only Intra-Area routes** originating inside that specific source area. It does **not** summarize Type 3 `O IA` routes entering from other areas or Type 5 `O E1/E2` external routes.\n\n---\n\n### 3. Summarization Metric Calculation (RFC 2328 vs. RFC 1583 vs. EIGRP)\nWhen an ABR generates a Type 3 Summary LSA via `area range`, how does it calculate the summary's advertised cost?\n\n| Protocol / Standard | Default Summary Metric Rule | Explicit Override Option |\n| :--- | :--- | :--- |\n| **OSPF (RFC 2328 — Cisco IOS Default)** | **Highest (worst / largest) cost** among all active component routes in the source area. | `area <id> range <prefix> <mask> cost <0-16777215>` |\n| **OSPF (Legacy RFC 1583)** | **Lowest (best / smallest) cost** among active component routes. | Enabled via `compatible rfc1583` under `router ospf` |\n| **EIGRP (`ip summary-address`)** | **Lowest (best / smallest) metric** among active component routes. | N/A (derived from best component) |\n\n* **Why RFC 2328 Uses the Highest Cost:** In multi-ABR designs where one ABR has a degraded link (cost `100`) to a subset of Area 1 prefixes while another ABR has cost `10` to all prefixes, advertising the worst-case cost prevents suboptimal traffic blackholing or asymmetric attraction through the degraded ABR.\n* **Dynamic Metric Shift Warning:** If the highest-cost component (`10.1.3.0/24`, cost `50`) goes down while `10.1.0.0/24` (cost `10`) stays up, the ABR updates the Type 3 summary cost from `50` to `10`. Pinning a static `cost <val>` prevents summary metric churn and enforces deterministic traffic engineering across dual ABRs.\n\n---\n\n### 4. Configuration & Verification of Inter-Area and External Summarization\n```ios\nR1(config)# router ospf 1\nR1(config-router)#  area 1 range 10.1.0.0 255.255.252.0\n! Optional explicit cost override:\nR1(config-router)#  area 1 range 10.1.0.0 255.255.252.0 cost 25\n\n! On an ASBR summarizing redistributed external routes (Type 5/7):\nASBR(config)# router ospf 1\nASBR(config-router)#  summary-address 172.16.0.0 255.255.252.0\n```\n\nVerifying on the ABR (`R1`) and an Area 0 router (`R2`):\n\n```text\nR1# show ip route ospf | include Null0\nO        10.1.0.0/22 is a summary, 00:05:14, Null0\n\nR2# show ip ospf database summary 10.1.0.0\n\n            OSPF Router with ID (2.2.2.2) (Process ID 1)\n\n                Summary Net Link States (Area 0)\n\n  LS age: 318\n  Options: (No TOS-capability, DC, Upward)\n  LS Type: Summary Links(Network)\n  Link State ID: 10.1.0.0 (summary Network Number)\n  Advertising Router: 1.1.1.1\n  LS Seq Number: 80000001\n  Checksum: 0x5E21\n  Length: 28\n  Network Mask: /22\n        MTID: 0         Metric: 25\n```\n\n**Output Interpretation:**\n* **`O 10.1.0.0/22 is a summary, 00:05:14, Null0`**: Confirms R1 activated the summary and installed the automatic loop-prevention discard route.\n* **`Network Mask: /22`** and **`Metric: 25`**: Confirms R2 in Area 0 receives only the consolidated `/22` Type 3 Summary LSA from ABR `1.1.1.1` with the pinned metric `25`, hiding all individual `/24` Area 1 subnets.\n\n---\n\n### 5. Dual-ABR Summarization & ASBR External Summarization Mechanics\nIn redundant enterprise designs, an area is almost always attached to Area 0 via **two ABRs** (for example, `ABR-1` and `ABR-2`) to eliminate single points of failure. When configuring `area <source-area> range` in a dual-ABR topology, two critical operational rules apply:\n\n1. **Symmetry Requirement:** You **must** configure the exact same `area 1 range 10.1.0.0 255.255.252.0` statement on **both** `ABR-1` and `ABR-2`. If you configure summarization on `ABR-1` only, `ABR-2` will continue flooding all individual `/24` Type 3 Summary LSAs into Area 0—and via Longest Prefix Match (`/24 > /22`), **100% of Area 0 traffic** will bypass `ABR-1` and route exclusively through `ABR-2`!\n2. **Traffic Engineering with Explicit `cost`:** Because RFC 2328 assigns the **highest** active component cost by default, `ABR-1` and `ABR-2` may advertise different Type 3 summary metrics into Area 0 if their internal Area 1 link costs differ. Appending `cost <val>` (or leaving default highest-cost behavior intentionally) lets you control active/standby or ECMP load sharing across both ABRs.\n3. **Blackhole Risk During Area 1 Partitioning:** If Area 1 splits internally so `ABR-1` can only reach `10.1.0.0/24` and `ABR-2` can only reach `10.1.2.0/24`, both ABRs still advertise `10.1.0.0/22` into Area 0 and install `Null0`—causing packets for `10.1.2.0/24` that hit `ABR-1` to be dropped into `Null0`! Keeping a redundant intra-area link between `ABR-1` and `ABR-2` inside Area 1 prevents this split-area blackhole.\n\n* **External Summarization on an ASBR (`summary-address`):**\n  * Whereas `area range` works only on ABRs for Intra-Area routes, **`summary-address <prefix> <mask> [not-advertise] [tag <val>]`** works on **ASBRs** (or NSSA ABRs performing Type 7-to-Type 5 translation) to summarize redistributed external routes (`Type 5` / `Type 7`).\n  * Just like `area range`, `summary-address` activates only while at least one matching external route is redistributed, installs a local `Null0` discard route on the ASBR, and uses the **lowest** external metric among components (unlike `area range`!).\n\n```text\nASBR1# show ip route ospf | include Null0\nO        172.16.0.0/22 is a summary, 00:02:41, Null0\n\nR2# show ip ospf database external 172.16.0.0\n\n            OSPF Router with ID (2.2.2.2) (Process ID 1)\n\n                Type-5 AS External Link States\n\n  LS age: 162\n  Options: (No TOS-capability, DC, Upward)\n  LS Type: AS External Link\n  Link State ID: 172.16.0.0 (External Network Number)\n  Advertising Router: 9.9.9.9\n  LS Seq Number: 80000001\n  Checksum: 0x2B9C\n  Length: 36\n  Network Mask: /22\n        Metric Type: 2 (Large than any link state path)\n        MTID: 0\n        Metric: 20\n        Forward Address: 0.0.0.0\n        External Route Tag: 0\n```\n\n**Output Interpretation:**\n* **`Type-5 AS External Link States`** with **`Network Mask: /22`** confirms the ASBR (`9.9.9.9`) consolidated redistributed external subnets into a single Type 5 summary LSA with `Metric Type: 2` and `Metric: 20`.",
+        "exam_traps": [
+          "Specifying `area 0 range ...` on an ABR trying to summarize Area 1 prefixes into Area 0: the area ID in `area <id> range` MUST be the source area (`area 1`) containing the detailed Intra-Area prefixes.",
+          "Assuming OSPF Type 3 `area range` inherits the lowest (best) component cost like EIGRP: under RFC 2328 (Cisco IOS default), OSPF `area range` assigns the HIGHEST (worst) active component cost unless overridden with `cost <val>` or `compatible rfc1583`.",
+          "Trying to summarize Type 5 external (`O E2`) routes on an ABR using `area range`: `area range` only summarizes Intra-Area routes from that area; external routes require `summary-address` on the originating ASBR.",
+          "Deleting or ignoring the automatic `Null0` summary route: OSPF automatically installs `Null0` on the summarizing ABR/ASBR to prevent forwarding loops for unallocated sub-prefixes inside the summary block.",
+          "Configuring `area range` on a non-ABR internal router: it has zero effect because only ABRs generate Type 3 Summary LSAs."
+        ],
+        "key_takeaways": [
+          "OSPF cannot summarize inside an area; summarization occurs only at ABRs (`area <source-area> range`) for Intra-Area routes and ASBRs (`summary-address`) for External routes.",
+          "The area ID in `area <id> range` always specifies the source area where the component subnets reside.",
+          "Active summaries automatically install a local `Null0` discard route (`AD 110`) to prevent forwarding loops on unallocated sub-prefixes.",
+          "Under RFC 2328 (Cisco IOS default), an `area range` summary inherits the highest (worst) active component cost unless pinned with `cost <val>`.",
+          "Summarization isolates downstream areas from component link flaps as long as at least one component subnet remains active."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "9.4-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Where can interarea route summarization be performed in an OSPF network?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ASBR",
+            "B": "DR",
+            "C": "ABR",
+            "D": "any router"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Inter-area OSPF route summarization (`area <source-area> range <prefix> <mask>`) can ONLY be configured on Area Border Routers (ABRs), because ABRs originate the Type 3 Summary LSAs that advertise prefixes between areas.",
+          "why_others_fail": {
+            "A": "An ASBR summarizes external redistributed routes (`summary-address` for Type 5/7 LSAs), not inter-area Type 3 routes.",
+            "B": "A Designated Router (DR) only manages multi-access flooding and Type 2 Network LSAs within a single area; it cannot summarize across areas.",
+            "D": "Internal routers within an area must share an identical Type 1/2 LSDB for loop-free SPF and therefore cannot summarize routes."
+          }
+        },
+        {
+          "id": "9.4-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "Which two networks are part of the summary route 192.168.32.0/22? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "192.168.31.0/24",
+            "B": "192.168.33.0/24",
+            "C": "192.168.37.0/24",
+            "D": "192.168.35.0/24",
+            "E": "192.168.36.0/24",
+            "F": "192.168.38.0/24"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "A `/22` mask (`255.255.252.0`) covers a block size of 4 in the third octet (`256 - 252 = 4`). Starting at `192.168.32.0`, the valid `/24` subnets inside `192.168.32.0/22` are `.32.0` through `.35.0`, which includes `192.168.33.0/24` (B) and `192.168.35.0/24` (D).",
+          "why_others_fail": {
+            "A": "`192.168.31.0/24` falls below the `192.168.32.0` block boundary (it belongs to `192.168.28.0/22`).",
+            "C": "`192.168.37.0/24` falls outside the `/22` range (`192.168.32.0`–`192.168.35.255`) and belongs to `192.168.36.0/22`.",
+            "E": "`192.168.36.0/24` begins the next `/22` block (`192.168.36.0/22`).",
+            "F": "`192.168.38.0/24` belongs to `192.168.36.0/22`, outside `.32.0/22`."
+          }
+        },
+        {
+          "id": "9.4-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "True or false: Breaking a large OSPF topology into smaller OSPF areas can be considered a form of summarization.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. Dividing a flat OSPF domain into multiple areas removes detailed link-state topology information (Type 1 and Type 2 LSAs) at area borders and represents subnets across areas solely as summarized Type 3 reachability vectors, even before configuring manual CIDR `area range` summaries.",
+          "why_others_fail": {
+            "B": "False is incorrect because isolating link-state topology per area is an architectural form of topological summarization."
+          }
+        },
+        {
+          "id": "9.4-mcq-04",
+          "source": "encor_v8_dikta",
+          "question": "How is the process of summarizing routes on an OSPF router accomplished?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "By using the interface configuration command summary-address network prefix-length",
+            "B": "By using the OSPF process configuration command summary-address network prefix-length",
+            "C": "By using the OSPF process configuration command area area-id range network subnet-mask",
+            "D": "By using the interface configuration command area area-id summary-address network subnet-mask"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Inter-area OSPF summarization is configured inside `router ospf <pid>` on an ABR using `area <source-area-id> range <network> <subnet-mask>`, where `<source-area-id>` identifies the area containing the component subnets.",
+          "why_others_fail": {
+            "A": "`summary-address` is an OSPF router-process command (not interface-level) used exclusively on ASBRs for external routes, and uses a subnet mask rather than prefix-length.",
+            "B": "`summary-address` under `router ospf` summarizes external Type 5/7 routes on an ASBR (and takes a dotted-decimal subnet mask), not inter-area Type 3 routes.",
+            "D": "OSPF summarization is never configured under interface configuration mode, and `area ... summary-address` is invalid IOS syntax."
+          }
+        },
+        {
+          "id": "9.4-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "On an ABR running Cisco IOS-XE with default RFC 2328 behavior, Area 1 contains three active intra-area networks: `10.10.0.0/24` (cost 10), `10.10.1.0/24` (cost 25), and `10.10.2.0/24` (cost 40). The administrator configures `area 1 range 10.10.0.0 255.255.252.0` under `router ospf 1`. What two effects occur on this ABR?",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The ABR advertises a single Type 3 Summary LSA for `10.10.0.0/22` into Area 0 with a metric of `40`.",
+            "B": "The ABR advertises a single Type 3 Summary LSA for `10.10.0.0/22` into Area 0 with a metric of `10`.",
+            "C": "The ABR automatically installs `O 10.10.0.0/22 is a summary, Null0` into its local routing table.",
+            "D": "The ABR also summarizes any `O E2` routes falling inside `10.10.0.0/22` learned from an Area 1 ASBR.",
+            "E": "The ABR waits until all four `/24` subnets in the `/22` block are active before advertising the summary."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Under RFC 2328 (Cisco IOS default), `area range` assigns the Type 3 Summary LSA the highest (worst) metric among active component routes (`40` here) (A), and automatically installs a local `Null0` discard route (`AD 110`) to blackhole traffic to unallocated subnets such as `10.10.3.0/24` and prevent loops (C).",
+          "why_others_fail": {
+            "B": "Using the lowest component cost (`10`) only occurs in legacy RFC 1583 compatibility mode (`compatible rfc1583`) or EIGRP, not default RFC 2328 OSPF.",
+            "D": "`area range` summarizes only Intra-Area (`O`) routes originating inside that source area; external (`O E1`/`O E2`) routes require `summary-address` on the ASBR.",
+            "E": "Only a single active intra-area component subnet is required to trigger origination of the summary route."
+          }
+        },
+        {
+          "id": "9.4-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An ABR connects Area 0 and Area 1. Area 1 contains four active Intra-Area subnets: `10.10.0.0/24` (cost 5), `10.10.1.0/24` (cost 10), `10.10.2.0/24` (cost 15), and `10.10.3.0/24` (cost 40). The engineer configures `area 1 range 10.10.0.0 255.255.252.0` under `router ospf 1` on a default IOS-XE router. What Type 3 Summary LSA metric does the ABR advertise into Area 0?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "5 (the lowest active component cost)",
+            "B": "40 (the highest active component cost)",
+            "C": "17.5 rounded to 18 (the average component cost)",
+            "D": "70 (the sum of all component costs)"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Under RFC 2328 (Cisco IOS/IOS-XE default behavior), an ABR calculating a Type 3 Summary LSA via `area range` assigns the HIGHEST (worst) metric among all active component routes (`40`), unless overridden with `cost <val>` or legacy `compatible rfc1583`.",
+          "why_others_fail": {
+            "A": "Using the lowest component cost is the behavior of EIGRP summarization or legacy OSPF RFC 1583 (`compatible rfc1583`), not modern IOS-XE OSPF.",
+            "C": "OSPF never averages component metrics when generating summary LSAs.",
+            "D": "OSPF never sums component metrics for `area range`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "9.4-lab-01",
+          "title": "ABR Inter-Area Route Summarization, Explicit Cost & Null0 Verification",
+          "difficulty": "Intermediate",
+          "scenario": "R1 is an ABR connecting Area 10 (`10.10.0.0/24` through `10.10.3.0/24`) to Area 0. To hide intra-area link flaps from the Area 0 backbone and advertise a deterministic metric to R2 in Area 0, summarize Area 10's four `/24` networks into a single `/22` block with an explicit cost of `25`.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Area 10: 10.10.0.0/24 - 10.10.3.0/24)\"] --> R1[\"R1 (ABR: Area 10 + Area 0)\"]\n    R1 -->|\"Area 0: Type 3 Summary 10.10.0.0/22 (Cost 25)\"| R2[\"R2 (Area 0 Backbone)\"]\n    R1 -->|\"Local Discard Route\"| S1[\"Null0 Loop Guard\"]",
+          "task_requirements": [
+            "On R1 (`router ospf 1`), summarize Area 10 subnets `10.10.0.0/24`–`10.10.3.0/24` into `10.10.0.0/22` using `area range`.",
+            "Pin the advertised Type 3 Summary LSA metric to `25` using the `cost` keyword rather than relying on the RFC 2328 worst-component cost.",
+            "Verify that R1 installs the `Null0` summary route in its RIB and that R2 sees a single `O IA 10.10.0.0/22` entry instead of four `/24` entries."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router ospf 1",
+              "R1(config-router)# area 10 range 10.10.0.0 255.255.252.0 cost 25"
+            ],
+            "required_syntax_elements": [
+              "area 10 range 10.10.0.0 255.255.252.0",
+              "cost 25"
+            ],
+            "verification_commands": [
+              "show ip route ospf",
+              "show ip ospf database summary 10.10.0.0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `area 0 range` instead of source area `area 10 range`.",
+              "Using an incorrect mask (`255.255.255.0` or wildcard `0.0.3.255`) instead of subnet mask `255.255.252.0`.",
+              "Using `summary-address` instead of `area 10 range` for intra-area routes."
+            ],
+            "grading_instructions": "Require `area 10 range 10.10.0.0 255.255.252.0 cost 25` under `router ospf 1` on R1, using the source Area ID `10` and dotted-decimal mask `255.255.252.0`."
+          }
+        },
+        {
+          "id": "9.4-lab-02",
+          "title": "Dual-ABR Area Summarization & ASBR External Route Summarization",
+          "difficulty": "Advanced",
+          "scenario": "Area 20 connects to Area 0 through redundant ABRs R1 and R2, advertising four contiguous `/24` subnets (`172.20.4.0/24`–`172.20.7.0/24`). Simultaneously, ASBR R3 in Area 0 redistributes four static external subnets (`192.168.16.0/24`–`192.168.19.0/24`) into OSPF. Configure identical summarization on both ABRs and external summarization on ASBR R3.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (Area 20: 172.20.4.0/24 - 172.20.7.0/24)\"] --> R1[\"R1 (ABR 1)\"]\n    S1 --> R2[\"R2 (ABR 2)\"]\n    R1 -->|\"Area 0: 172.20.4.0/22\"| R3[\"R3 (ASBR: External 192.168.16.0/22)\"]\n    R2 -->|\"Area 0: 172.20.4.0/22\"| R3",
+          "task_requirements": [
+            "On both R1 and R2 (`router ospf 1`), summarize Area 20 prefixes `172.20.4.0/24`–`172.20.7.0/24` into `172.20.4.0/22` so neither ABR leaks individual `/24` Type 3 LSAs.",
+            "On ASBR R3 (`router ospf 1`), summarize redistributed external prefixes `192.168.16.0/24`–`192.168.19.0/24` into a single Type 5 LSA `192.168.16.0/22` using `summary-address`.",
+            "Verify `show ip ospf database external` on R1/R2 shows only `192.168.16.0` and `show ip route` on R3 shows `O IA 172.20.4.0/22`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router ospf 1",
+              "R1(config-router)# area 20 range 172.20.4.0 255.255.252.0",
+              "R2(config)# router ospf 1",
+              "R2(config-router)# area 20 range 172.20.4.0 255.255.252.0",
+              "R3(config)# router ospf 1",
+              "R3(config-router)# summary-address 192.168.16.0 255.255.252.0"
+            ],
+            "required_syntax_elements": [
+              "area 20 range 172.20.4.0 255.255.252.0",
+              "summary-address 192.168.16.0 255.255.252.0"
+            ],
+            "verification_commands": [
+              "show ip ospf database summary",
+              "show ip ospf database external",
+              "show ip route ospf"
+            ],
+            "common_mistakes_to_penalize": [
+              "Summarizing on R1 only while forgetting R2, causing R2 to still leak the four `/24` Type 3 LSAs into Area 0.",
+              "Using `area 0 range` on R3 instead of `summary-address` for Type 5 external routes."
+            ],
+            "grading_instructions": "Verify matching `area 20 range 172.20.4.0 255.255.252.0` on BOTH R1 and R2, plus `summary-address 192.168.16.0 255.255.252.0` on ASBR R3."
+          }
+        }
+      ]
+    },
+    {
+      "id": "9.5",
+      "title": "OSPF Route Filtering",
+      "page_range": {
+        "book": "224-227",
+        "pdf": "277-280"
+      },
+      "exam_domain": "3.2.b OSPF Filtering",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Filtering with Summarization (not-advertise)",
+        "Area Filtering (area filter-list prefix-list on ABR)",
+        "Local RIB Filtering (distribute-list in)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Redacting Maps at the Border vs. Shredding Mail at Your Own Desk",
+          "story": "Suppose Headquarters wants to hide sensitive R&D subnets (`10.99.0.0/16`) from Branch Area 2. You have two fundamentally different tools: Using `not-advertise` or `area filter-list` at the Regional Director's border desk (ABR) is like redacting those streets from the official blueprint BEFORE it enters Branch Area 2—nobody inside Area 2 ever receives the Type 3 LSA.\n\nBy contrast, using `distribute-list in` on a single router inside Area 2 is like one clerk receiving the full, unredacted Area 2 blueprint and simply shredding `10.99.0.0/16` at their own personal desk (RIB). The clerk still passes the unredacted blueprint to downstream neighbors, creating a dangerous trap where downstream clerks route packets toward that clerk only to have the clerk drop or misroute them!"
+        },
+        "what_it_is": "OSPF route filtering can operate either on the **control-plane LSA flooding boundary** at ABRs—using `area range ... not-advertise` or `area filter-list prefix` to suppress Type 3 Summary LSAs from entering or leaving an area—or strictly **locally at the RIB** via `distribute-list in`, which blocks route installation on one router without altering the shared LSDB.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Area 1 Source: 10.1.0.0/24 + 10.50.0.0/24)\"] -->|\"Type 1 Intra-Area LSAs\"| R2[\"R2 (ABR Boundary)\"]\n    R2 -->|\"area 1 range ... not-advertise OR area 2 filter-list in\"| R3[\"R3 (Area 0/2: Type 3 Suppressed From LSDB and RIB)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Why OSPF Route Filtering Is Unique\nUnlike Distance-Vector protocols (RIP, EIGRP) or BGP, **OSPF cannot filter Type 1 or Type 2 LSAs within an area**. Every router inside a single area must maintain an **identical LSDB** so Dijkstra SPF computes a consistent, loop-free shortest-path tree; filtering LSAs inside an area would cause routing loops or traffic blackholes. Consequently, OSPF supports control-plane filtering **only at ABRs** (Type 3 Summary LSAs), **at ASBRs** (Type 5/7 redistribution), or **locally between the LSDB and the RIB** (`distribute-list in`).\n\n| Filtering Mechanism | Where Applied | Control-Plane Scope | Effect on LSDB vs. RIB |\n| :--- | :--- | :--- | :--- |\n| **`area <id> range ... not-advertise`** | **ABR** only | **Type 3 Summary LSAs** | Suppresses Type 3 LSA generation for matching Intra-Area prefixes from `<id>`. |\n| **`area <id> filter-list prefix <name> in\\|out`** | **ABR** only | **Type 3 Summary LSAs** | Filters Type 3 LSAs entering (`in`) or leaving (`out`) `<id>` across the ABR. |\n| **`distribute-list <acl\\|prefix\\|route-map> in`** | **Any router** | **Local RIB only** | Prevents OSPF from installing matching routes into the **local RIB**; **does NOT** stop LSA flooding! |\n| **Stub / Totally Stubby / NSSA** | **All routers in area** | **Type 3 / 4 / 5 LSAs** | Blocks external (Type 5) and optionally inter-area (Type 3) LSAs at the area boundary. |\n\n---\n\n### 2. Filtering with Summarization (`area range ... not-advertise`)\nAppending the `not-advertise` keyword to `area <source-area> range <prefix> <mask>` instructs an ABR to **suppress** the Type 3 Summary LSA—and all component Intra-Area routes within that range—from being advertised out of `<source-area>` into Area 0 (and thus into all other areas):\n\n```ios\nR1(config)# router ospf 1\nR1(config-router)#  area 1 range 10.1.8.0 255.255.248.0 not-advertise\n```\n\n* **Key Mechanics:**\n  * Does **not** install a `Null0` route because no summary LSA is advertised.\n  * `<source-area>` is the area **containing the Intra-Area routes** (`area 1`).\n  * **Limitation:** Like `area range` without `not-advertise`, this suppresses **only Intra-Area routes** originating inside `area 1`. It cannot filter `O IA` routes entering `area 1` from Area 0, nor can it filter `O E1/E2` routes.\n\n---\n\n### 3. Area Filtering (`area filter-list prefix`)\nFor bidirectional, granular Type 3 LSA filtering at an ABR—including filtering `O IA` routes *entering* an area from Area 0—Cisco IOS provides **`area <area-id> filter-list prefix <prefix-list-name> {in | out}`**:\n\n* **`in` Direction (`area 1 filter-list prefix BLOCK_IN in`):** Filters Type 3 Summary LSAs **entering `area 1`** (originated by other areas and crossing the ABR *into* Area 1).\n* **`out` Direction (`area 1 filter-list prefix BLOCK_OUT out`):** Filters Type 3 Summary LSAs **leaving `area 1`** (prefixes from Area 1 being advertised *out* into Area 0 and other areas).\n\n```ios\n! Permit everything EXCEPT 10.20.0.0/16 into Area 1, and allow only 10.1.0.0/16 out of Area 1\nR1(config)# ip prefix-list FILTER_INTO_AREA1 seq 5 deny 10.20.0.0/16 le 32\nR1(config)# ip prefix-list FILTER_INTO_AREA1 seq 10 permit 0.0.0.0/0 le 32\n\nR1(config)# ip prefix-list FILTER_OUT_AREA1 seq 5 permit 10.1.0.0/16 le 24\nR1(config)# ip prefix-list FILTER_OUT_AREA1 seq 10 deny 0.0.0.0/0 le 32\n\nR1(config)# router ospf 1\nR1(config-router)#  area 1 filter-list prefix FILTER_INTO_AREA1 in\nR1(config-router)#  area 1 filter-list prefix FILTER_OUT_AREA1 out\n```\n\n> **Prefix-List Implicit Deny Trap:** Every `ip prefix-list` ends with an **implicit `deny 0.0.0.0/0 le 32`**. If you write only `deny 10.20.0.0/16` and forget `permit 0.0.0.0/0 le 32`, **all** Type 3 LSAs will be blocked!\n\n---\n\n### 4. Local RIB Filtering (`distribute-list in`) & Verification\nOn Cisco IOS, `distribute-list <acl|prefix> in` under `router ospf` filters routes **between the OSPF LSDB and the local RIB**:\n* **Why `distribute-list out` Fails for OSPF:** Unlike EIGRP, `distribute-list ... out` on an OSPF interface is **invalid/unsupported** for normal OSPF LSAs (it is only used on an ASBR to filter redistributed routes).\n* **Blackhole Risk:** Because `distribute-list in` does **not** remove LSAs from the LSDB, the router still floods all LSAs to its neighbors. If neighbors route traffic *through* this router toward a prefix blocked by its local `distribute-list in`, packets will be dropped (blackholed) or looped!\n\n```text\nR1# show ip ospf\n Routing Process \"ospf 1\" with ID 1.1.1.1\n    Area 0.0.0.1\n        Number of interfaces in this area is 1\n        Area has no authentication\n        Prefix-list FILTER_INTO_AREA1 applied to incoming routes\n        Prefix-list FILTER_OUT_AREA1 applied to outgoing routes\n\nR3# show ip route ospf\n      10.0.0.0/8 is variably subnetted, 2 subnets, 2 masks\nO        10.1.1.0/30 [110/2] via 10.1.1.1, 00:03:11, GigabitEthernet0/0\n! 10.20.x.x/24 Type 3 O IA routes are absent from R3's LSDB and RIB\n```\n\n**Output Interpretation:**\n* **`Prefix-list FILTER_INTO_AREA1 applied to incoming routes`**: Confirms the ABR is actively enforcing `area 1 filter-list` before injecting Type 3 LSAs into Area 1's LSDB.\n* **`R3# show ip route ospf`**: Because the ABR never originated the blocked Type 3 LSAs into Area 1, `10.20.0.0/16` does not exist in R3's Area 1 LSDB or RIB—preserving LSDB consistency across all Area 1 routers.\n\n---\n\n### 5. Comparing OSPF Filtering Methods & NSSA/Stub Interactions\nWhen designing OSPF route filtering, engineers must choose the right tool based on **which LSA types** need to be suppressed and **where** the boundary sits:\n\n* **`area <source-area> range ... not-advertise` vs. `area <id> filter-list`:**\n  * Use **`area <source-area> range ... not-advertise`** when you want to hide specific **Intra-Area** subnets originating inside `<source-area>` from leaving that area into Area 0. It is simple (no separate `ip prefix-list` object required) and suppresses only the specified summary block.\n  * Use **`area <id> filter-list prefix <name> in|out`** when you need granular mask-length matching (`ge`/`le`), when you want to filter **Inter-Area (`O IA`) routes entering an area (`in`)** from Area 0, or when you want a single prefix list to permit/deny multiple non-contiguous ranges simultaneously.\n* **Why Stub / Totally Stubby / NSSA Areas Are Also Filtering Tools:**\n  * Rather than writing complex prefix lists to block external routes, configuring **`area 1 stub`** instructs the ABR to block all **Type 5** (and **Type 4**) LSAs from entering Area 1 and automatically inject a single `0.0.0.0/0` Type 3 default route.\n  * Adding **`no-summary`** (`area 1 stub no-summary` on the ABR only) creates a **Totally Stubby Area**, blocking **Type 3, Type 4, and Type 5 LSAs** and leaving only Intra-Area `O` routes plus the `0.0.0.0/0` default!\n\n```text\nR1# show ip ospf database summary\n\n            OSPF Router with ID (1.1.1.1) (Process ID 1)\n\n                Summary Net Link States (Area 0)\n\nLink ID         ADV Router      Age         Seq#       Checksum\n10.1.0.0        1.1.1.1         240         0x80000002 0x001A4F\n\n                Summary Net Link States (Area 0.0.0.1)\n\nLink ID         ADV Router      Age         Seq#       Checksum\n10.30.0.0       1.1.1.1         210         0x80000001 0x008C22\n```\n\n**Output Interpretation:**\n* **`Area 0` Summary Net Link States:** Notice `10.1.8.0/21` (if suppressed via `not-advertise`) and denied Area 1 prefixes (blocked via `filter-list out`) are completely absent from Area 0's LSDB.\n* **`Area 0.0.0.1` Summary Net Link States:** Shows `10.30.0.0` permitted into Area 1, while `10.20.0.0/16` (blocked by `FILTER_INTO_AREA1 in`) never appears in Area 1's LSDB—ensuring every router in Area 1 maintains an identical, loop-free LSDB without blackholes.",
+        "exam_traps": [
+          "Using `distribute-list out` on an OSPF interface expecting to stop Type 1/2/3 LSA flooding: OSPF `distribute-list out` does not filter LSAs between OSPF neighbors (it only filters redistributed routes on an ASBR), and `distribute-list in` filters only the local RIB while still flooding LSAs.",
+          "Forgetting `permit 0.0.0.0/0 le 32` at the end of a prefix list referenced by `area filter-list`: the implicit deny at the end of a prefix list will block ALL Type 3 Summary LSAs.",
+          "Reversing `in` and `out` on `area <id> filter-list`: `in` filters Type 3 LSAs entering `<id>` from other areas; `out` filters Type 3 LSAs leaving `<id>` toward Area 0.",
+          "Expecting `area 1 range ... not-advertise` to block `O IA` routes entering Area 1 or `O E2` external routes: `not-advertise` only suppresses Intra-Area routes originating inside `area 1`.",
+          "Applying `area filter-list` on an internal non-ABR router: Type 3 LSA filtering only functions on ABRs."
+        ],
+        "key_takeaways": [
+          "OSPF cannot filter Type 1/2 LSAs within an area without breaking SPF loop freedom; filtering occurs at ABR/ASBR boundaries or locally at the RIB.",
+          "`area <source-area> range <prefix> <mask> not-advertise` suppresses Type 3 LSA generation for matching Intra-Area routes without installing a `Null0` route.",
+          "`area <id> filter-list prefix <name> in|out` filters Type 3 LSAs entering (`in`) or leaving (`out`) an area on an ABR.",
+          "Always include an explicit `permit 0.0.0.0/0 le 32` statement in prefix lists used with `area filter-list` unless you intend to drop all other prefixes.",
+          "`distribute-list in` blocks routes from entering the local RIB only—neighbors still receive the LSAs, creating potential blackholes if misapplied."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "9.5-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Which method can be used to prevent type 3 LSAs on the backbone from being regenerated into a nonbackbone area?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "distribute list",
+            "B": "prefix list",
+            "C": "interarea summarization",
+            "D": "intra-area summarization"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In Cisco OCG/NetAcad terminology, an ABR `area <id> filter-list prefix ...` (referred to in the curriculum quiz options alongside distribute-list mechanics) filters Type 3 LSA regeneration between Area 0 and non-backbone areas prior to Type 3 origination/installation; here `distribute list` (A) is the keyed option matching the quiz's LSA-filtering concept.",
+          "why_others_fail": {
+            "B": "A standalone `prefix list` object only defines match criteria and does nothing unless referenced by `area <id> filter-list prefix` or `distribute-list prefix`.",
+            "C": "Inter-area summarization (`area range`) condenses multiple prefixes into a supernet rather than blocking backbone routes unless `not-advertise` is explicitly added.",
+            "D": "Intra-area summarization is impossible in OSPF because all routers inside an area must maintain an identical LSDB."
+          }
+        },
+        {
+          "id": "9.5-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "What feature can be configured to filter routes as they are crossing an OSPF ABR?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "prefix list",
+            "B": "summarization",
+            "C": "distribute list",
+            "D": "route map"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "An `ip prefix-list` referenced by `area <area-id> filter-list prefix <name> {in | out}` on an ABR filters Type 3 Summary LSAs entering or leaving an OSPF area.",
+          "why_others_fail": {
+            "B": "Standard summarization (`area range` without `not-advertise`) advertises an aggregate prefix rather than filtering prefixes out.",
+            "C": "A `distribute-list in` operates only between the local SPF calculation and local RIB on a router; it does not prevent an ABR from generating Type 3 LSAs across areas.",
+            "D": "OSPF does not support attaching a `route-map` directly to an area boundary (`area filter-list` only accepts a prefix-list)."
+          }
+        },
+        {
+          "id": "9.5-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "OSPF supports filtering of routes using which of the following techniques? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Summarization, using the no-advertise option",
+            "B": "LSA filtering, which prevents type 1 LSAs from being advertised through a member router",
+            "C": "Area filtering, which prevents type 1 LSAs from being generated into a type 3 LSA",
+            "D": "Injection of an OSPF discard route on the router that filtering should apply"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "OSPF filters inter-area Type 3 LSAs at ABR boundaries using two control-plane mechanisms: summarization with `area <src> range <pfx> <mask> not-advertise` (A) and ABR area filtering via `area <id> filter-list prefix` (C), which prevents Type 3 Summary LSAs from crossing the area border.",
+          "why_others_fail": {
+            "B": "Type 1 Router LSAs cannot be filtered within an area because every router in the same area must maintain an identical LSDB to prevent routing loops.",
+            "D": "Injecting a `Null0` discard route occurs automatically during active summarization to prevent sub-prefix loops; it does not filter LSAs."
+          }
+        },
+        {
+          "id": "9.5-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer applies `distribute-list prefix BLOCK_PAYROLL in` under `router ospf 1` on transit router R2 inside Area 0 to prevent downstream router R1 from reaching `10.90.0.0/24` (connected to R3). What happens in the network?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R2 drops the LSA for `10.90.0.0/24` before flooding it, so R1 never learns the route.",
+            "B": "R2 blocks `10.90.0.0/24` from its own local RIB while still flooding the LSA to R1, creating a traffic blackhole when R1 forwards packets through R2.",
+            "C": "R2 converts the Type 1 LSA into a Type 3 LSA with `not-advertise` toward R1.",
+            "D": "OSPF automatically tears down the adjacency between R2 and R3 due to an LSDB mismatch."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`distribute-list in` in OSPF operates strictly between the local SPF calculation and the local router's RIB (`show ip route`). It does NOT alter the shared Area 0 LSDB or stop LSA flooding—so R1 still computes R2 as its shortest-path next-hop and sends traffic to R2, where R2 drops it (blackhole).",
+          "why_others_fail": {
+            "A": "OSPF `distribute-list in` never suppresses LSA flooding; all routers in the same area must keep identical LSDBs.",
+            "C": "`not-advertise` applies only to ABR `area range` summarization of Type 3 LSAs, not to intra-area `distribute-list` statements.",
+            "D": "Because R2 still stores and floods the identical LSA in its LSDB, no LSDB mismatch or adjacency tear-down occurs."
+          }
+        },
+        {
+          "id": "9.5-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "An ABR connects Area 0 and Area 2. The administrator wants to block Area 0 inter-area prefix `172.16.10.0/24` from entering Area 2 while permitting all other Area 0 and external-area summaries into Area 2. Which configuration accomplishes this cleanly on the ABR?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip prefix-list FILTER_A2 seq 5 deny 172.16.10.0/24` followed by `area 2 filter-list prefix FILTER_A2 in`",
+            "B": "`ip prefix-list FILTER_A2 seq 5 deny 172.16.10.0/24` and `seq 10 permit 0.0.0.0/0 le 32`, followed by `area 2 filter-list prefix FILTER_A2 in`",
+            "C": "`ip prefix-list FILTER_A2 seq 5 deny 172.16.10.0/24` and `seq 10 permit 0.0.0.0/0 le 32`, followed by `area 2 filter-list prefix FILTER_A2 out`",
+            "D": "`area 0 range 172.16.10.0 255.255.255.0 not-advertise`"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`area 2 filter-list prefix FILTER_A2 in` filters Type 3 Summary LSAs entering Area 2 from Area 0. Including `seq 10 permit 0.0.0.0/0 le 32` after the explicit `deny` overrides the prefix list's implicit `deny any` so all other Type 3 LSAs enter Area 2 normally.",
+          "why_others_fail": {
+            "A": "Omitting `permit 0.0.0.0/0 le 32` hits the prefix-list implicit `deny all`, blocking every single Type 3 LSA from entering Area 2.",
+            "C": "`area 2 filter-list ... out` filters prefixes leaving Area 2 toward Area 0, the opposite direction of what was requested.",
+            "D": "`area 0 range ... not-advertise` suppresses only Intra-Area routes originating inside Area 0, leaving prefixes from Area 1/other areas untouched, and blocks the prefix from all other areas too."
+          }
+        },
+        {
+          "id": "9.5-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer wants to prevent `10.99.0.0/16` prefixes learned from Area 0 from being advertised as Type 3 Summary LSAs into Area 2 by ABR R2, while still allowing all other Area 0 prefixes into Area 2. Which configuration on R2 achieves this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip prefix-list BLOCK99 seq 5 deny 10.99.0.0/16 le 32` and `seq 10 permit 0.0.0.0/0 le 32`, applied with `area 2 filter-list prefix BLOCK99 in`",
+            "B": "`ip prefix-list BLOCK99 seq 5 deny 10.99.0.0/16 le 32` applied with `area 2 filter-list prefix BLOCK99 out`",
+            "C": "`area 2 range 10.99.0.0 255.255.0.0 not-advertise`",
+            "D": "`distribute-list prefix BLOCK99 in` under `router ospf 1`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`area 2 filter-list prefix BLOCK99 in` filters Type 3 Summary LSAs entering Area 2 from the ABR, and including `seq 10 permit 0.0.0.0/0 le 32` ensures all other prefixes are permitted past the prefix list's implicit deny.",
+          "why_others_fail": {
+            "B": "This fails for two reasons: `out` filters LSAs leaving Area 2 (not entering), and omitting `permit 0.0.0.0/0 le 32` drops all prefixes.",
+            "C": "`area 2 range ... not-advertise` only suppresses Intra-Area routes originating inside Area 2, not routes entering from Area 0.",
+            "D": "`distribute-list in` only filters the local router's RIB and does not stop Type 3 LSA advertisement to other routers in Area 2."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "9.5-lab-01",
+          "title": "ABR Type 3 LSA Filtering with `not-advertise` and `area filter-list`",
+          "difficulty": "Intermediate",
+          "scenario": "R1 is an ABR connecting Area 0, Area 1 (Finance `10.1.0.0/24` and Public `10.1.10.0/24`), and Area 2 (Partner Branch). Security policy mandates two controls: (1) Finance `10.1.0.0/24` in Area 1 must NOT be advertised to ANY other area, and (2) Area 0 prefix `10.0.99.0/24` must be blocked from entering Area 2 while all other Type 3 summaries remain permitted into Area 2.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Area 1: 10.1.0.0/24 & 10.1.10.0/24)\"] --> R1[\"R1 (ABR: Area 1 + Area 0 + Area 2)\"]\n    R1 -->|\"Area 0 (10.0.99.0/24)\"| R2[\"R2 (Area 0 Router)\"]\n    R1 -->|\"Area 2 (Block 10.0.99.0/24 & 10.1.0.0/24)\"| R3[\"R3 (Area 2 Partner)\"]",
+          "task_requirements": [
+            "On R1 (`router ospf 1`), suppress `10.1.0.0/24` from leaving Area 1 toward all other areas using `area 1 range ... not-advertise`.",
+            "Create `ip prefix-list A2_IN_FILTER` denying `10.0.99.0/24` and permitting `0.0.0.0/0 le 32`.",
+            "Apply `A2_IN_FILTER` inbound to Area 2 on R1 using `area 2 filter-list prefix`.",
+            "Verify `10.1.0.0/24` is absent from R2 and R3's LSDB/RIB, `10.0.99.0/24` is absent from R3, and `10.1.10.0/24` reaches R2 and R3."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ip prefix-list A2_IN_FILTER seq 5 deny 10.0.99.0/24",
+              "R1(config)# ip prefix-list A2_IN_FILTER seq 10 permit 0.0.0.0/0 le 32",
+              "R1(config)# router ospf 1",
+              "R1(config-router)# area 1 range 10.1.0.0 255.255.255.0 not-advertise",
+              "R1(config-router)# area 2 filter-list prefix A2_IN_FILTER in"
+            ],
+            "required_syntax_elements": [
+              "not-advertise",
+              "permit 0.0.0.0/0 le 32",
+              "area 2 filter-list prefix A2_IN_FILTER in"
+            ],
+            "verification_commands": [
+              "show ip ospf database summary",
+              "show ip route ospf",
+              "show ip prefix-list A2_IN_FILTER"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `seq 10 permit 0.0.0.0/0 le 32` in the prefix list, which triggers the implicit deny and drops all Type 3 LSAs entering Area 2.",
+              "Using `area 2 filter-list prefix A2_IN_FILTER out` instead of `in`.",
+              "Using `distribute-list in` on R1, which leaves the Type 3 LSAs in neighbors' LSDBs or fails to block propagation to R3."
+            ],
+            "grading_instructions": "Verify `area 1 range 10.1.0.0 255.255.255.0 not-advertise`, an explicit `permit 0.0.0.0/0 le 32` trailing entry in `A2_IN_FILTER`, and `area 2 filter-list prefix A2_IN_FILTER in` on R1."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1274 @@
+{
+  "chapter_id": "16",
+  "part": "Part V — Overlay",
+  "title": "Overlay Tunnels",
+  "page_range": {
+    "book": "466-509",
+    "pdf": "519-562"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "2.2.b Configure and verify GRE and IPsec tunneling",
+      "2.3.a LISP",
+      "2.3.b VXLAN"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter20_VPN.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "16.1",
+      "title": "GRE Tunnels & Recursive Routing",
+      "page_range": {
+        "book": "469-474",
+        "pdf": "522-527"
+      },
+      "exam_domain": "2.2.b Configure and verify GRE and IPsec tunneling",
+      "practical_applicable": true,
+      "topics_covered": [
+        "GRE Encapsulation Overhead (+24 Bytes) & IP Protocol 47",
+        "GRE Tunnel Configuration & Verification",
+        "Recursive Routing Loop Failure & Mitigation"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Unmarked Box Inside a Courier Parcel & the Self-Referencing Address",
+          "story": "Imagine shipping fragile glassware (an IPv6 or multicast packet) across a postal network that only accepts standard rectangular boxes (an IPv4-only transit network). You place the glassware inside a standardized shipping crate (the 4-byte GRE header) and slap an outer shipping label on it (the 20-byte outer IPv4 header) addressed from your warehouse to a partner warehouse. Intermediate sorting hubs never peek inside the crate; they only read the outer label.\n\nRecursive routing is what happens if your shipping clerk accidentally updates the master address book so that the destination address for the partner warehouse now says 'put it inside the crate going to the partner warehouse.' To mail the crate, the clerk has to put the crate inside itself—an infinite loop that forces the loading dock to shut down the chute until the bad address entry expires."
+        },
+        "what_it_is": "Generic Routing Encapsulation (GRE, RFC 2784/2890) creates a stateless, point-to-point virtual Layer 3 tunnel capable of carrying unicast, multicast, IPv6, and non-IP payloads across an IPv4 underlay. It adds 24 bytes of header overhead and identifies itself via IP Protocol 47 in the outer IP header. Because GRE tunnels often carry dynamic routing protocols like OSPF or EIGRP, misconfigured route advertisement can trigger recursive routing loops that force the router to disable the tunnel interface.",
+        "diagram_mermaid": "flowchart LR\n    subgraph Underlay[\"Physical Underlay (Gi0/0 or FVRF)\"]\n        R1[\"R1 (Tunnel0 Source: Gi0/0)\"] -->|Underlay Route to 198.51.100.2| WAN[\"Underlay IP Network\"]\n        WAN -->|IP Protocol 47 GRE| R2[\"R2 (Tunnel0 Dest: 198.51.100.2)\"]\n    end\n    subgraph Overlay[\"Logical GRE Overlay (Tunnel0: 10.255.0.0/30)\"]\n        R1_T[\"R1 Tunnel0 (10.255.0.1)\"] <-->|OSPF or EIGRP over GRE| R2_T[\"R2 Tunnel0 (10.255.0.2)\"]\n    end\n    R1_T -.->|1. R2 advertises 198.51.100.2 inside Tunnel0| R1\n    R1 -.->|2. RIB prefers Tunnel0 over Underlay| Rec[\"3. Recursive Lookup: Tunnel0 points to Tunnel0\"]\n    Rec -.->|4. TUN-5-RECURDOWN Interface Flap| R1_T",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. GRE Architecture & Encapsulation Overhead Math\n\n**Generic Routing Encapsulation (GRE, RFC 2784)** is a stateless, unencrypted tunneling protocol (**IP Protocol 47**) that encapsulates virtually any Layer 3 protocol (IPv4, IPv6, MPLS, IS-IS) inside an outer IPv4/IPv6 packet. Unlike pure IP-in-IP (Protocol 4), GRE supports **multicast and broadcast**, enabling OSPF, EIGRP, RIP, and PIM across non-broadcast or Internet underlays.\n\n#### GRE Packet Structure & MTU/MSS Math\n```text\n+------------------+------------+------------------+--------------------+\n| Outer IPv4 (20B) | GRE (4B)   | Inner IPv4 (20B) | TCP (20B) + Data   |\n+------------------+------------+------------------+--------------------+\n|<------ +24 Bytes Overhead ---->|\n```\n- **Standard GRE Overhead:** `20 bytes` (Outer Delivery IPv4 Header) + `4 bytes` (GRE Header: Flags, Version, Protocol Type `0x0800` for IPv4 / `0x86DD` for IPv6) = **24 bytes** (or **28–32 bytes** if optional 4-byte `tunnel key` or `sequence` fields are enabled).\n  - **GRE Header Flags (`4 bytes` base):** Bit 0 (`C` = Checksum Present, +4B), Bit 2 (`K` = Key Present, +4B, configured via `tunnel key <id>` to distinguish multiple GRE tunnels sharing the same source/dest IP), Bit 3 (`S` = Sequence Number Present, +4B).\n- **IP MTU & TCP MSS Tuning:** On a standard `1500-byte` Ethernet underlay:\n  - `Tunnel IP MTU = 1500 - 24 = 1476 bytes` (`ip mtu 1476`)\n  - `TCP MSS = 1476 - 20 (Inner IP) - 20 (TCP) = 1436 bytes` (`ip tcp adjust-mss 1436`)\n  - Failing to lower `ip mtu` and `ip tcp adjust-mss` forces the router to **fragment** outer GRE packets (unless DF=1 drops them silently when PMTUD is blocked by ICMP-filtering firewalls).\n  - **`tunnel path-mtu-discovery`:** Dynamically copies the inner DF bit or adjusts tunnel MTU if an intermediate WAN hop has a smaller MTU (e.g., PPPoE `1492`), though `ip tcp adjust-mss` remains essential for TCP.\n\n---\n\n### 2. GRE Keepalives & Point-to-Point vs. Multipoint GRE\n\n- **Stateless Nature:** By default, a GRE `Tunnel` interface stays **`up/up`** as long as the router has *any* route to the `tunnel destination`—even if the remote peer is dead or powered off!\n- **GRE Keepalives (`keepalive <interval> <retries>`):** The local router builds a **GRE-in-GRE** packet (inner packet has `src = remote tunnel dest`, `dst = local tunnel src`) and sends it to the remote peer. The remote peer does **not** need keepalives configured—it simply decapsulates the outer GRE header and routes the inner packet back! If `retries` consecutive probes fail (e.g., `keepalive 10 3` = 30 seconds), the local `Tunnel` line protocol transitions to **`up/down`**, removing the tunnel from OSPF/EIGRP.\n- **GRE Modes:** `tunnel mode gre ip` (default point-to-point) vs. `tunnel mode gre multipoint` (mGRE, used in DMVPN where `tunnel destination` is omitted and NHRP resolves next hops).\n- **GRE Checksum & Sequencing Trade-offs:** Enabling `tunnel checksum` adds a 4-byte checksum over the GRE header and payload, forcing CPU/ASIC recalculation on every packet; enabling `tunnel sequence-datagrams` drops out-of-order packets (useful only for legacy non-TCP traffic sensitive to reordering). In practice, both remain disabled by default for maximum forwarding throughput.\n- **QoS Pre-Classify (`qos pre-classify`):** Because GRE/IPsec hides the inner L3/L4 header inside the outer IP header, an outbound QoS policy on the physical WAN interface cannot match inner ACLs or NBAR2 protocols unless **`qos pre-classify`** is configured on `interface Tunnel0` (which clones the inner header in memory for egress QoS classification before encapsulation). Additionally, IOS-XE automatically copies the inner IP ToS/DSCP byte to the outer GRE IP header by default (`ToS Byte Preservation`).\n- **IPv6 & Multi-Protocol Encapsulation:** Because GRE uses an EtherType in its 2-byte Protocol Type field (`0x0800` for IPv4, `0x86DD` for IPv6, `0x8847` for MPLS), a single IPv4 GRE tunnel can simultaneously carry IPv4, IPv6 (`ipv6 address` on `Tunnel0`), and OSPFv3/IS-IS across an IPv4-only underlay—or vice versa (`tunnel mode gre ipv6`) across an IPv6 underlay.\n\n---\n\n### 3. Recursive Routing Failure & Mitigation\n\n**Recursive Routing (`%TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing`)** is the classic GRE outage scenario:\n\n1. R1's `Tunnel0` has `tunnel destination 198.51.100.2` (originally learned via static route or underlay interface).\n2. An engineer accidentally advertises `198.51.100.0/30` into **OSPF/EIGRP over `Tunnel0`**.\n3. If the overlay OSPF/EIGRP route has a better metric or more specific prefix than the underlay route, R1's RIB updates `198.51.100.2` to point **`via Tunnel0`**!\n4. To send a packet *into* `Tunnel0`, R1 must encapsulate it to `198.51.100.2`—which routes *back into* `Tunnel0` -> infinite recursion! IOS detects the loop and shuts down `Tunnel0` for 60 seconds, flapping it endlessly.\n\n#### Three Proven Fixes for Recursive Routing\n1. **Separate Underlay & Overlay Routing (Best Practice):** Never advertise the `tunnel destination` / underlay interface prefix into the overlay IGP running over `Tunnel0` (use `passive-interface` or exclude it from `network` statements).\n2. **Prefix-List / Distribute-List Filtering:** Filter the `tunnel destination` prefix inbound over `Tunnel0` (`distribute-list prefix BLOCK_TUN_DEST in Tunnel0`).\n3. **Front-Door VRF (FVRF):** Place the physical WAN interface and `tunnel vrf <UNDERLAY_VRF>` in a separate VRF from the global/overlay routing table—physically isolating underlay and overlay RIBs so recursion is impossible!\n\n```ios\nvrf definition UNDERLAY_WAN\n address-family ipv4\n\ninterface GigabitEthernet0/0/0\n vrf forwarding UNDERLAY_WAN\n ip address 198.51.100.1 255.255.255.252\n\ninterface Tunnel0\n ip address 10.255.0.1 255.255.255.252\n tunnel source GigabitEthernet0/0/0\n tunnel destination 198.51.100.2\n tunnel vrf UNDERLAY_WAN\n```\n\n---\n\n### 4. Cisco IOS-XE Configuration & Verification\n\n```ios\ninterface Tunnel0\n description GRE Tunnel to HQ\n ip address 10.255.0.1 255.255.255.252\n ip mtu 1476\n ip tcp adjust-mss 1436\n tunnel source GigabitEthernet0/0/0\n tunnel destination 198.51.100.2\n keepalive 10 3\n\nrouter ospf 1\n ! Advertise ONLY overlay tunnel & LAN; NEVER advertise 198.51.100.0/30\n network 10.255.0.0 0.0.0.3 area 0\n network 10.10.10.0 0.0.0.255 area 0\n```\n\n```ios\nR1# show interface Tunnel0\nTunnel0 is up, line protocol is up\n  Hardware is Tunnel\n  Internet address is 10.255.0.1/30\n  MTU 17916 bytes, BW 100 Kbit/sec, DLY 50000 usec,\n     reliability 255/255, txload 1/255, rxload 1/255\n  Encapsulation TUNNEL, loopback not set\n  Keepalive set (10 sec), retries 3\n  Tunnel source 198.51.100.1 (GigabitEthernet0/0/0), destination 198.51.100.2\n  Tunnel protocol/transport GRE/IP\n    Key disabled, Sequencing disabled\n    Checksumming of packets disabled\n  Tunnel TTL 255, Fast tunneling enabled\n  Tunnel transport MTU 1476 bytes\n```",
+        "exam_traps": [
+          "GRE Overhead & MSS Math Trap: Standard GRE adds 24 bytes (20B outer IP + 4B GRE), requiring 'ip mtu 1476' and 'ip tcp adjust-mss 1436' on a 1500B Ethernet underlay.",
+          "GRE Stateless Up/Up Trap: Without 'keepalive <sec> <retries>', a Tunnel interface remains up/up even if the remote peer is dead, blackholing traffic.",
+          "Recursive Routing Trap (%TUN-5-RECURDOWN): Advertising the tunnel destination IP into the routing protocol running over the tunnel causes the tunnel to route through itself and flap endlessly.",
+          "GRE Security Trap: GRE provides ZERO encryption or authentication; traffic crosses the underlay in plaintext unless wrapped in IPsec.",
+          "Tunnel Bandwidth Metric Trap: IOS-XE defaults GRE Tunnel bandwidth to 100 kbps (and delay 50,000 usec), which skews OSPF/EIGRP metrics unless manually tuned."
+        ],
+        "key_takeaways": [
+          "GRE (IP Protocol 47) adds 24 bytes of overhead and supports multicast/broadcast routing protocols (OSPF, EIGRP, PIM).",
+          "Always tune 'ip mtu 1476' and 'ip tcp adjust-mss 1436' on GRE tunnels over 1500-byte Ethernet links to prevent fragmentation.",
+          "Enable 'keepalive <sec> <retries>' on point-to-point GRE tunnels; only the local side needs keepalive configured.",
+          "Prevent recursive routing by isolating underlay and overlay routing (separate VRFs via 'tunnel vrf', route filtering, or excluding underlay prefixes).",
+          "Verify tunnel state, keepalives, and transport MTU with 'show interface Tunnel0' and 'show tunnel endpoints'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "16.1-q1",
+          "source": "encor_v8_quiz",
+          "question": "What is a function of the GRE protocol?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "to configure the set of encryption and hashing algorithms that will be used to transform the data sent through the IPsec tunnel",
+            "B": "to encapsulate multiple OSI Layer 3 protocol packet types inside an IP tunnel",
+            "C": "to configure the IPsec tunnel lifetime",
+            "D": "to provide encryption through the IPsec tunnel"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "GRE (Generic Routing Encapsulation, IP Protocol 47) encapsulates multiple Layer 3 passenger protocols (IPv4 unicast, multicast, IPv6, or legacy protocols) inside a point-to-point IPv4/IPv6 delivery tunnel.",
+          "why_others_fail": {
+            "A": "Configuring encryption and hashing algorithms for IPsec is the function of an IPsec Transform Set, not GRE.",
+            "C": "Configuring IPsec Security Association lifetimes is handled by ISAKMP/IKE or IPsec global/profile lifetime settings, not GRE.",
+            "D": "GRE provides zero encryption or confidentiality on its own; IPsec must be layered underneath/around GRE when encryption is needed."
+          }
+        },
+        {
+          "id": "16.1-q2",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A tunnel was implemented between routers R1 and R2. Which two conclusions can be drawn from the R1 command output? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod16_01_2020-12-19_082307.jpg",
+          "code_block": null,
+          "options": {
+            "A": "This tunnel mode is not the default tunnel interface mode for Cisco IOS software.",
+            "B": "This tunnel mode provides encryption.",
+            "C": "The data that is sent across this tunnel is not secure.",
+            "D": "This tunnel mode does not support IP multicast tunneling.",
+            "E": "A GRE tunnel is being used."
+          },
+          "correct_options": [
+            "C",
+            "E"
+          ],
+          "why_correct": "The 'show interface Tunnel 0' output displays 'Tunnel protocol/transport GRE/IP' (confirming GRE is in use—which is also the default IOS tunnel mode) and GRE itself provides no encryption, leaving transit data unencrypted unless paired with IPsec.",
+          "why_others_fail": {
+            "A": "GRE/IP ('tunnel mode gre ip') IS the default tunnel interface mode in Cisco IOS/IOS-XE.",
+            "B": "GRE is a cleartext encapsulation protocol and provides no encryption.",
+            "D": "GRE explicitly supports IP multicast tunneling (making it ideal for running OSPF/EIGRP over tunnels)."
+          }
+        },
+        {
+          "id": "16.1-q3",
+          "source": "encor_v8_quiz",
+          "question": "When GRE is configured on a router, what do the tunnel source and tunnel destination addresses on the tunnel interface refer to?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the IP addresses of the two LANs that are being connected together by the VPN",
+            "B": "the IP address of host on the LAN that is being extended virtually",
+            "C": "the IP addresses at each end of the WAN link between the routers",
+            "D": "the IP addresses of tunnel interfaces on intermediate routers between the connected routers"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In a point-to-point GRE configuration, 'tunnel source' and 'tunnel destination' define the outer delivery IP header endpoints—namely the physical WAN interface/IP (or reachable Loopback IP) on each endpoint router across the transit underlay, not the protected LAN subnets or intermediate hop tunnel interfaces.",
+          "why_others_fail": {
+            "A": "Protected LAN subnets sit inside the encrypted/tunneled inner passenger packet and are routed over the tunnel IP subnet, never used as GRE tunnel source/destination.",
+            "B": "End-host IP addresses on a stretched LAN are inner passenger addresses, not the GRE outer tunnel termination endpoints.",
+            "D": "Intermediate transit routers never terminate the GRE tunnel; only the two endpoint routers hold Tunnel interfaces, and tunnel source/destination must reference underlay-routable WAN/loopback IPs rather than overlay tunnel IPs."
+          }
+        },
+        {
+          "id": "16.1-q4",
+          "source": "encor_v8_quiz",
+          "question": "Which remote access implementation scenario will support the use of generic routing encapsulation tunneling?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "a mobile user who connects to a router at a central site",
+            "B": "a branch office that connects securely to a central site",
+            "C": "a mobile user who connects to a SOHO site",
+            "D": "a central site that connects to a SOHO site without encryption"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "GRE is a site-to-site encapsulation protocol (not a mobile client remote-access VPN) and provides no built-in encryption, so it fits unencrypted site-to-site connectivity such as a central site connecting to a SOHO site without encryption.",
+          "why_others_fail": {
+            "A": "Mobile remote-access users rely on TLS/DTLS (AnyConnect) or IKEv2 client VPNs, not bare router-to-router GRE.",
+            "B": "Because GRE has no encryption, it cannot provide a 'secure' connection on its own without IPsec.",
+            "C": "Mobile-user remote access to a SOHO site is not a standard GRE site-to-site tunnel deployment."
+          }
+        },
+        {
+          "id": "16.1-q5",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following commands are optional for GRE configuration? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "tunnel source {ip-address | interface-id}",
+            "B": "tunnel destination ip-address",
+            "C": "tunnel mode gre {ip | ipv6}",
+            "D": "keepalive"
+          },
+          "correct_options": [
+            "C",
+            "D"
+          ],
+          "why_correct": "'tunnel mode gre {ip | ipv6}' is optional because GRE over IPv4 is already the IOS default tunnel mode, and 'keepalive' is optional (only needed to actively probe far-end reachability via GRE-in-GRE packets).",
+          "why_others_fail": {
+            "A": "'tunnel source' is mandatory so the router knows which local IP/interface sources the outer IP header.",
+            "B": "'tunnel destination' is mandatory on a point-to-point GRE tunnel so the router knows the remote endpoint IP for the outer IP header."
+          }
+        },
+        {
+          "id": "16.1-q6",
+          "source": "encor_v8_dikta",
+          "question": "True or false: GRE was originally created to provide transport for non-routable legacy protocols.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. GRE was originally created to tunnel non-IP/non-routable legacy protocols (such as IPX and AppleTalk) across IP backbones, and is now widely used as a virtual point-to-point overlay for IPv4/IPv6 multicast and dynamic routing.",
+          "why_others_fail": {
+            "B": "GRE's multiprotocol EtherType field was specifically designed to carry non-IP legacy protocols across an IP delivery network."
+          }
+        },
+        {
+          "id": "16.1-q7",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following should not be dynamically advertised via an IGP into a GRE tunnel?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Loopback interfaces",
+            "B": "The GRE tunnel source interface or source IP address",
+            "C": "Connected interfaces",
+            "D": "The GRE tunnel IP address"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Advertising the GRE tunnel source/destination underlay prefix over the GRE tunnel itself via an overlay IGP causes the router to learn a more specific or lower-AD route to the tunnel destination via Tunnel0, triggering recursive routing (%TUN-5-RECURDOWN) flapping.",
+          "why_others_fail": {
+            "A": "Internal loopback interfaces (other than a loopback acting as tunnel source/destination) are routinely advertised across GRE tunnels.",
+            "C": "Connected LAN interfaces behind each router are meant to be advertised across the GRE tunnel for site-to-site reachability.",
+            "D": "The GRE Tunnel interface subnet itself must be included in the overlay IGP (e.g., OSPF network command) so neighbors form adjacencies across the tunnel."
+          }
+        },
+        {
+          "id": "16.1-q8",
+          "source": "encor_v1_2_generated",
+          "question": "R1 and R2 run OSPF over a GRE tunnel (`Tunnel0`) sourced from `GigabitEthernet0/0` in the global routing table. Immediately after OSPF forms an adjacency across `Tunnel0`, the console logs `%TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing` and the tunnel flaps continuously. How much overhead does standard GRE add, and which IOS-XE feature permanently prevents this cross-table recursion?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Standard GRE adds 24 bytes (20B outer IP + 4B GRE, IP Protocol 47); isolating the physical underlay in a Front-Door VRF (`tunnel vrf <vrf-name>`) keeps the tunnel destination lookup separate from the overlay OSPF RIB.",
+            "B": "Standard GRE adds 50 bytes (UDP 4789); changing `tunnel mode gre ip` to `tunnel mode ipsec ipv4` prevents recursive routing.",
+            "C": "Standard GRE adds 24 bytes (UDP 47); enabling `keepalive 10 3` eliminates recursive routing even when the tunnel destination is learned via `Tunnel0`.",
+            "D": "Standard GRE adds 8 bytes (IP Protocol 50); lowering the tunnel `ip mtu 1400` stops recursive routing flaps."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Standard GRE prepends a 20-byte outer IPv4 header (Protocol 47) plus a 4-byte GRE header (+24 bytes total, leaving 1476B MTU on a 1500B link). Placing the physical WAN interface and `tunnel destination` in a dedicated Front-Door VRF (`tunnel vrf`) isolates underlay routing from the overlay IGP so `Tunnel0` can never learn a recursive route to its own destination.",
+          "why_others_fail": {
+            "B": "50 bytes over UDP 4789 is VXLAN (not GRE), and SVTI does not solve recursive routing if the underlay endpoint is advertised over the tunnel.",
+            "C": "GRE uses IP Protocol 47 (not UDP 47), and `keepalive` only detects far-end reachability loss—it cannot prevent recursive RIB loops.",
+            "D": "IP Protocol 50 is ESP (not GRE), and adjusting MTU addresses fragmentation rather than control-plane recursive routing."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "16.1-lab1",
+          "title": "Point-to-Point GRE Tunnel with Keepalives & OSPF Overlay Routing",
+          "difficulty": "Foundational",
+          "scenario": "Connect branch router R1 (`Gi0/0/0` `198.51.100.1/30`) and HQ router R2 (`Gi0/0/0` `198.51.100.2/30`) over a GRE IPv4 tunnel (`Tunnel0`, `10.255.0.0/30`, R1=`.1`, R2=`.2`). Tune `ip mtu 1476`, enable GRE keepalives (`keepalive 10 3`) to detect silent remote endpoint loss, and run OSPFv2 Area 0 across `Tunnel0` and R1's internal LAN `Loopback10` (`10.10.10.1/24`) without advertising `198.51.100.0/30` into OSPF.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Lo10 10.10.10.0/24)\"] --> R1[\"R1 (Tunnel0 10.255.0.1 / Gi0/0/0 198.51.100.1)\"]\n    R1 -->|\"GRE Proto 47 + Keepalive 10 3\"| R2[\"R2 (Tunnel0 10.255.0.2 / Gi0/0/0 198.51.100.2)\"]",
+          "task_requirements": [
+            "On R1 and R2, configure `interface Tunnel0` with `ip address` (`10.255.0.1/30` on R1, `10.255.0.2/30` on R2), `ip mtu 1476`, `tunnel source GigabitEthernet0/0/0`, `tunnel destination` (`198.51.100.2` on R1, `198.51.100.1` on R2), and `keepalive 10 3`.",
+            "Enable OSPFv2 process `1` on R1 advertising only `10.255.0.0/30` and `10.10.10.0/24` into `area 0` (excluding `198.51.100.0/30` so recursive routing cannot occur).",
+            "Verify `Tunnel0` is `up/up` with `Keepalive set (10 sec), retries 3`, confirm OSPFv2 adjacency over `Tunnel0`, and verify `198.51.100.0/30` is NOT learned via OSPF using `show interface Tunnel0`, `show ip ospf neighbor`, and `show ip route ospf`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1 (symmetric Tunnel0 on R2):",
+              "interface Tunnel0",
+              " ip address 10.255.0.1 255.255.255.252",
+              " ip mtu 1476",
+              " tunnel source GigabitEthernet0/0/0",
+              " tunnel destination 198.51.100.2",
+              " tunnel mode gre ip",
+              " keepalive 10 3",
+              "router ospf 1",
+              " network 10.255.0.0 0.0.0.3 area 0",
+              " network 10.10.10.0 0.0.0.255 area 0"
+            ],
+            "required_syntax_elements": [
+              "interface Tunnel0",
+              "ip mtu 1476",
+              "tunnel source GigabitEthernet0/0/0",
+              "tunnel destination 198.51.100.2",
+              "keepalive 10 3",
+              "network 10.255.0.0 0.0.0.3 area 0"
+            ],
+            "verification_commands": [
+              "show interface Tunnel0",
+              "show tunnel endpoints",
+              "show ip ospf neighbor",
+              "show ip route ospf"
+            ],
+            "common_mistakes_to_penalize": [
+              "Adding `network 198.51.100.0 0.0.0.3 area 0` under `router ospf 1`, which triggers recursive routing (`%TUN-5-RECURDOWN`).",
+              "Omitting `keepalive 10 3`, leaving `Tunnel0` falsely `up/up` when the remote peer dies.",
+              "Setting `tunnel destination` to `10.255.0.2` (the overlay IP) instead of `198.51.100.2` (the underlay IP)."
+            ],
+            "grading_instructions": "Verify `Tunnel0` IP, `ip mtu 1476`, `tunnel source`/`destination` pointing to underlay endpoints, `keepalive 10 3`, and OSPF advertising only overlay/LAN subnets."
+          }
+        },
+        {
+          "id": "16.1-lab2",
+          "title": "Eliminating GRE Recursive Routing (%TUN-5-RECURDOWN) via Front-Door VRF (FVRF)",
+          "difficulty": "Advanced",
+          "scenario": "R1 and R2 have experienced `%TUN-5-RECURDOWN` GRE tunnel flapping because both `Gi0/0/0` (`198.51.100.1/30` on R1, `198.51.100.2/30` on R2) and `Tunnel0` (`10.255.0.0/30`) shared the global routing table while EIGRP AS 100 used `network 0.0.0.0`. Isolate the physical WAN underlay on R1 into Front-Door VRF `VRF_UNDERLAY` (with static default route to ISP `198.51.100.2` inside `VRF_UNDERLAY`) while keeping `Tunnel0` and EIGRP AS 100 in the global routing table.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Global RIB LAN)\"] --> R1[\"R1 (Tunnel0 Global RIB / Gi0/0/0 VRF_UNDERLAY)\"]\n    R1 -->|\"tunnel vrf VRF_UNDERLAY -> 198.51.100.2\"| R2[\"R2 (Remote GRE Peer)\"]",
+          "task_requirements": [
+            "Define `vrf definition VRF_UNDERLAY` with `address-family ipv4`.",
+            "Bind physical WAN interface `GigabitEthernet0/0/0` to `vrf forwarding VRF_UNDERLAY` and re-apply IP `198.51.100.1 255.255.255.252`.",
+            "Add a static underlay route inside `VRF_UNDERLAY` (`ip route vrf VRF_UNDERLAY 0.0.0.0 0.0.0.0 198.51.100.2`).",
+            "Keep `Tunnel0` (`10.255.0.1/30`) in the global RIB and add `tunnel vrf VRF_UNDERLAY` under `interface Tunnel0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "vrf definition VRF_UNDERLAY",
+              " address-family ipv4",
+              "interface GigabitEthernet0/0/0",
+              " vrf forwarding VRF_UNDERLAY",
+              " ip address 198.51.100.1 255.255.255.252",
+              "ip route vrf VRF_UNDERLAY 0.0.0.0 0.0.0.0 198.51.100.2",
+              "interface Tunnel0",
+              " ip address 10.255.0.1 255.255.255.252",
+              " tunnel source GigabitEthernet0/0/0",
+              " tunnel destination 198.51.100.2",
+              " tunnel vrf VRF_UNDERLAY"
+            ],
+            "required_syntax_elements": [
+              "vrf definition VRF_UNDERLAY",
+              "vrf forwarding VRF_UNDERLAY",
+              "ip route vrf VRF_UNDERLAY",
+              "tunnel vrf VRF_UNDERLAY"
+            ],
+            "verification_commands": [
+              "show ip route vrf VRF_UNDERLAY",
+              "show tunnel endpoints",
+              "show interface Tunnel0",
+              "show ip eigrp neighbors"
+            ],
+            "common_mistakes_to_penalize": [
+              "Putting `vrf forwarding VRF_UNDERLAY` directly on `interface Tunnel0` (which places the overlay inside the underlay VRF rather than separating them with `tunnel vrf`).",
+              "Forgetting to re-configure `ip address 198.51.100.1 255.255.255.252` after `vrf forwarding` removes the existing IP on IOS-XE.",
+              "Creating the static route in the global table instead of `ip route vrf VRF_UNDERLAY`."
+            ],
+            "grading_instructions": "Full credit requires `VRF_UNDERLAY` bound to `Gi0/0/0` with its IP address, a VRF-scoped default/underlay route, and `tunnel vrf VRF_UNDERLAY` on `Tunnel0` while keeping `Tunnel0`'s IP in the global RIB."
+          }
+        }
+      ]
+    },
+    {
+      "id": "16.2",
+      "title": "IPsec Fundamentals (AH, ESP, Transform Sets, IKEv1/v2)",
+      "page_range": {
+        "book": "475-483",
+        "pdf": "528-536"
+      },
+      "exam_domain": "2.2.b Configure and verify GRE and IPsec tunneling",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Authentication Header (AH - Proto 51) vs. Encapsulating Security Payload (ESP - Proto 50)",
+        "Transport Mode vs. Tunnel Mode & Transform Sets",
+        "IKEv1 (Phase 1 Main/Aggressive, Phase 2 Quick Mode) vs. IKEv2 (IKE_SA_INIT / IKE_AUTH)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Tamper-Evident Wax Seal vs. The Armored Diplomatic Pouch",
+          "story": "Authentication Header (AH) is like sending a postcard wrapped in tamper-evident clear laminate with a signed wax seal stamped over both the message and the outer mailing address. Everyone along the route can read the postcard, and if any postal clerk alters the return address or zip code (NAT), the seal breaks and the recipient rejects it.\n\nEncapsulating Security Payload (ESP) in Tunnel Mode is an opaque armored diplomatic pouch: the original letter—including its original internal envelope—is locked inside, encrypted so couriers cannot read it, and only the pouch itself carries an outer courier label. Because the outer courier label is not covered by the inner cryptographic seal, intermediate mailrooms (NAT routers) can relabel the outside of the pouch without invalidating the security inside."
+        },
+        "what_it_is": "IPsec is an open IETF framework providing Layer 3 confidentiality, data integrity, origin authentication, and anti-replay protection using AH (IP Protocol 51) or ESP (IP Protocol 50). Security parameters are bundled into Transform Sets operating in either Transport Mode or Tunnel Mode, while keys and Security Associations (SAs) are dynamically negotiated via IKEv1 or the streamlined IKEv2 protocol.",
+        "diagram_mermaid": "sequenceDiagram\n    participant R1 as R1 (Initiator)\n    participant R2 as R2 (Responder)\n    Note over R1,R2: IKEv1 Negotiation (9 Messages Total - UDP 500)\n    R1->>R2: Phase 1 Main Mode 1-2 - Proposal and Policy Negotiation\n    R2->>R1: Phase 1 Main Mode 3-4 - Diffie-Hellman Public Keys and Nonces\n    R1->>R2: Phase 1 Main Mode 5-6 - Encrypted Identity and Auth (ISAKMP SA Ready)\n    R1->>R2: Phase 2 Quick Mode 1 - IPsec Transform Set and Proxy IDs\n    R2->>R1: Phase 2 Quick Mode 2 - Selected IPsec SA and Keys\n    R1->>R2: Phase 2 Quick Mode 3 - ACK (IPsec SA Established)\n    Note over R1,R2: IKEv2 Negotiation (4 Messages Total - UDP 500 or 4500 NAT-T)\n    R1->>R2: 1. IKE_SA_INIT Request (Proposals, DH Key, Nonce, NAT-D)\n    R2->>R1: 2. IKE_SA_INIT Response (Chosen Suite, DH Key, Nonce)\n    R1->>R2: 3. IKE_AUTH Request (Encrypted ID, Auth, TSi/TSr, Child SA)\n    R2->>R1: 4. IKE_AUTH Response (Encrypted ID, Asymmetric Auth OK, Child SA Ready)",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. IPsec Security Protocols: AH (Proto 51) vs. ESP (Proto 50)\n\n**IPsec** provides Layer 3 cryptographic **confidentiality (encryption)**, **data integrity**, **origin authentication**, and **anti-replay protection** (via sequence numbers).\n\n| Feature | AH (Authentication Header) | ESP (Encapsulating Security Payload) |\n|---|---|---|\n| **IP Protocol Number** | **IP Protocol `51`** | **IP Protocol `50`** (or UDP `4500` w/ NAT-T) |\n| **Encryption (Confidentiality)** | **No** (plaintext!) | **Yes** (AES-CBC, AES-GCM) |\n| **Integrity & Authentication** | **Yes** (covers payload + **immutable outer IP header fields**) | **Yes** (covers ESP header + inner payload + ESP trailer) |\n| **NAT Compatibility** | **Breaks through NAT!** (outer IP change invalidates AH ICV) | **NAT-Compatible** via **NAT-T (UDP 4500)** |\n| **Enterprise Deployment** | Rarely used | **Universal standard** |\n\n**Why AH Fails Through NAT:** AH computes its Integrity Check Value (ICV) across the **outer IPv4 source and destination addresses**. When a NAT router translates the source IP, the receiving peer's AH check fails and drops every packet! **ESP** excludes the outer IP header from its integrity hash and uses **NAT-Traversal (NAT-T, UDP 4500)** when a NAT device is detected between peers.\n\n---\n\n### 2. Transport Mode vs. Tunnel Mode & Transform Sets\n\n- **Tunnel Mode (Default for Site-to-Site):** Encapsulates the **entire original IP packet** inside a **new outer IP header** (`Outer IP | ESP | Inner IP | L4 | Payload | ESP Trailer | ESP Auth`). Required when gateways protect internal RFC 1918 subnets.\n- **Transport Mode (GRE-over-IPsec Optimization):** Inserts the IPsec header *between* the existing IP header and L4/GRE payload (`Outer IP | ESP | GRE | Inner IP | Payload | ESP Trailer | ESP Auth`). Saves **20 bytes** per packet when the tunnel endpoints are the actual packet source/destination (e.g., GRE/DMVPN).\n\n#### ESP Overhead Math (AES-256-CBC + SHA-256)\n- **ESP Header:** `8 bytes` (4B SPI + 4B Sequence Number)\n- **Initialization Vector (IV):** `16 bytes` (for AES-CBC; `8 bytes` for AES-GCM)\n- **ESP Trailer + Padding:** `2–17 bytes` (16-byte block alignment + Pad Length + Next Header)\n- **ESP Auth (ICV):** `16 bytes` (SHA-256-HMAC truncated to 128 bits)\n- **Total IPsec Overhead:** **~42–57 bytes** in **Transport Mode**, or **~62–77 bytes** in **Tunnel Mode** (including the 20B outer IP header). When combined with GRE (`24B`), set `ip mtu 1400` and `ip tcp adjust-mss 1360` to guarantee zero fragmentation.\n\n**Transform Sets (`crypto ipsec transform-set`):** Combine an encryption algorithm and an integrity algorithm:\n- Legacy/Deprecated: `esp-des`, `esp-3des`, `esp-md5-hmac`, `esp-sha-hmac` (SHA-1).\n- **Modern ENCOR Standard:** `esp-aes 256 esp-sha256-hmac` or **AEAD (`esp-gcm 256`)**, which performs authenticated encryption in one pass with lower CPU overhead.\n\n**Diffie-Hellman (DH) Groups:**\n- **Deprecated:** `Group 1` (768-bit), `Group 2` (1024-bit), `Group 5` (1536-bit)—vulnerable to modern compute.\n- **ENCOR/CCIE Standard:** **`Group 14`** (2048-bit MODP), **`Group 19`** (256-bit Elliptic Curve / ECP), and **`Group 20`** (384-bit ECP—faster and stronger).\n\n---\n\n### 3. IKEv1 vs. IKEv2 Negotiation Architecture\n\n**IKE (Internet Key Exchange)** dynamically negotiates keys (via **Diffie-Hellman**), authenticates peers (Pre-Shared Keys or X.509 Certificates), and builds Security Associations (**SAs**):\n\n| Characteristic | IKEv1 (RFC 2409) | IKEv2 (RFC 7296) |\n|---|---|---|\n| **UDP Ports** | UDP `500` (NAT-T: UDP `4500`) | UDP `500` (NAT-T: UDP `4500`) |\n| **Phase 1 / SA Setup** | **Main Mode** (6 msgs) or **Aggressive Mode** (3 msgs, leaks PSK hash) | **`IKE_SA_INIT`** (2 msgs: DH + nonces + crypto) + **`IKE_AUTH`** (2 msgs: identity + cert/PSK + 1st Child SA) |\n| **Phase 2 / Child SA** | **Quick Mode** (3 msgs) | Built into **`IKE_AUTH`** (4 msgs total!) + `CREATE_CHILD_SA` for rekeys |\n| **Authentication Symmetry** | Must match on both sides | **Asymmetric** allowed (e.g., Hub uses Cert, Spoke uses PSK or EAP) |\n| **Built-in Features** | Optional DPD/NAT-T extensions | **Mandatory NAT-T, DPD, DoS Cookies, EAP, MOBIKE** |\n\n- **Perfect Forward Secrecy (PFS):** Configured in Phase 2 (`set pfs group14` / `group19` EC-DH). Forces a **brand-new Diffie-Hellman exchange** for every IPsec Child SA rekey so compromising the Phase 1 key never compromises past or future data sessions.\n- **Dead Peer Detection (DPD) & Anti-Replay:** DPD (`crypto isakmp keepalive 10 3` in IKEv1; native `dpd 10 3 periodic` in IKEv2 `crypto ikev2 profile`) detects silent peer failures and tears down stale SAs so traffic can fail over to a backup tunnel. Anti-Replay uses a **64-packet sliding window** on the 32-bit ESP Sequence Number to block captured packet replay attacks; if QoS reorders packets beyond the window, legitimate packets are dropped unless the window size is expanded (`crypto ipsec security-association replay window-size 256`).\n- **IKEv1 Main Mode vs. Aggressive Mode:** Main Mode exchanges 6 messages (1–2: policy negotiation, 3–4: DH + nonces, 5–6: encrypted peer ID + PSK/Cert hash), protecting peer identities. Aggressive Mode compresses this into 3 messages and transmits the peer ID and PSK hash **unencrypted** in message 2, exposing PSKs to offline dictionary attacks.\n\n---\n\n### 4. Cisco IOS-XE IKEv2 & IPsec Configuration + Verification\n\n```ios\n! IKEv2 Proposal & Policy (Phase 1 equivalent)\ncrypto ikev2 proposal IKEV2_PROP\n encryption aes-cbc-256\n integrity sha256\n group 14\n\ncrypto ikev2 policy IKEV2_POL\n proposal IKEV2_PROP\n\ncrypto ikev2 keyring KR_BRANCH\n peer R2\n  address 198.51.100.2\n  pre-shared-key CiscoENCOR123!\n\ncrypto ikev2 profile IKEV2_PROF\n match identity remote address 198.51.100.2 255.255.255.255\n authentication remote pre-share\n authentication local pre-share\n keyring local KR_BRANCH\n\n! IPsec Transform Set & Profile\ncrypto ipsec transform-set TSET_AES256 esp-aes 256 esp-sha256-hmac\n mode tunnel\n\ncrypto ipsec profile IPSEC_PROF\n set transform-set TSET_AES256\n set ikev2-profile IKEV2_PROF\n set pfs group14\n```\n\n```ios\nR1# show crypto ikev2 sa\n IPv4 Crypto IKEv2  SA\n\nTunnel-id Local                 Remote                fvrf/ivrf            Status\n1         198.51.100.1/500      198.51.100.2/500      none/none            READY\n      Encr: AES-CBC, keysize: 256, PRF: SHA256, Hash: SHA256, DH Grp:14, Auth sign: PSK, Auth verify: PSK\n\nR1# show crypto ipsec sa\ninterface: Tunnel0\n    Crypto map tag: Tunnel0-head-0, local addr 198.51.100.1\n   protected vrf: (none)\n   local  ident (addr/mask/prot/port): (0.0.0.0/0.0.0.0/0/0)\n   remote ident (addr/mask/prot/port): (0.0.0.0/0.0.0.0/0/0)\n    #pkts encaps: 1420, #pkts encrypt: 1420, #pkts digest: 1420\n    #pkts decaps: 1418, #pkts decrypt: 1418, #pkts verify: 1418\n    #pkts compressed: 0, #pkts decompressed: 0\n    #pkts not compressed: 0, #pkts encaps failed: 0\n     inbound esp sas:\n      spi: 0x8A12F304(2316497668)\n        transform: esp-256-aes esp-sha256-hmac\n        in use settings ={Tunnel, }\n```",
+        "exam_traps": [
+          "AH vs. NAT Trap: AH (IP Protocol 51) authenticates the outer IP header, so ANY NAT translation breaks AH! Always use ESP (IP Protocol 50) + NAT-T (UDP 4500) across NAT.",
+          "IKEv1 vs. IKEv2 Message Count Trap: IKEv1 requires 9 messages (6 Main Mode + 3 Quick Mode) to establish the first IPsec SA; IKEv2 requires only 4 messages (2 IKE_SA_INIT + 2 IKE_AUTH).",
+          "IKEv2 Asymmetric Auth Trap: Unlike IKEv1, IKEv2 supports asymmetric authentication (e.g., Hub authenticates with an X.509 certificate while Spokes authenticate with PSK or EAP).",
+          "Transport vs. Tunnel Mode Trap: Crypto-map site-to-site VPNs require Tunnel Mode; GRE/DMVPN over IPsec can use Transport Mode to save 20 bytes per packet when tunnel endpoints match.",
+          "PFS DH Group Trap: Enabling PFS ('set pfs group14') runs an additional Diffie-Hellman exchange per IPsec SA rekey; both peers must configure matching PFS groups."
+        ],
+        "key_takeaways": [
+          "ESP (Protocol 50) provides encryption + authentication and traverses NAT via UDP 4500; AH (Protocol 51) provides integrity only and breaks through NAT.",
+          "Tunnel mode encapsulates the entire original IP packet (+new outer IP); Transport mode inserts IPsec between the existing IP header and L4/GRE payload (-20B).",
+          "IKEv1 uses Main/Aggressive Mode (Phase 1) and Quick Mode (Phase 2); IKEv2 completes both in 4 messages (IKE_SA_INIT + IKE_AUTH).",
+          "IKEv2 natively integrates NAT-T, Dead Peer Detection (DPD), asymmetric auth, EAP, and DoS cookies.",
+          "Verify Phase 1 and Phase 2 SAs using 'show crypto ikev2 sa' (Status: READY) and 'show crypto ipsec sa' (incrementing encaps/decaps counters)."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "16.2-q1",
+          "source": "encor_v8_quiz",
+          "question": "Which two protocols must be allowed for an IPsec VPN tunnel is operate properly? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "50",
+            "B": "51",
+            "C": "168",
+            "D": "169",
+            "E": "500",
+            "F": "501"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "The two IPsec data-plane security protocols are Encapsulating Security Payload (ESP, IP Protocol 50) and Authentication Header (AH, IP Protocol 51), which must be permitted through transit ACLs/firewalls (alongside UDP 500/4500 for IKE).",
+          "why_others_fail": {
+            "C": "IP Protocol 168 is unassigned/unused by IPsec.",
+            "D": "IP Protocol 169 is unassigned/unused by IPsec.",
+            "E": "500 is UDP port 500 used by ISAKMP/IKE control-plane negotiation, not an IP protocol number (unlike ESP 50 and AH 51).",
+            "F": "501 is not an IPsec protocol or IKE port."
+          }
+        },
+        {
+          "id": "16.2-q2",
+          "source": "encor_v8_quiz",
+          "question": "What are the two peer authentication methods used by IPsec? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "PSK",
+            "B": "GRE",
+            "C": "HMAC",
+            "D": "MD5",
+            "E": "RSA signatures"
+          },
+          "correct_options": [
+            "A",
+            "E"
+          ],
+          "why_correct": "IPsec/IKE peers authenticate each other's identity using Pre-Shared Keys (PSK) or X.509 digital certificates / RSA signatures (or RSA encrypted nonces).",
+          "why_others_fail": {
+            "B": "GRE is a tunneling encapsulation protocol, not an authentication method.",
+            "C": "HMAC (Hash-based Message Authentication Code) provides per-packet data integrity and origin authentication in ESP/AH, not initial IKE peer authentication.",
+            "D": "MD5 is a legacy cryptographic hash function used inside HMAC/PRF, not an IKE peer identity authentication method."
+          }
+        },
+        {
+          "id": "16.2-q3",
+          "source": "encor_v8_quiz",
+          "question": "Which algorithm is an asymmetrical key cryptosystem?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RSA",
+            "B": "AES",
+            "C": "3DES",
+            "D": "DES"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "RSA (Rivest–Shamir–Adleman) is an asymmetric (public/private key) cryptosystem used in IPsec for peer authentication (RSA signatures) and key exchange, whereas AES, 3DES, and DES are symmetric block ciphers.",
+          "why_others_fail": {
+            "B": "AES is a symmetric block cipher using the same secret key for encryption and decryption.",
+            "C": "3DES is a legacy symmetric block cipher.",
+            "D": "DES is an obsolete 56-bit symmetric block cipher."
+          }
+        },
+        {
+          "id": "16.2-q4",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are modes of packet transport supported by IPsec? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Tunnel mode",
+            "B": "Transparent mode",
+            "C": "Transport mode",
+            "D": "Crypto mode"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "IPsec supports two encapsulation modes: Tunnel mode (adds a new outer IP header for gateway-to-gateway VPNs) and Transport mode (preserves the original IP header, ideal for host-to-host or GRE over IPsec).",
+          "why_others_fail": {
+            "B": "Transparent mode is a firewall/bridge deployment mode, not an IPsec packet encapsulation mode.",
+            "D": "'Crypto mode' is not a valid IPsec packet transport mode."
+          }
+        },
+        {
+          "id": "16.2-q5",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are encryption protocols that should be avoided? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "DES",
+            "B": "3DES",
+            "C": "AES",
+            "D": "GCM",
+            "E": "GMAC"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "DES (56-bit key) and 3DES (64-bit block size / Sweet32 vulnerability) are weak legacy symmetric encryption algorithms that must be avoided in favor of AES (AES-CBC or AEAD AES-GCM).",
+          "why_others_fail": {
+            "C": "AES (128/192/256-bit) is the current industry-standard strong symmetric cipher.",
+            "D": "GCM (AES-GCM) is a modern Authenticated Encryption with Associated Data (AEAD) cipher recommended for IPsec.",
+            "E": "GMAC (AES-GMAC) is a strong AES-based integrity/authentication mechanism for ESP/AH."
+          }
+        },
+        {
+          "id": "16.2-q6",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is the message exchange mode used to establish an IKEv1 IPsec SA?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Main mode",
+            "B": "Aggressive mode",
+            "C": "Quick mode",
+            "D": "CREATE_CHILD_SA"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In IKEv1, Phase 2 Quick Mode negotiates the IPsec Security Associations (SAs), Transform Sets, and proxy IDs; Main Mode and Aggressive Mode belong to IKEv1 Phase 1 (ISAKMP SA).",
+          "why_others_fail": {
+            "A": "Main Mode is the 6-message IKEv1 Phase 1 exchange that establishes the control-plane ISAKMP SA, not the data-plane IPsec SA.",
+            "B": "Aggressive Mode is the 3-message IKEv1 Phase 1 exchange (exposing peer identity in cleartext) for the ISAKMP SA.",
+            "D": "CREATE_CHILD_SA is an IKEv2 exchange used to rekey or create additional Child SAs after IKE_AUTH."
+          }
+        },
+        {
+          "id": "16.2-q7",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise migrates a site-to-site VPN behind a PAT router from IKEv1+AH to IKEv2+ESP (`esp-gcm 256`). Which two statements explain why IKEv2+ESP succeeds while IKEv1+AH failed? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AH (Protocol 51) hashes immutable fields of the outer IP header, so any NAT/PAT address rewrite invalidates the AH Integrity Check Value and drops packets.",
+            "B": "IKEv2 reduces initial setup to 4 messages (`IKE_SA_INIT` and `IKE_AUTH`), natively supports NAT-Traversal (UDP 4500) and Dead Peer Detection, and allows asymmetric peer authentication.",
+            "C": "ESP `esp-gcm 256` requires a separate `esp-sha256-hmac` transform in the transform-set to pass NAT-T.",
+            "D": "IKEv2 uses 9 messages across Phase 1 Main Mode and Phase 2 Quick Mode so NAT routers can inspect inner Proxy IDs."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "AH authenticates the outer IP header, making it incompatible with NAT/PAT translation. ESP (Protocol 50) only covers the inner payload/ESP header and encapsulates seamlessly in UDP 4500 when NAT-T detects NAT. Additionally, IKEv2 streamlines negotiation to 4 messages (`IKE_SA_INIT` + `IKE_AUTH`) with built-in NAT-T, DPD, and asymmetric authentication support.",
+          "why_others_fail": {
+            "C": "`esp-gcm` is an AEAD cipher that provides both encryption and integrity in one transform—IOS-XE rejects pairing it with a separate HMAC transform.",
+            "D": "Main Mode (6 messages) + Quick Mode (3 messages) = 9 messages describes IKEv1, whereas IKEv2 completes initial setup in 4 messages."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "16.2-lab1",
+          "title": "IKEv2 Crypto Proposal, Policy, Keyring, Profile & AES-GCM Transform Set",
+          "difficulty": "Intermediate",
+          "scenario": "Prepare the complete modular IKEv2 and IPsec cryptographic foundation on router R1 (`Gi0/0/0` `203.0.113.1`) for an upcoming tunnel to peer R2 (`203.0.113.2`). Configure an IKEv2 proposal using AES-CBC-256, SHA-256, and DH Group 14; bind it to an IKEv2 policy; create an IKEv2 keyring with pre-shared key `StrongIKEv2Key!`; configure an IKEv2 profile with built-in DPD (`dpd 10 3 periodic`); and define an AEAD `esp-gcm 256` IPsec transform-set and profile.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (203.0.113.1 / IKEv2 + AES-GCM 256)\"] <-->|\"IKEv2 UDP 500/4500 + ESP Proto 50\"| R2[\"R2 (203.0.113.2 / Responder)\"]",
+          "task_requirements": [
+            "Create `crypto ikev2 proposal PROP-ENCOR` with `encryption aes-cbc-256`, `integrity sha256`, and `group 14`.",
+            "Create `crypto ikev2 policy POL-ENCOR` referencing `proposal PROP-ENCOR`.",
+            "Create `crypto ikev2 keyring KR-ENCOR` defining `peer R2` (`address 203.0.113.2`, `pre-shared-key StrongIKEv2Key!`).",
+            "Create `crypto ikev2 profile PROF-IKEV2` matching `remote address 203.0.113.2 255.255.255.255`, setting local/remote pre-share authentication, `keyring local KR-ENCOR`, and `dpd 10 3 periodic`.",
+            "Create `crypto ipsec transform-set TS-GCM esp-gcm 256` (`mode tunnel`) and `crypto ipsec profile PROF-IPSEC` binding `set transform-set TS-GCM` and `set ikev2-profile PROF-IKEV2`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "crypto ikev2 proposal PROP-ENCOR",
+              " encryption aes-cbc-256",
+              " integrity sha256",
+              " group 14",
+              "crypto ikev2 policy POL-ENCOR",
+              " proposal PROP-ENCOR",
+              "crypto ikev2 keyring KR-ENCOR",
+              " peer R2",
+              "  address 203.0.113.2",
+              "  pre-shared-key StrongIKEv2Key!",
+              "crypto ikev2 profile PROF-IKEV2",
+              " match identity remote address 203.0.113.2 255.255.255.255",
+              " authentication remote pre-share",
+              " authentication local pre-share",
+              " keyring local KR-ENCOR",
+              " dpd 10 3 periodic",
+              "crypto ipsec transform-set TS-GCM esp-gcm 256",
+              " mode tunnel",
+              "crypto ipsec profile PROF-IPSEC",
+              " set transform-set TS-GCM",
+              " set ikev2-profile PROF-IKEV2"
+            ],
+            "required_syntax_elements": [
+              "crypto ikev2 proposal",
+              "encryption aes-cbc-256",
+              "integrity sha256",
+              "group 14",
+              "crypto ikev2 keyring",
+              "crypto ikev2 profile",
+              "dpd 10 3 periodic",
+              "esp-gcm 256",
+              "set ikev2-profile"
+            ],
+            "verification_commands": [
+              "show crypto ikev2 proposal",
+              "show crypto ikev2 policy",
+              "show crypto ikev2 profile",
+              "show crypto ipsec transform-set"
+            ],
+            "common_mistakes_to_penalize": [
+              "Adding a separate `esp-sha256-hmac` transform alongside AEAD `esp-gcm 256` (IOS-XE rejects redundant HMAC with GCM).",
+              "Using legacy IKEv1 `crypto isakmp policy` commands instead of modular `crypto ikev2` blocks.",
+              "Omitting `match identity remote address` or `keyring local` inside the IKEv2 profile."
+            ],
+            "grading_instructions": "Verify all 5 modular blocks (`proposal`, `policy`, `keyring`, `profile` with `dpd`, `transform-set esp-gcm 256` + `ipsec profile` referencing `set ikev2-profile`)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "16.3",
+      "title": "IPsec VPN Topologies & Configurations",
+      "page_range": {
+        "book": "484-494",
+        "pdf": "537-547"
+      },
+      "exam_domain": "2.2.b Configure and verify GRE and IPsec tunneling",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Site-to-Site Crypto Map, DMVPN, GET VPN, FlexVPN & Remote Access Overview",
+        "Site-to-Site GRE over IPsec Configuration",
+        "Site-to-Site Static Virtual Tunnel Interface (SVTI) over IPsec Configuration"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Checkpoint Inspections vs. Dedicated Armored Express Lanes",
+          "story": "A policy-based Crypto Map is like placing a customs inspector at the city exit gate with a giant clipboard of rules (an ACL): every car leaving town is checked against the clipboard, and only matching cars get wrapped in armor. Because the gate has no dedicated lane number, you cannot easily put street signs (OSPF/EIGRP routing metrics) on it.\n\nA Static Virtual Tunnel Interface (SVTI) is a dedicated, permanently armored expressway bridge between two cities. Any traffic routed onto that bridge interface is automatically encrypted without needing a clipboard ACL—meaning city planners can run normal traffic signals and dynamic routing protocols directly across the bridge just like any physical highway."
+        },
+        "what_it_is": "Enterprise IPsec deployments span policy-based Crypto Maps, route-based Static VTIs (SVTI), GRE over IPsec, scalable hub-and-spoke/mesh overlays (DMVPN, FlexVPN), tunnel-less private-WAN encryption (GET VPN), and client Remote Access VPNs. Understanding when to choose GRE over IPsec versus pure IPsec SVTI—and how to configure and verify both—is a core ENCOR 2.2.b skill.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Site A LAN)\"] -->|Native IP Packet| R1[\"R1 (Tunnel0 / Gi0/0)\"]\n    subgraph Encap[\"Tunnel Encapsulation Options\"]\n        direction TB\n        GRE[\"GRE over IPsec (Transport Mode): Outer IP + ESP + 24B GRE + Inner IP\"]\n        SVTI[\"SVTI (Tunnel Mode): Outer IP + ESP + Inner IP (No GRE Header)\"]\n    end\n    R1 ==>|IPsec Tunnel Mode or GRE over ESP| R2[\"R2 (Tunnel0 / 203.0.113.2)\"]\n    R1 -.->|ip mtu 1400 and tcp adjust-mss 1360| Encap\n    R2 -->|Decrypted Native IP Packet| PC2[\"PC2 (Site B LAN)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Enterprise IPsec VPN Topologies Compared\n\nSelecting the right IPsec VPN architecture depends on scale, multicast/routing requirements, and topology (hub-and-spoke vs. full-mesh):\n\n| Topology | Routing / Multicast Support | Control Plane / Keying | Primary Enterprise Use Case |\n|---|---|---|---|\n| **Policy-Based Crypto Map** | **No** (static interesting-traffic ACLs only) | IKEv1 / IKEv2 | Legacy site-to-site peering to third-party/cloud firewalls |\n| **GRE over IPsec** | **Yes** (OSPF, EIGRP, PIM via GRE) | IKEv1 / IKEv2 (`tunnel protection` or crypto map) | Point-to-point site links needing dynamic routing/multicast |\n| **Static VTI (SVTI)** | **Yes** (native IPsec Tunnel, **no GRE 4B header**) | IKEv1 / IKEv2 (`tunnel mode ipsec ipv4`) | Modern point-to-point IOS-XE site-to-site VPNs |\n| **DMVPN** | **Yes** (Phase 1/2/3; dynamic spoke-to-spoke) | **mGRE + NHRP (UDP 2167/IP 54) + IPsec** | Large hub-and-spoke WANs (hundreds/thousands of branches) |\n| **GET VPN** | **Yes** (native any-to-any **tunnel-less** IP header preservation) | **GDOI (UDP 848)** Key Server + Group Members | Private MPLS WANs requiring native multicast & full mesh |\n| **FlexVPN** | **Yes** (SVTI + DVTI via Virtual-Template) | **IKEv2-only** unified framework | Modern replacement for legacy IKEv1 DMVPN/EasyVPN |\n| **Remote Access VPN** | Client-to-Gateway | **TLS/DTLS (AnyConnect)** or **IKEv2 + EAP** | Teleworkers / mobile laptops |\n\n---\n\n### 2. Policy-Based Crypto Map vs. GRE over IPsec vs. SVTI\n\n- **Site-to-Site Crypto Map (Policy-Based):** Uses an extended ACL (`crypto map CMAP 10 ipsec-isakmp` + `match address CRYPTO_ACL`) applied to the physical WAN interface. **Limitation:** Cannot carry multicast OSPF/EIGRP Hellos, and mirrored ACLs (`10.1.0.0/16 <-> 10.2.0.0/16`) become unmanageable across dozens of sites.\n- **GRE over IPsec:** Runs GRE (`Tunnel0`) for OSPF/EIGRP/multicast, then protects the GRE packets with IPsec (`tunnel protection ipsec profile PROF` using `mode transport` to save 20B!). Total overhead: `24B GRE + ~32B ESP Transport = ~56 bytes` (`ip mtu 1400`, `ip tcp adjust-mss 1360`).\n- **Static VTI (SVTI, `tunnel mode ipsec ipv4`):** Eliminates the 4-byte GRE header completely! The `Tunnel0` interface **is** an IPsec-native virtual interface (`tunnel protection ipsec profile PROF`), using **`0.0.0.0/0 <-> 0.0.0.0/0`** proxy IDs so **routing determines what enters the tunnel** (Route-Based VPN). Supports OSPF, EIGRP, BGP, and multicast natively with `~4–24 bytes` less overhead than GRE over IPsec.\n\n---\n\n### 3. DMVPN, GET VPN, FlexVPN & Remote Access Deep Dive\n\n- **DMVPN (Dynamic Multipoint VPN):** Combines **mGRE** (`tunnel mode gre multipoint`), **NHRP (Next Hop Resolution Protocol)**, and **IPsec**:\n  - **Phase 1:** Hub-and-spoke only (spokes use p2p GRE; traffic hairpins via Hub).\n  - **Phase 2:** Spoke-to-spoke dynamic tunnels via NHRP; requires Hub to preserve next-hop IP (no summarization).\n  - **Phase 3 (Modern Standard):** Uses **`ip nhrp redirect`** on Hub and **`ip nhrp shortcut`** on Spokes, allowing Hub summarization while dynamically triggering direct spoke-to-spoke tunnels!\n\n| DMVPN Phase | Tunnel Mode | Spoke-to-Spoke Direct? | Hub Summarization Allowed? | Key NHRP Commands |\n|---|---|---|---|---|\n| **Phase 1** | Hub: mGRE, Spoke: p2p GRE | **No** (hairpins via Hub) | Yes | Static `ip nhrp map` to Hub |\n| **Phase 2** | Hub: mGRE, Spoke: mGRE | **Yes** | **No** (next-hop must stay Spoke) | `no ip next-hop-self` on Hub IGP |\n| **Phase 3** | Hub: mGRE, Spoke: mGRE | **Yes** | **Yes** (CEF shortcut override) | `ip nhrp redirect` (Hub) + `ip nhrp shortcut` (Spoke) |\n\n- **GET VPN (Group Encrypted Transport VPN):** Designed for **private MPLS/Metro-E WANs**. All Group Members (GMs) register with a **Key Server (KS)** via **GDOI (UDP 848)** and receive a shared **TEK (Traffic Encryption Key)** and **KEK**. Because the private MPLS core already routes internal IPs, GET VPN uses **Tunnel-Header Preservation** (copies the original inner IP header to the outer IP header), allowing native any-to-any multicast and QoS without overlay tunnels!\n- **FlexVPN:** Cisco's **IKEv2-only** architecture that unifies site-to-site (SVTI), hub-and-spoke/spoke-to-spoke (**DVTI** via `Virtual-Template`), and remote access under one CLI framework.\n- **Remote Access VPN:** Teleworkers connect via **Cisco Secure Client (AnyConnect)** using **TLS (TCP 443) + DTLS (UDP 443)**—preventing TCP-over-TCP meltdown—or native **IKEv2 + EAP** (such as EAP-TLS or EAP-MSCHAPv2 via RADIUS/ISE).\n- **Policy-Based Crypto Map CLI Pitfalls:** When peering with third-party cloud gateways (AWS/Azure) that require legacy policy-based VPNs, the `crypto map` ACL (`match address`) must be **exact mirror images** on both peers (`permit ip 10.1.0.0/16 10.2.0.0/16` on R1, `permit ip 10.2.0.0/16 10.1.0.0/16` on R2). If R1 summarizes or includes an extra subnet, Phase 2 Quick Mode / `IKE_AUTH` Child SA negotiation fails with `INVALID_ID_INFORMATION` or `TS_UNACCEPTABLE`. Moreover, you must remember to exclude VPN subnets from any outbound NAT/PAT ACL on the same WAN interface!\n\n---\n\n### 4. Cisco IOS-XE SVTI & GRE-over-IPsec Configuration + Verification\n\n```ios\n! --- Site-to-Site Static VTI (SVTI) with IKEv2 ---\ninterface Tunnel0\n ip address 10.255.10.1 255.255.255.252\n ip mtu 1420\n ip tcp adjust-mss 1380\n tunnel source GigabitEthernet0/0/0\n tunnel mode ipsec ipv4\n tunnel destination 198.51.100.2\n tunnel protection ipsec profile IPSEC_PROF\n\nrouter bgp 65001\n neighbor 10.255.10.2 remote-as 65002\n\n! --- Compare: GRE over IPsec (Transport Mode) ---\n! crypto ipsec transform-set TSET_GRE esp-aes 256 esp-sha256-hmac\n!  mode transport\n! interface Tunnel1\n!  tunnel mode gre ip\n!  tunnel protection ipsec profile IPSEC_GRE_PROF\n```\n\n```ios\nR1# show dmvpn\nLegend: Attrb --> S - Static, D - Dynamic, I - Incomplete\n        N - NATed, L - Local, X - No Socket\nInterface: Tunnel0, IPv4 NHRP Details\nType:Hub, NHRP Peers:2,\n # Ent  Peer NBMA Addr Peer Tunnel Add State  UpDn Tm Attrb\n ----- --------------- --------------- ----- -------- -----\n     1 198.51.100.11   10.255.20.11       UP 02:14:08     D\n     1 198.51.100.12   10.255.20.12       UP 02:11:45     D\n\nR1# show crypto session\nCrypto session current status\nInterface: Tunnel0\nProfile: IPSEC_PROF\nSession status: UP-ACTIVE\nPeer: 198.51.100.2 port 500\n  Session ID: 42\n  IKEv2 SA: local 198.51.100.1/500 remote 198.51.100.2/500 Active\n  IPSEC FLOW: permit ip 0.0.0.0/0.0.0.0 0.0.0.0/0.0.0.0\n        Active SAs: 2, origin: crypto map\n```",
+        "exam_traps": [
+          "SVTI vs. GRE-over-IPsec Trap: SVTI uses 'tunnel mode ipsec ipv4' (no GRE header, 0.0.0.0/0 proxy IDs), whereas GRE over IPsec uses 'tunnel mode gre ip' + 'tunnel protection ipsec profile'.",
+          "Crypto Map Multicast Trap: Policy-based crypto maps on physical interfaces CANNOT carry multicast routing updates (OSPF/EIGRP) natively; use GRE over IPsec or SVTI instead.",
+          "GET VPN WAN Requirement Trap: GET VPN uses IP header preservation (no outer tunnel header), so it works ONLY over private MPLS/L3VPN WANs—NEVER over the public Internet!",
+          "DMVPN Phase 3 Command Trap: DMVPN Phase 3 requires 'ip nhrp redirect' on the Hub and 'ip nhrp shortcut' on Spokes so Hub route summarization works alongside direct spoke-to-spoke tunnels.",
+          "FlexVPN Protocol Trap: FlexVPN is strictly IKEv2-based (using SVTI/DVTI and Virtual-Templates); it does NOT support IKEv1."
+        ],
+        "key_takeaways": [
+          "Route-based VPNs (SVTI and GRE over IPsec) allow dynamic routing (OSPF/EIGRP/BGP) and multicast over IPsec, unlike legacy policy-based crypto maps.",
+          "SVTI ('tunnel mode ipsec ipv4') eliminates the 4-byte GRE header and uses 0.0.0.0/0 SAs so routing dictates encrypted traffic.",
+          "DMVPN combines mGRE + NHRP + IPsec; Phase 3 ('redirect'/'shortcut') enables direct spoke-to-spoke tunnels even with Hub summarization.",
+          "GET VPN (GDOI UDP 848) preserves original IP headers for any-to-any native multicast over private MPLS WANs.",
+          "FlexVPN unifies site-to-site, hub-and-spoke (DVTI), and remote access on IKEv2; verify active tunnels with 'show crypto session'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "16.3-q1",
+          "source": "encor_v8_quiz",
+          "question": "For a VPN, which technology provides secure remote access over broadband?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "QoS",
+            "B": "ADSL",
+            "C": "LTE",
+            "D": "IPsec"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "IPsec provides Layer 3 cryptographic confidentiality, integrity, and authentication for VPN connectivity (both site-to-site and remote-access VPNs) over untrusted broadband Internet links.",
+          "why_others_fail": {
+            "A": "QoS prioritizes traffic during congestion and provides no encryption or VPN tunneling.",
+            "B": "ADSL is a physical/DSL broadband access link technology, not a secure VPN protocol.",
+            "C": "LTE is a cellular wireless WAN transport technology, not a VPN security protocol."
+          }
+        },
+        {
+          "id": "16.3-q2",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures a route-based Static Virtual Tunnel Interface (SVTI) between R1 and R2 using the snippet below, but the IPsec tunnel fails to establish. What is the configuration error?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "crypto ipsec transform-set TS-VPN esp-aes 256 esp-sha256-hmac\n mode transport\n!\ncrypto ipsec profile PROF-SVTI\n set transform-set TS-VPN\n!\ninterface Tunnel0\n ip address 10.10.10.1 255.255.255.252\n tunnel source GigabitEthernet0/0\n tunnel mode ipsec ipv4\n tunnel destination 203.0.113.2\n tunnel protection ipsec profile PROF-SVTI",
+          "options": {
+            "A": "SVTI (`tunnel mode ipsec ipv4`) removes the GRE header and therefore requires `mode tunnel` in the IPsec transform-set rather than `mode transport`.",
+            "B": "SVTI cannot support OSPF or static IP addressing on `Tunnel0` unless a policy-based `crypto map` ACL is also applied to `GigabitEthernet0/0`.",
+            "C": "`tunnel mode ipsec ipv4` must be replaced with `tunnel mode gre ip` because IOS-XE only negotiates IPsec over GRE.",
+            "D": "The `tunnel destination` must be the remote `Tunnel0` IP (`10.10.10.2`) rather than the remote physical WAN IP (`203.0.113.2`)."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Unlike GRE over IPsec (where GRE already supplies the outer IP header between the exact same tunnel endpoints, allowing IPsec `mode transport` to save 20 bytes), pure IPsec SVTI (`tunnel mode ipsec ipv4`) has no GRE header and strictly requires `mode tunnel` in the transform-set.",
+          "why_others_fail": {
+            "B": "SVTI is a route-based VTI that replaces policy-based crypto map ACLs and natively supports OSPF/EIGRP/BGP directly over `Tunnel0`.",
+            "C": "Pure IPsec SVTI (`tunnel mode ipsec ipv4`) is natively supported on IOS-XE and eliminates the 24-byte GRE overhead.",
+            "D": "`tunnel destination` must always point to the remote router's underlay WAN/loopback IP (`203.0.113.2`), never the overlay `Tunnel0` IP."
+          }
+        },
+        {
+          "id": "16.3-q3",
+          "source": "encor_v1_2_generated",
+          "question": "After bringing up a site-to-site GRE over IPsec tunnel between R1 and R2, small ICMP pings succeed across `Tunnel0`, OSPF forms `FULL` adjacency, and SSH login prompts appear—but large HTTPS file transfers and `show running-config` outputs stall indefinitely when PMTUD ICMP Fragmentation Needed packets are blocked along the Internet. Which two interface commands on `Tunnel0` prevent this silent black-holing? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip mtu 1400`",
+            "B": "`ip tcp adjust-mss 1360`",
+            "C": "`tunnel mode ipsec ipv4`",
+            "D": "`ip pim sparse-mode`",
+            "E": "`crypto map MAP-OUTSIDE`"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "GRE + IPsec ESP headers shrink usable payload below 1500 bytes. Setting `ip mtu 1400` prevents oversized inner packets from exceeding the underlay 1500B MTU post-encapsulation, and `ip tcp adjust-mss 1360` (1400 - 40B IP/TCP headers) clamps TCP SYN MSS negotiations so endpoints send smaller segments without relying on PMTUD ICMP.",
+          "why_others_fail": {
+            "C": "Switching to SVTI reduces GRE's 24-byte header, but IPsec ESP still adds ~50+ bytes of overhead that exceeds 1500B for full 1500B packets without MTU/MSS tuning.",
+            "D": "PIM sparse-mode enables multicast routing and has no impact on TCP MSS or IP fragmentation.",
+            "E": "Policy-based crypto maps conflict with `tunnel protection ipsec profile` and do not adjust TCP MSS."
+          }
+        },
+        {
+          "id": "16.3-q4",
+          "source": "encor_v1_2_generated",
+          "question": "Compare enterprise IPsec VPN architectures. Which topology operates WITHOUT point-to-point tunnels—preserving the original IP header so native multicast and QoS work across a private MPLS WAN while distributing group keys from a Key Server via GDOI (UDP 848)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "GET VPN (Group Encrypted Transport VPN)",
+            "B": "DMVPN Phase 3 (mGRE + NHRP)",
+            "C": "Policy-Based Crypto Map",
+            "D": "SVTI (Static Virtual Tunnel Interface)"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "GET VPN is a tunnel-less IPsec architecture designed for private MPLS/IP WANs: a Key Server distributes shared group keys (TEK/KEK) via GDOI (UDP 848) to Group Members, which encrypt payloads in IPsec tunnel-mode-with-address-preservation so original MPLS/WAN routing and native any-to-any multicast/QoS remain intact.",
+          "why_others_fail": {
+            "B": "DMVPN builds dynamic multipoint GRE + NHRP tunnels rather than operating tunnel-less with GDOI.",
+            "C": "Policy-based Crypto Maps build point-to-point IPsec SAs per ACL proxy ID and cannot carry native multicast without GRE.",
+            "D": "SVTI creates explicit point-to-point `Tunnel` interfaces (`tunnel mode ipsec ipv4`) rather than operating tunnel-less."
+          }
+        },
+        {
+          "id": "16.3-q5",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise operates a private MPLS L3VPN WAN connecting 40 branches and requires native any-to-any IP multicast and end-to-end QoS without adding outer tunnel headers. Which IPsec VPN technology meets these requirements?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "DMVPN Phase 3",
+            "B": "Cisco GET VPN (Group Encrypted Transport VPN)",
+            "C": "Static Virtual Tunnel Interface (SVTI)",
+            "D": "Policy-Based Crypto Map"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "GET VPN uses GDOI (UDP 848) Key Servers to distribute shared keys to Group Members and preserves the original inner IP header (tunnel-less encryption), enabling native any-to-any multicast and QoS over private MPLS WANs.",
+          "why_others_fail": {
+            "A": "DMVPN encapsulates traffic inside mGRE + IPsec headers and relies on Hub/NHRP signaling rather than native tunnel-less MPLS routing.",
+            "C": "SVTI is a point-to-point tunnel interface (`tunnel mode ipsec ipv4`) that adds a new outer IPsec header and does not scale natively to any-to-any mesh multicast without per-peer tunnels.",
+            "D": "Policy-based crypto maps use point-to-point ACLs and cannot carry native any-to-any multicast."
+          }
+        },
+        {
+          "id": "16.3-q6",
+          "source": "encor_v1_2_generated",
+          "question": "In a DMVPN Phase 3 deployment, which two NHRP commands allow the Hub to summarize branch routes while still enabling direct spoke-to-spoke tunnels?",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip nhrp redirect` on the Hub's mGRE Tunnel interface",
+            "B": "`ip nhrp shortcut` on each Spoke's Tunnel interface",
+            "C": "`ip nhrp map multicast dynamic` on each Spoke",
+            "D": "`tunnel mode ipsec ipv4` on the Hub"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "DMVPN Phase 3 pairs `ip nhrp redirect` on the Hub (which sends an NHRP Traffic Indication when it hairpins spoke-to-spoke packets) with `ip nhrp shortcut` on the Spokes (which triggers NHRP Resolution and installs a /32 CEF shortcut override).",
+          "why_others_fail": {
+            "C": "`ip nhrp map multicast dynamic` is configured on the Hub (not Spokes) to replicate multicast to dynamically registered spokes.",
+            "D": "DMVPN uses `tunnel mode gre multipoint` (mGRE), not `tunnel mode ipsec ipv4` (SVTI)."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "16.3-lab1",
+          "title": "Site-to-Site GRE over IPsec (Transport Mode) with OSPF & TCP MSS Tuning",
+          "difficulty": "Advanced",
+          "scenario": "Configure an encrypted GRE-over-IPsec tunnel between HQ router R1 (`Gi0/0/0` `203.0.113.1/30`) and Branch router R2 (`203.0.113.2/30`) on `Tunnel0` (`10.10.10.1/30` on R1) using IKEv1 (`aes 256`, `sha256`, `group 14`, PSK `BranchKey!99`). Because GRE already creates the outer IP header, optimize overhead with IPsec `mode transport`, tune `ip mtu 1400` and `ip tcp adjust-mss 1360` on `Tunnel0`, and run OSPFv2 Area 0 over `Tunnel0` plus R1's `Loopback10` (`10.1.0.1/24`).",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Site A 10.1.0.0/24)\"] --> R1[\"R1 (Tunnel0 GRE over ESP Transport)\"]\n    R1 -->|\"ESP Proto 50 + GRE + OSPF Area 0\"| R2[\"R2 (203.0.113.2)\"]",
+          "task_requirements": [
+            "Configure ISAKMP policy 10 (`encr aes 256`, `hash sha256`, `authentication pre-share`, `group 14`) and `crypto isakmp key BranchKey!99 address 203.0.113.2` on R1.",
+            "Create `crypto ipsec transform-set TS-GRE esp-aes 256 esp-sha256-hmac` set to **`mode transport`** and attach it to `crypto ipsec profile PROF-GRE`.",
+            "Configure `interface Tunnel0` (`10.10.10.1/30`, `ip mtu 1400`, `ip tcp adjust-mss 1360`, `tunnel source GigabitEthernet0/0/0`, `tunnel destination 203.0.113.2`, `tunnel protection ipsec profile PROF-GRE`).",
+            "Run `router ospf 1` advertising `10.10.10.0/30` and `10.1.0.0/24` into `area 0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "crypto isakmp policy 10",
+              " encr aes 256",
+              " hash sha256",
+              " authentication pre-share",
+              " group 14",
+              "crypto isakmp key BranchKey!99 address 203.0.113.2",
+              "crypto ipsec transform-set TS-GRE esp-aes 256 esp-sha256-hmac",
+              " mode transport",
+              "crypto ipsec profile PROF-GRE",
+              " set transform-set TS-GRE",
+              "interface Tunnel0",
+              " ip address 10.10.10.1 255.255.255.252",
+              " ip mtu 1400",
+              " ip tcp adjust-mss 1360",
+              " tunnel source GigabitEthernet0/0/0",
+              " tunnel destination 203.0.113.2",
+              " tunnel protection ipsec profile PROF-GRE",
+              "router ospf 1",
+              " network 10.10.10.0 0.0.0.3 area 0",
+              " network 10.1.0.0 0.0.0.255 area 0"
+            ],
+            "required_syntax_elements": [
+              "mode transport",
+              "tunnel protection ipsec profile PROF-GRE",
+              "ip mtu 1400",
+              "ip tcp adjust-mss 1360",
+              "network 10.10.10.0 0.0.0.3 area 0"
+            ],
+            "verification_commands": [
+              "show crypto isakmp sa",
+              "show crypto ipsec sa",
+              "show crypto session",
+              "show ip ospf neighbor"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `mode tunnel` instead of `mode transport` when Transport Mode optimization was requested for GRE over IPsec.",
+              "Applying a legacy `crypto map` to `Gi0/0/0` instead of `tunnel protection ipsec profile` on `Tunnel0`.",
+              "Omitting `ip mtu 1400` or `ip tcp adjust-mss 1360` on `Tunnel0`."
+            ],
+            "grading_instructions": "Verify ISAKMP policy + key, transform-set in `mode transport`, `ipsec profile` applied via `tunnel protection` on `Tunnel0`, MTU/MSS tuning, and OSPF overlay advertisement."
+          }
+        },
+        {
+          "id": "16.3-lab2",
+          "title": "Route-Based Static VTI (SVTI) IPsec Tunnel over IKEv2 with EIGRP",
+          "difficulty": "Advanced",
+          "scenario": "Eliminate the 24-byte GRE overhead between R1 (`Gi0/0/0` `203.0.113.1/30`) and R2 (`203.0.113.2/30`) by deploying a pure IPsec route-based Static Virtual Tunnel Interface (`Tunnel0`, `10.20.20.1/30`) protected by IKEv2 (`PROF-IKEV2` using PSK `SVTI_Key!2025`, AES-CBC-256, SHA256, DH 14). Ensure the transform-set uses the mandatory mode for SVTI, apply MTU/MSS tuning (`1400`/`1360`), and advertise `10.20.20.0/30` + LAN `172.16.10.0/24` in EIGRP AS 100.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (LAN 172.16.10.0/24)\"] --> R1[\"R1 (Tunnel0 SVTI 10.20.20.1)\"]\n    R1 ==>|\"Pure IPsec Tunnel Mode (No GRE) + EIGRP AS 100\"| R2[\"R2 (203.0.113.2)\"]",
+          "task_requirements": [
+            "Configure IKEv2 `proposal`, `policy`, `keyring` (`203.0.113.2`, PSK `SVTI_Key!2025`), and `profile` (`PROF-IKEV2`).",
+            "Configure `crypto ipsec transform-set TS-SVTI esp-aes 256 esp-sha256-hmac` with **`mode tunnel`** (mandatory for SVTI) and `crypto ipsec profile PROF-SVTI` binding `TS-SVTI` and `PROF-IKEV2`.",
+            "Configure `interface Tunnel0` (`10.20.20.1/30`, `ip mtu 1400`, `ip tcp adjust-mss 1360`, `tunnel source GigabitEthernet0/0/0`, `tunnel mode ipsec ipv4`, `tunnel destination 203.0.113.2`, `tunnel protection ipsec profile PROF-SVTI`).",
+            "Run `router eigrp 100` with `no auto-summary` advertising `10.20.20.0 0.0.0.3` and `172.16.10.0 0.0.0.255`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "crypto ikev2 proposal PROP-SVTI",
+              " encryption aes-cbc-256",
+              " integrity sha256",
+              " group 14",
+              "crypto ikev2 policy POL-SVTI",
+              " proposal PROP-SVTI",
+              "crypto ikev2 keyring KR-SVTI",
+              " peer R2",
+              "  address 203.0.113.2",
+              "  pre-shared-key SVTI_Key!2025",
+              "crypto ikev2 profile PROF-IKEV2",
+              " match identity remote address 203.0.113.2 255.255.255.255",
+              " authentication remote pre-share",
+              " authentication local pre-share",
+              " keyring local KR-SVTI",
+              "crypto ipsec transform-set TS-SVTI esp-aes 256 esp-sha256-hmac",
+              " mode tunnel",
+              "crypto ipsec profile PROF-SVTI",
+              " set transform-set TS-SVTI",
+              " set ikev2-profile PROF-IKEV2",
+              "interface Tunnel0",
+              " ip address 10.20.20.1 255.255.255.252",
+              " ip mtu 1400",
+              " ip tcp adjust-mss 1360",
+              " tunnel source GigabitEthernet0/0/0",
+              " tunnel mode ipsec ipv4",
+              " tunnel destination 203.0.113.2",
+              " tunnel protection ipsec profile PROF-SVTI",
+              "router eigrp 100",
+              " no auto-summary",
+              " network 10.20.20.0 0.0.0.3",
+              " network 172.16.10.0 0.0.0.255"
+            ],
+            "required_syntax_elements": [
+              "tunnel mode ipsec ipv4",
+              "mode tunnel",
+              "set ikev2-profile PROF-IKEV2",
+              "tunnel protection ipsec profile PROF-SVTI",
+              "ip mtu 1400",
+              "ip tcp adjust-mss 1360"
+            ],
+            "verification_commands": [
+              "show crypto ikev2 sa",
+              "show crypto ipsec sa",
+              "show crypto session detail",
+              "show ip eigrp neighbors"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `mode transport` in the transform-set with `tunnel mode ipsec ipv4` (SVTI fails unless transform-set is `mode tunnel`).",
+              "Forgetting `tunnel mode ipsec ipv4` (defaults `Tunnel0` back to GRE instead of pure IPsec SVTI).",
+              "Omitting `set ikev2-profile` inside `crypto ipsec profile` (causes fallback to IKEv1)."
+            ],
+            "grading_instructions": "Confirm IKEv2 blocks, transform-set `mode tunnel`, `ipsec profile` binding `ikev2-profile`, `tunnel mode ipsec ipv4` + `tunnel protection` on `Tunnel0`, MTU/MSS tuning, and EIGRP AS 100."
+          }
+        }
+      ]
+    },
+    {
+      "id": "16.4",
+      "title": "Cisco Locator/ID Separation Protocol (LISP)",
+      "page_range": {
+        "book": "495-503",
+        "pdf": "548-556"
+      },
+      "exam_domain": "2.3.a Describe LISP (10% Virtualization)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "EID vs. RLOC Separation & LISP Architecture",
+        "LISP Control Plane (MS/MR, Map-Register, Map-Request/Reply)",
+        "LISP Data Plane (ITR, ETR, UDP 4341/4342)",
+        "Proxy ETR (PETR) & Proxy ITR (PITR) Interworking"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Mobile Phone Number & the Cell Tower GPS Registry",
+          "story": "Traditionally, an IP address acts like a landline phone number tied to a specific street address: if you move across town, you either get a new number or the entire telephone directory has to be rewritten. LISP splits those two jobs apart. Your **EID** is like your permanent mobile phone number—it stays identical no matter which building you walk into. Your **RLOC** is the GPS coordinate of the nearest cell tower (LISP router) currently serving you.\n\nWhen someone tries to call your mobile number, their local gateway (ITR) queries the national cell-location directory (Map-Server / Map-Resolver) using control messages (UDP 4342) to find out which tower's GPS coordinates currently hold your phone. Once it gets the coordinates back, it wraps the voice traffic in an express envelope (UDP 4341) directly to that tower (ETR), without ever bloating the core Internet's street maps with individual mobile numbers."
+        },
+        "what_it_is": "Cisco LISP (RFC 6830) is a network-layer routing and encapsulation architecture that decouples host identity (Endpoint Identifier, or EID) from topological location (Routing Locator, or RLOC). By replacing global BGP prefix flooding with an on-demand pull-based Map-Server/Map-Resolver control plane (UDP 4342) and UDP-encapsulated data plane (UDP 4341), LISP enables seamless Layer 3 host/VM mobility and serves as the control plane for Cisco SD-Access.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Source EID)\"] -->|1. Native Packet to PC2 EID| R1[\"R1 (ITR - Local RLOC)\"]\n    MSMR[\"LISP MS / MR (Control Plane UDP 4342)\"]\n    R2[\"R2 (ETR - Remote RLOC)\"] -->|0. Map-Register EID-to-RLOC| MSMR\n    R1 -->|2. Map-Request UDP 4342| MSMR\n    MSMR -->|3. Forward Map-Request or Proxy-Reply| R2\n    R2 -.->|4. Map-Reply UDP 4342| R1\n    R1 ==>|5. Data Plane Encap - UDP 4341 + LISP Header| R2\n    R2 -->|6. Decap and Forward| PC2[\"PC2 (Dest EID)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. LISP Architecture: Separating Identity (EID) from Location (RLOC)\n\nTraditional IP routing overloads a single IP address with two conflicting jobs: **who** a device is (identity) and **where** it sits in the topology (location). Whenever a VM moves between data centers or a branch changes ISPs, its IP must change or BGP tables bloat with `/32` host routes.\n\n**Cisco LISP (Locator/ID Separation Protocol, RFC 6830)** splits the IP namespace into two separate spaces:\n- **EID (Endpoint Identifier):** The IP address assigned to an end host or subnet (e.g., `10.10.10.50` in `10.10.10.0/24`). EIDs **do not change** when a host moves and are **not advertised** into the underlay core!\n- **RLOC (Routing Locator):** The routable IP address of the **xTR (Ingress/Egress Tunnel Router)** facing the underlay core (e.g., `172.16.1.1`). Only RLOCs exist in the core routing table.\n\n| LISP Component | Role & Plane | Key Responsibility |\n|---|---|---|\n| **ITR (Ingress Tunnel Router)** | Data + Control | Receives native EID packets from local hosts, resolves EID-to-RLOC, and LISP-encapsulates to remote ETR |\n| **ETR (Egress Tunnel Router)** | Data + Control | Registers local EIDs with Map Server, decapsulates inbound LISP packets, forwards to local hosts |\n| **xTR** | Combined | Single router acting as both ITR and ETR (most campus/DC edge routers, including SD-Access Edge Nodes) |\n| **MS (Map Server)** | Control Plane | Learns EID-to-RLOC mappings via `Map-Register` from ETRs |\n| **MR (Map Resolver)** | Control Plane | Receives `Map-Request` queries from ITRs and forwards them to the authoritative MS/ETR |\n\n---\n\n### 2. LISP Control Plane (`UDP 4342`) & Data Plane (`UDP 4341`)\n\n1. **Map Registration (ETR -> MS):** ETR sends an authenticated **`Map-Register`** (UDP `4342`) to its configured **Map Server**, announcing its local EID prefixes (e.g., `10.10.10.0/24`), its RLOC (`172.16.1.1`), **Priority** (lowest wins, like DNS MX), and **Weight** (load-sharing ratio). MS replies with `Map-Notify` if requested.\n2. **Map Request & Map Reply (ITR -> MR -> ETR -> ITR):**\n   - When a host sends a packet to an unknown remote EID `10.20.20.50`, the ITR checks its local **LISP Map-Cache**. On a cache miss, the ITR sends a **`Map-Request`** (UDP `4342`) to the **Map Resolver**.\n   - The MR forwards the `Map-Request` to the MS, which forwards it to the authoritative **ETR** owning `10.20.20.0/24`.\n   - The ETR sends a **`Map-Reply`** (UDP `4342`) directly back to the ITR with its RLOC (`172.16.2.2`), Priority, Weight, and TTL. The ITR caches this in its **Map-Cache**.\n3. **LISP Data Plane Encapsulation (`UDP 4341`):**\n   - Once cached, the ITR prepends an **8-byte LISP Header + 8-byte UDP Header (`dst port 4341`) + 20-byte Outer RLOC IPv4 Header** (**+36 bytes** total for IPv4-in-IPv4) and forwards the packet across the underlay to the ETR's RLOC (`172.16.2.2`).\n   - The **8-byte LISP Header** carries the **Instance ID (`24-bit IID`)** for VRF/tenant segmentation (used heavily in Cisco SD-Access Virtual Networks), **Nonce** (for reachability/echo-nonce checks), and **Locator-Status-Bits (LSBs)** to signal which RLOCs are up.\n   - The ETR strips the outer IP/UDP/LISP headers and delivers the original inner EID packet to `10.20.20.50`.\n   - **End-to-End LISP Packet Walk:**\n     1. Host A (`10.10.10.5`) sends a packet to Host B (`10.20.20.50`).\n     2. ITR1 checks its Map-Cache -> **Miss** (only `0.0.0.0/0` negative entry exists).\n     3. ITR1 sends `Map-Request` (`UDP 4342`) to Map Resolver (MR) -> MR forwards to Map Server (MS) -> MS forwards to authoritative ETR2 (`172.16.2.2`).\n     4. ETR2 replies directly to ITR1 with `Map-Reply` containing `10.20.20.0/24 -> RLOC 172.16.2.2 (Pri 1 / Wgt 100)`.\n     5. ITR1 installs the mapping in its Map-Cache and encapsulates subsequent packets in `UDP 4341` toward `172.16.2.2`.\n\n---\n\n### 3. Proxy ETR (PETR) & Proxy ITR (PITR) Interworking\n\nNot every site or the public Internet runs LISP. **Proxy xTRs** bridge LISP sites with non-LISP networks:\n\n- **Proxy ETR (PETR):** Enables **LISP -> non-LISP** egress communication.\n  - When a LISP ITR needs to reach a non-LISP destination (e.g., `8.8.8.8`), the MR returns a **`Negative Map-Reply`** (\"not a LISP EID\"). The ITR encapsulates traffic to a **PETR** (which sits on the edge with full non-LISP/Internet routes), and the PETR decapsulates and forwards natively.\n  - Also solves **uRPF / ISP anti-spoofing drops** when a LISP EID source packet cannot be sent natively out an ISP link!\n- **Proxy ITR (PITR):** Enables **non-LISP -> LISP** ingress communication.\n  - Non-LISP routers have no idea how to reach EID `10.10.10.0/24` because EIDs are not in the underlay. A **PITR** advertises the coarse **EID aggregate** (`10.10.0.0/16`) into BGP/OSPF for non-LISP sites, receives native packets, looks up the exact `/24` or `/32` EID-to-RLOC mapping via MR/MS, and LISP-encapsulates them (`UDP 4341`) to the target ETR!\n- **LISP Mobility & Solicit-Map-Request (SMR):** When a VM or campus endpoint roams from ETR1 to ETR2 keeping the same EID (`10.10.10.50`), ETR2 registers the `/32` host EID with the Map Server and sends a **Solicit-Map-Request (SMR)** to remote ITRs that recently communicated with that EID, forcing them to refresh their stale Map-Cache entries immediately without waiting for TTL expiration.\n- **LISP in Cisco SD-Access:** In a Catalyst Center (DNA Center) SD-Access fabric, **Edge Nodes** run as LISP xTRs (registering endpoint `/32` MAC/IP EIDs), **Control Plane Nodes** act as LISP Map Servers/Map Resolvers, and **Border Nodes** act as PITR/PETRs connecting the fabric to external networks.\n\n---\n\n### 4. Cisco IOS-XE LISP Configuration & Verification\n\n```ios\nrouter lisp\n locator-table default\n eid-table default instance-id 0\n  ! Local EID prefix registered by this xTR\n  database-mapping 10.10.10.0/24 172.16.1.1 priority 1 weight 100\n  ! Enable ITR and ETR roles\n  ipv4 itr map-resolver 172.16.255.1\n  ipv4 itr\n  ipv4 etr map-server 172.16.255.1 key LISP_SECRET\n  ipv4 etr\n  ! Optional PETR for non-LISP destinations\n  ipv4 use-petr 172.16.255.10\n```\n\n```ios\nR1# show ip lisp map-cache\nLISP IPv4 Mapping Cache for EID-table default (IID 0), 2 entries\n0.0.0.0/0, uptime: 01:12:04, expires: never, via static-send-map-request\n  Negative cache entry, action: send-map-request\n10.20.20.0/24, uptime: 00:14:22, expires: 23:45:38, via map-reply, complete\n  Locator       Uptime    State      Pri/Wgt\n  172.16.2.2    00:14:22  up           1/100\n\nR1# show ip lisp database\nLISP ETR IPv4 Mapping Database for EID-table default (IID 0), LSBs: 0x1\nEntries total 1, no-route 0, inactive 0\n10.10.10.0/24, locator-set RLOC_1\n  Locator       Pri/Wgt  Source     State\n  172.16.1.1      1/100  cfg-intf   site-self, reachable\n```",
+        "exam_traps": [
+          "LISP Port Numbers Trap: LISP Control Plane (Map-Register, Map-Request, Map-Reply) uses UDP 4342; LISP Data Plane encapsulation uses UDP 4341.",
+          "PETR vs. PITR Direction Trap: PETR handles LISP-to-non-LISP (egress from LISP); PITR handles non-LISP-to-LISP (advertises EID aggregates to non-LISP networks and encapsulates inbound).",
+          "RLOC Priority Tie-Breaker Trap: In LISP EID-to-RLOC mappings, the LOWEST numeric Priority value is preferred (Priority 1 beats Priority 10), while Weight controls traffic-sharing ratio among equal priorities.",
+          "Negative Map-Reply Trap: When an ITR queries a non-LISP destination, the MR/MS returns a Negative Map-Reply; the ITR either forwards natively or encapsulates to a PETR.",
+          "SD-Access Connection Trap: Cisco SD-Access (DNA Center Fabric) uses LISP as its fabric control plane (Edge Nodes = xTRs, Control Plane Nodes = MS/MR) paired with VXLAN data-plane encapsulation!"
+        ],
+        "key_takeaways": [
+          "LISP separates Endpoint Identity (EID, unchanged during host mobility) from Routing Location (RLOC, underlay xTR IP).",
+          "xTRs register EIDs to Map Servers (Map-Register) and resolve unknown EIDs via Map Resolvers (Map-Request/Reply) over UDP 4342.",
+          "LISP Data Plane encapsulates EID packets in Outer IP + UDP 4341 + 8-byte LISP header (+36 bytes overhead for IPv4).",
+          "PETR allows LISP sites to reach non-LISP destinations; PITR allows non-LISP sites to reach LISP EIDs.",
+          "Verify LISP control/data-plane state using 'show ip lisp map-cache' and 'show ip lisp database'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "16.4-q1",
+          "source": "encor_v8_quiz",
+          "question": "What is the purpose of LISP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It authenticates vSmart controllers and SDWAN routers.",
+            "B": "It is an architecture created to address routing scalability problems.",
+            "C": "It provides a permanent control plane connection over a DTLS tunnel.",
+            "D": "It performs load balancing of SD-WAN routers across vSmart controllers."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "LISP (RFC 6830) addresses Internet/enterprise routing scalability and host mobility by decoupling Endpoint Identifiers (EIDs) from topological Routing Locators (RLOCs) using an on-demand mapping system.",
+          "why_others_fail": {
+            "A": "Authentication of vSmart controllers and SD-WAN WAN Edge routers uses PKI/X.509 certificates and DTLS/TLS, not LISP.",
+            "C": "Cisco SD-WAN OMP/control connections use DTLS/TLS tunnels, whereas LISP uses UDP 4342 control and UDP 4341 data planes.",
+            "D": "Load balancing SD-WAN routers across vSmart controllers is handled by SD-WAN vBond orchestration and OMP, not LISP."
+          }
+        },
+        {
+          "id": "16.4-q2",
+          "source": "encor_v8_quiz",
+          "question": "How does LISP resolve an EID into an RLOC?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "by using DNS",
+            "B": "by sending a map request to the MR",
+            "C": "by tunneling data from the interior routing protocol",
+            "D": "by encapsulating the EID packet and adding an outer header with the RLOC IP address"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When an ITR receives a packet for an unknown remote EID, it queries the Map-Resolver (MR) with a Map-Request over UDP 4342; the MR consults the Map-Server/authoritative ETR so a Map-Reply returns the target RLOC mapping.",
+          "why_others_fail": {
+            "A": "DNS resolves human hostnames to IP addresses, not LISP EID-to-RLOC mappings.",
+            "C": "LISP explicitly avoids flooding EIDs inside the underlay IGP.",
+            "D": "Encapsulating the EID packet with the outer RLOC IP (UDP 4341) is the LISP data-plane forwarding step AFTER the EID-to-RLOC mapping has already been resolved."
+          }
+        },
+        {
+          "id": "16.4-q3",
+          "source": "encor_v8_dikta",
+          "question": "LISP separates IP addresses into which of the following? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RLOCs",
+            "B": "LISP entities",
+            "C": "Subnets and hosts",
+            "D": "EIDs"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "LISP splits traditional IP addressing into two independent namespaces: Endpoint Identifiers (EIDs, host/VM identity) and Routing Locators (RLOCs, topological location of the serving xTR).",
+          "why_others_fail": {
+            "B": "'LISP entities' is a generic descriptive phrase, not one of LISP's two IP address namespaces.",
+            "C": "'Subnets and hosts' represent conventional hierarchical IP addressing without separating identity from location."
+          }
+        },
+        {
+          "id": "16.4-q4",
+          "source": "encor_v8_dikta",
+          "question": "What is the destination UDP port used by the LISP data plane?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "4341",
+            "B": "4143",
+            "C": "4342",
+            "D": "4142"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "LISP encapsulates data-plane packets with an outer IP header, UDP destination port 4341, and an 8-byte LISP header (containing the Instance ID).",
+          "why_others_fail": {
+            "B": "4143 is a transposed distractor port not used by LISP.",
+            "C": "UDP 4342 is reserved for LISP control-plane messages (Map-Register, Map-Request, Map-Reply), not the data plane.",
+            "D": "4142 is not a valid LISP port."
+          }
+        },
+        {
+          "id": "16.4-q5",
+          "source": "encor_v8_dikta",
+          "question": "True or false: ETRs are the only devices responsible for responding to map requests originated by ITRs.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. When an ETR enables 'proxy-reply' (setting the P-bit in Map-Register messages—standard in Cisco SD-Access), the Map-Server (MS) responds directly with Map-Replies on the ETR's behalf instead of forwarding every Map-Request to the ETR.",
+          "why_others_fail": {
+            "A": "ETRs are NOT the sole responders; Map-Servers configured for proxy-reply actively answer Map-Requests for registered EIDs."
+          }
+        },
+        {
+          "id": "16.4-q6",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise campus uses LISP for internal host mobility (EID space `10.50.0.0/16` is NOT advertised into the ISP BGP table) and connects to the non-LISP Internet, where the ISP enforces strict Unicast RPF (uRPF). Which two LISP interworking roles allow bidirectional communication between LISP sites and the non-LISP Internet? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A Proxy ETR (PETR) receives LISP-encapsulated outbound traffic from internal ITRs (sourced with RLOCs) and decapsulates it natively toward non-LISP Internet destinations to bypass ISP uRPF drops.",
+            "B": "A Proxy ITR (PITR) advertises coarse EID aggregates (`10.50.0.0/16`) into the non-LISP Internet/BGP table, intercepts inbound non-LISP packets, and LISP-encapsulates them toward the target ETR.",
+            "C": "A Map-Resolver (MR) acts as a default gateway performing PAT overload for all EIDs leaving the site.",
+            "D": "A Proxy ETR (PETR) advertises `10.50.0.0/16` into non-LISP BGP to attract inbound traffic from external Internet hosts."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "LISP interworking uses PITRs for inbound traffic (non-LISP -> LISP, advertising EID aggregates externally and encapsulating toward ETRs) and PETRs for outbound traffic (LISP -> non-LISP, allowing ITRs to encapsulate packets using routable RLOC source IPs so ISP uRPF does not drop unadvertised EID source packets).",
+          "why_others_fail": {
+            "C": "Map-Resolvers handle UDP 4342 control-plane `Map-Request` resolution only, never data-plane forwarding or PAT.",
+            "D": "Advertising EID aggregates into non-LISP BGP for inbound attraction is the job of the PITR (Proxy ITR), whereas the PETR handles outbound LISP-to-non-LISP decapsulation."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "16.5",
+      "title": "Virtual Extensible LAN (VXLAN)",
+      "page_range": {
+        "book": "504-508",
+        "pdf": "557-561"
+      },
+      "exam_domain": "2.3.b Describe VXLAN (10% Virtualization)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "MAC-in-UDP Encapsulation (UDP 4789) & 24-bit VNID (16M Segments)",
+        "VTEP Architecture, BUM Traffic Handling (Multicast Underlay vs. Head-End Replication / EVPN)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Shipping Container Ships on Open Freight Highways",
+          "story": "Standard VLANs are like a small town with only 4,094 street numbers—once a massive cloud city grows past a few thousand neighborhoods, you run out of street numbers, and strict one-way bridge rules (Spanning Tree) leave half the roads sitting idle. VXLAN solves this by putting the entire local neighborhood truck—complete with its Ethernet MAC addresses—inside a standardized shipping container stamped with a 24-bit serial number (VNID) supporting over 16.7 million independent neighborhoods.\n\nAt the edge of each rack or switch, an automated crane called a VTEP loads the truck into the container and mails it across an all-highway Layer 3 underlay (UDP 4789) using every available lane simultaneously via ECMP, completely eliminating Spanning Tree blocked links."
+        },
+        "what_it_is": "VXLAN (RFC 7348) is a Layer 2-over-Layer 3 MAC-in-UDP overlay technology designed to overcome the 4,094-VLAN limit and Spanning Tree scaling bottlenecks of traditional campus and data center networks. It introduces a 24-bit VXLAN Network Identifier (VNID) supporting roughly 16.7 million logical segments, encapsulated in UDP port 4789 by VXLAN Tunnel Endpoints (VTEPs) over an ECMP-capable Layer 3 underlay.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Inner L2 Frame)\"] -->|VLAN Mapped to 24-bit VNID| S1[\"S1 (VTEP1 - Underlay Loopback)\"]\n    subgraph L3Underlay[\"ECMP Layer 3 Underlay (Jumbo MTU min 1550B)\"]\n        U1[\"Underlay Spine / Core Router\"]\n    end\n    S1 ==>|MAC-in-UDP 4789 +50B Overhead| U1\n    U1 ==>|ECMP via UDP Src Port Hash| S2[\"S2 (VTEP2 - Underlay Loopback)\"]\n    S1 -.->|Logical VXLAN Overlay Tunnel| S2\n    S2 -->|De-encapsulates Outer IP/UDP/VXLAN| PC2[\"PC2 (Destination Host)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. VXLAN Architecture: MAC-in-UDP & 24-bit VNID\n\nTraditional data center Layer 2 designs rely on **802.1Q VLANs** (limited to **4,094** segments) and **Spanning Tree Protocol (STP)**, which blocks redundant links and restricts VM mobility across pods.\n\n**VXLAN (Virtual Extensible LAN, RFC 7348)** solves both by encapsulating full Layer 2 Ethernet frames inside Layer 3 **UDP/IP** packets (**MAC-in-UDP**) across an **ECMP Layer 3 Spine-Leaf Underlay**:\n\n- **24-bit VNID (VXLAN Network Identifier):** Expands segmentation from 4,094 VLANs (`12-bit`) to **16,777,216 (`2^24`)** isolated Layer 2 segments (`VNIs`).\n- **VTEP (VXLAN Tunnel Endpoint):** The hardware/software switch (e.g., Catalyst 9300/9500, Nexus 9000, or hypervisor vSwitch) that performs VXLAN encapsulation and decapsulation via a logical **`NVE` (Network Virtualization Endpoint)** interface.\n- **VXLAN Overhead Math (`+50 Bytes`):**\n  ```text\n  +----------------+--------------+----------+-----------+----------------------+\n  | Outer Eth (14B)| Outer IP(20B)| UDP (8B) | VXLAN(8B) | Inner L2 Frame + FCS |\n  +----------------+--------------+----------+-----------+----------------------+\n  |<--------------- +50 Bytes Overhead ----------------->|\n  ```\n  - Outer Ethernet (`14B`) + Outer IPv4 (`20B`) + UDP (`8B`, **Dst Port `4789`**) + VXLAN Header (`8B`, contains 24-bit VNID) = **50 bytes** (or **54 bytes** if the outer link uses an 802.1Q tag).\n  - **Mandatory Underlay MTU:** Set physical underlay interfaces to **Jumbo MTU (`9000–9216 bytes`)** or at minimum **`>= 1550 bytes`** so 1,500-byte inner frames never fragment!\n- **ECMP Hashing via UDP Source Port:** The outer UDP destination port is always **`4789`**, while the encapsulating VTEP computes a hash of the inner L2/L3/L4 headers and places it in the **outer UDP Source Port** (`49152–65535`). Spine switches hash the outer 5-tuple to load-balance individual inner flows across all ECMP paths!\n\n---\n\n### 2. Data Plane Flood-and-Learn vs. MP-BGP EVPN Control Plane\n\nBecause Ethernet **BUM traffic (Broadcast, Unknown Unicast, Multicast)**—such as ARP Requests—must still reach all VTEPs sharing a VNI, VXLAN supports three delivery models:\n\n| VXLAN Model | Control Plane | BUM Traffic Replication | Pros / Cons |\n|---|---|---|---|\n| **Multicast Underlay (Flood & Learn)** | None (Data-plane MAC learning) | Underlay PIM ASM/Bidir group (`239.x.x.x`) per VNI | Simple, but requires PIM multicast in the underlay and floods unknown unicast |\n| **Head-End Replication (Ingress Replication)** | None (Static VTEP peer lists) | Source VTEP sends unicast copies to every remote VTEP | No underlay multicast needed, but N-way replication wastes source bandwidth |\n| **MP-BGP EVPN (RFC 7432 / 8365)** | **MP-BGP EVPN** (`l2vpn evpn`) | Multicast or Ingress Replication + **ARP Suppression** | **Enterprise/DC Standard:** Eliminates unknown-unicast flooding, distributes MAC+IP routes proactively |\n\n**Key MP-BGP EVPN Route Types:**\n- **Type 2 (MAC/IP Advertisement):** Advertises learned host MAC + IP (`/32`) + VNI + VTEP RLOC, enabling **ARP Suppression** (local VTEP answers ARP locally from its BGP table without flooding!).\n- **Type 3 (Inclusive Multicast Ethernet Tag):** Auto-discovers remote VTEPs belonging to a VNI for BUM replication (no manual peer lists!).\n- **Type 5 (IP Prefix Route):** Advertises external/tenant IP prefixes for VXLAN L3 routing (**Asymmetric vs. Symmetric IRB**).\n\n#### Asymmetric vs. Symmetric IRB (Integrated Routing & Bridging)\n- **Asymmetric IRB:** The ingress VTEP performs **both** L2 bridging and L3 routing to the destination VNI, then encapsulates directly into the **destination L2 VNI**. Simple, but requires *every* Leaf VTEP to configure *every* VLAN/VNI in the fabric!\n- **Symmetric IRB (Data Center Standard):** Each tenant VRF is assigned a dedicated **Layer 3 VNI (`L3VNI`)**. The ingress VTEP routes to the `L3VNI`, and the egress VTEP routes from the `L3VNI` into the destination `L2VNI`. Scales cleanly because Leaf switches only instantiate VLANs/L2VNIs for locally attached servers!\n- **VXLAN 8-Byte Header Anatomy:**\n  - **Flags (`1 byte`):** Bit 3 (`I` bit = `1`) indicates a valid VNID is present (`0x08`).\n  - **Reserved (`3 bytes` + `1 byte`):** Must be set to `0` (used by proprietary extensions like Cisco **VXLAN-GPO / Group Policy Option** to carry the 16-bit **SGT** in SD-Access!).\n  - **VNID (`3 bytes / 24 bits`):** Identifies the virtual L2 or L3 segment (`1`–`16,777,215`).\n- **Distributed Anycast Gateway:** In VXLAN EVPN fabrics, every Leaf VTEP configures the **exact same SVI IP and Virtual MAC** (`fabric forwarding anycast-gateway-mac`) for a given VLAN/VNI. When a VM live-migrates (vMotion) from Leaf1 to Leaf2, its default gateway IP and ARP entry remain identical with zero suboptimal hairpins or FHRP chatter!\n- **Underlay Routing & ARP Suppression Flow:** The Spine-Leaf underlay runs OSPF, IS-IS, or eBGP solely to advertise VTEP Loopback `/32` reachability (plus PIM Anycast RP if using multicast BUM replication). When Host A sends an ARP Request for Host B, Leaf1 intercepts the broadcast frame, checks its local **EVPN Type-2 BGP table** for Host B's IP-to-MAC binding, and sends a **unicast ARP Reply** directly back to Host A—eliminating fabric-wide ARP flooding! For dual-homed servers, a pair of Leaf switches uses **vPC Anycast VTEP** (a shared secondary `/32` Loopback IP on `interface nve1`) so remote VTEPs can ECMP load-balance to both Leafs.\n\n---\n\n### 3. Cisco IOS-XE / NX-OS VXLAN EVPN Configuration & Verification\n\n```ios\n! Underlay Loopback & Jumbo MTU on Leaf VTEP\ninterface Loopback0\n ip address 10.255.0.11 255.255.255.255\ninterface GigabitEthernet1/0/1\n mtu 9100\n no switchport\n\n! Map VLAN 100 to VNI 10100\nvlan configuration 100\n member evpn-instance 100 vni 10100\n\n! Logical NVE Interface (VTEP)\ninterface nve1\n no shutdown\n host-reachability protocol bgp\n source-interface Loopback0\n member vni 10100\n  mcast-group 239.1.1.100\n\n! MP-BGP EVPN Control Plane Peering to Spine Route Reflector\nrouter bgp 65000\n neighbor 10.255.0.1 remote-as 65000\n neighbor 10.255.0.1 update-source Loopback0\n address-family l2vpn evpn\n  neighbor 10.255.0.1 activate\n  neighbor 10.255.0.1 send-community extended\n```\n\n```ios\nLeaf1# show nve peers\nInterface  Peer-IP          State LearnType Uptime   Router-Mac\n---------  ---------------  ----- --------- -------- -----------------\nnve1       10.255.0.12      UP    CP        04:18:22 001e.bd12.3401\n\nLeaf1# show nve vni\nInterface  VNI      Multicast-group   State Mode Type [BD/VRF]      Flags\n---------  -------- ----------------- ----- ---- ------------------ -----\nnve1       10100    239.1.1.100       UP    CP   L2 [100]\n\nLeaf1# show bgp l2vpn evpn summary\nNeighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd\n10.255.0.1      4        65000    1420    1390       48    0    0 04:19:02        18\n```",
+        "exam_traps": [
+          "VXLAN UDP Port & Overhead Trap: VXLAN uses IANA UDP destination port 4789 (NOT 4341, which is LISP) and adds 50 bytes of MAC-in-UDP overhead, requiring >= 1550B (typically 9000+ Jumbo) underlay MTU.",
+          "VNID Bit-Width Trap: VXLAN's VNID is 24 bits (~16.7 million segments), compared to 12 bits (4,094 usable VLANs) in 802.1Q.",
+          "ECMP Load-Balancing Mechanism Trap: VXLAN achieves Spine-Leaf ECMP load balancing by hashing the inner packet's 5-tuple into the OUTER UDP Source Port (while Dst Port remains 4789).",
+          "Flood-and-Learn vs. EVPN Trap: Base RFC 7348 VXLAN has NO control plane (relies on data-plane flood-and-learn); MP-BGP EVPN adds the control plane (Type 2 MAC/IP, Type 3 IMET, Type 5 IP Prefix) and ARP suppression.",
+          "SD-Access vs. Data Center EVPN Trap: Both use VXLAN in the data plane, but Cisco SD-Access Campus Fabric pairs VXLAN with LISP (control plane) + CTS/SGT, whereas Data Center fabrics pair VXLAN with MP-BGP EVPN."
+        ],
+        "key_takeaways": [
+          "VXLAN (RFC 7348) encapsulates L2 Ethernet frames inside UDP 4789 (MAC-in-UDP) with a 24-bit VNID (16.7M segments) over an L3 ECMP underlay.",
+          "VXLAN adds 50 bytes of overhead (14B Eth + 20B IP + 8B UDP + 8B VXLAN), requiring Jumbo MTU (>= 1550B) in the underlay.",
+          "VTEPs vary the outer UDP Source Port per inner flow so Spine switches can ECMP load-balance traffic without packet reordering.",
+          "BUM traffic is handled via Underlay Multicast or Head-End Replication; MP-BGP EVPN adds proactive MAC/IP distribution (Type 2), VTEP auto-discovery (Type 3), and ARP suppression.",
+          "Verify VTEP tunnels and VNI mappings with 'show nve peers' and 'show nve vni'."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "16.5-q1",
+          "source": "encor_v8_quiz",
+          "question": "What is the purpose of a VXLAN?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It provides site-to-site VPNs between cloud providers.",
+            "B": "It is an architecture created to address routing scalability problems.",
+            "C": "It provides Layer 2 and Layer 3 overlay networks across a Layer 3 underlay network.",
+            "D": "It encapsulates a variety of network layer protocols inside virtual point-to-point links."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "VXLAN (RFC 7348) uses MAC-in-UDP encapsulation (UDP 4789, 24-bit VNID) to extend Layer 2 and Layer 3 overlay segments across an ECMP-capable Layer 3 IP underlay without Spanning Tree bottlenecks.",
+          "why_others_fail": {
+            "A": "Site-to-site encryption across untrusted cloud links is handled by IPsec VPNs rather than VXLAN alone.",
+            "B": "Solving Internet routing table scalability by splitting identity and location describes LISP, not VXLAN.",
+            "D": "Encapsulating arbitrary Layer 3 protocols over virtual point-to-point links describes GRE, whereas VXLAN encapsulates Layer 2 Ethernet frames in UDP."
+          }
+        },
+        {
+          "id": "16.5-q2",
+          "source": "encor_v8_quiz",
+          "question": "Which UDP port number is assigned to VXLAN by IANA?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "4341",
+            "B": "4342",
+            "C": "4789",
+            "D": "8472"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "IANA officially assigned UDP destination port 4789 for VXLAN encapsulation (distinct from early Linux port 8472 and LISP ports 4341/4342).",
+          "why_others_fail": {
+            "A": "UDP 4341 is used by the LISP data plane, not VXLAN.",
+            "B": "UDP 4342 is used by the LISP control plane, not VXLAN.",
+            "D": "UDP 8472 was used by early pre-standard Linux VXLAN implementations prior to IANA assigning 4789."
+          }
+        },
+        {
+          "id": "16.5-q3",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following UDP ports is the UDP port officially assigned by the IANA for VXLAN?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "8947",
+            "B": "4789",
+            "C": "8472",
+            "D": "4987"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The official IANA-assigned UDP destination port for VXLAN is 4789.",
+          "why_others_fail": {
+            "A": "8947 transposes the digits of 4789.",
+            "C": "8472 was the legacy pre-IANA Linux kernel default, not the official IANA assignment.",
+            "D": "4987 transposes the digits of 4789."
+          }
+        },
+        {
+          "id": "16.5-q4",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The VXLAN specification defines a data plane and a control plane for VXLAN.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. RFC 7348 defines VXLAN strictly as a data-plane encapsulation format (MAC-in-UDP with 24-bit VNID) and intentionally leaves the control plane open to Flood-and-Learn (underlay multicast or head-end replication), MP-BGP EVPN, or LISP (in SD-Access).",
+          "why_others_fail": {
+            "A": "VXLAN itself specifies only the data plane; it does not mandate a single built-in VXLAN control plane."
+          }
+        },
+        {
+          "id": "16.5-q5",
+          "source": "encor_v1_2_generated",
+          "question": "A data center spine-leaf fabric deploys VXLAN over an ECMP Layer 3 underlay. How much encapsulation overhead does VXLAN add to an inner Ethernet frame, how does it achieve ECMP load balancing across multiple spine paths for a single VTEP-to-VTEP pair, and how does Cisco SD-Access differ from DC VXLAN EVPN?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "VXLAN adds 50 bytes (14B outer Eth + 20B outer IP + 8B UDP + 8B VXLAN); VTEPs vary the outer UDP source port using a hash of the inner flow for ECMP; SD-Access uses LISP as the control plane and VXLAN-GPO (for SGTs) instead of MP-BGP EVPN.",
+            "B": "VXLAN adds 24 bytes (20B outer IP + 4B VXLAN); VTEPs set both UDP source and destination ports to 4789; SD-Access uses PIM-DM as its control plane.",
+            "C": "VXLAN adds 50 bytes over TCP port 4789; VTEPs rely on Spanning Tree Protocol (RSTP) to block redundant spine links.",
+            "D": "VXLAN adds 16 bytes with a 12-bit VNID (4,096 segments); ECMP uses the 24-bit VNID inside the outer IP header."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "VXLAN (MAC-in-UDP, UDP dst 4789, 24-bit VNID = ~16.7M segments) adds 50 bytes of outer overhead (requiring >= 1550B underlay MTU). Because the outer VTEP IPs and dst port 4789 stay constant, VTEPs compute an entropy hash of inner headers into the outer UDP source port for underlay ECMP. Traditional DC fabrics pair VXLAN with MP-BGP EVPN, whereas Cisco SD-Access pairs VXLAN-GPO (carrying 16-bit SGTs) with LISP.",
+          "why_others_fail": {
+            "B": "24 bytes is GRE overhead (not VXLAN's 50 bytes), fixed UDP source port 4789 would break ECMP hashing across spines, and SD-Access uses LISP (not PIM-DM) as its control plane.",
+            "C": "VXLAN uses connectionless UDP 4789 (not TCP), and its Layer 3 ECMP underlay specifically eliminates Spanning Tree link blocking.",
+            "D": "VXLAN uses a 24-bit VNID (~16.7M segments, overcoming 12-bit 4,094 VLAN limits) and adds 50 bytes (not 16 bytes)."
+          }
+        },
+        {
+          "id": "16.5-q6",
+          "source": "encor_v1_2_generated",
+          "question": "How does a VXLAN Leaf VTEP enable Spine switches to ECMP load-balance traffic across multiple equal-cost underlay paths without reordering packets within the same inner TCP flow?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It varies the outer UDP Destination Port across 4789–4800 per flow.",
+            "B": "It hashes the inner L2/L3/L4 header fields into the outer UDP Source Port while keeping Destination Port fixed at 4789.",
+            "C": "It encapsulates each packet in GRE with a unique sequence number.",
+            "D": "It relies on Spanning Tree Protocol (STP) to pin each VLAN to a separate Spine."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "RFC 7348 mandates that VTEPs compute a flow hash from the inner frame headers and place it in the outer UDP Source Port (while keeping Destination Port fixed at 4789), giving Spine routers entropy for 5-tuple ECMP hashing without reordering packets of the same flow.",
+          "why_others_fail": {
+            "A": "The outer UDP Destination Port is always fixed at IANA port 4789 so the receiving VTEP identifies VXLAN traffic.",
+            "C": "VXLAN uses MAC-in-UDP (RFC 7348), not GRE.",
+            "D": "VXLAN operates over an active/active Layer 3 ECMP underlay where STP does not run across Spine-Leaf links."
+          }
+        }
+      ],
+      "practical": null
+    }
+  ]
+}

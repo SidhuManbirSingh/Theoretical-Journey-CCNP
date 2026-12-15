@@ -1,0 +1,913 @@
+{
+  "chapter_id": "23",
+  "part": "Part VII — Architecture",
+  "title": "Fabric Technologies",
+  "page_range": {
+    "book": "642-671",
+    "pdf": "695-724"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "1.2 Explain working principles of Cisco Catalyst SD-WAN",
+      "1.3 Explain working principles of Cisco SD-Access"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter13_Software_Defined_WAN.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "23.1",
+      "title": "Software-Defined Access (SD-Access) Architecture",
+      "page_range": {
+        "book": "645-657",
+        "pdf": "698-710"
+      },
+      "exam_domain": "1.3.a SD-Access control and data planes elements",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Underlay Network (IS-IS / Automated L3) vs. Overlay Fabric (VXLAN-GPO + SGT)",
+        "Control Plane (LISP Mapping System) vs. Data Plane vs. Policy Plane (TrustSec)",
+        "Fabric Roles: Edge Nodes, Control Plane Nodes, Border Nodes, Fabric WLC"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Automated Smart Airport Terminal with Baggage Barcode Tags",
+          "story": "Think of a Cisco SD-Access campus like a fully automated international airport. The **Underlay (IS-IS Layer 3 network)** is the concrete runway and high-speed baggage conveyor system connecting every gate—it only cares about moving containers quickly from Terminal Gate A (RLOC 1) to Gate B (RLOC 2) without loops.\n\nWhen a passenger (endpoint) checks in at any gate (**Edge Node**), their boarding pass (**EID**) is logged in the airport's central flight directory (**LISP Control Plane Node**), and their luggage is placed into a standardized cargo pod (**VXLAN-GPO**) stamped with a color-coded security clearance badge (**SGT — Security Group Tag**). Even if the passenger walks to a completely different concourse or switches from wired to Wi-Fi (**Fabric WLC**), their boarding pass and security badge stay identical—the airport just updates which gate holds them."
+        },
+        "what_it_is": "Cisco Software-Defined Access (SD-Access) transforms a traditional VLAN/STP campus into an intent-based, automated Layer 3 fabric. It pairs an automated Layer 3 underlay (typically IS-IS via LAN Automation) with a multi-plane overlay: LISP for the control plane, VXLAN-GPO for the data plane, and Cisco TrustSec (SGTs/SGACLs) for identity-driven micro-segmentation.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Endpoint EID - Wired or AP)\"] -->|Policy Plane - 802.1X + SGT + Anycast GW| S1[\"S1 (Fabric Edge Node - xTR / VTEP)\"]\n    S1 -.->|Control Plane - LISP Map-Register and Request UDP 4342| CP[\"Control Plane Node (LISP MS/MR HTDB)\"]\n    WLC[\"Fabric WLC (CAPWAP Control Only)\"] -.->|Registers Wireless EIDs| CP\n    S1 ==>|Data Plane - VXLAN-GPO UDP 4789 + 16-bit SGT| U[\"IS-IS Layer 3 Underlay (ECMP, Jumbo MTU min 9100B)\"]\n    U ==>|RLOC-to-RLOC Transport| S2[\"S2 (Fabric Border / Control Plane - Enforces SGACL)\"]\n    S2 -->|External Routing| EXT[\"External WAN / DC / Shared Services\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### What Is Software-Defined Access (SD-Access)?\n**Cisco Software-Defined Access (SD-Access)** is Cisco's intent-based campus fabric architecture that decouples logical network segmentation and user policy from the underlying physical IP topology. Traditional campuses bind IP subnets to specific switch closets (VLANs) and enforce policy via IP-based ACLs, which breaks down when users roam or IoT devices proliferate. SD-Access solves this by running an automated **LISP + VXLAN-GPO overlay** over a pure **Layer 3 routed underlay**, delivering consistent **Anycast Gateways**, seamless wired/wireless roaming, and identity-driven **macro- and micro-segmentation** across the entire campus.\n\n### SD-Access Four-Layer Architecture\n1. **Physical Layer:** Catalyst 9000 switches, Catalyst 9800 Wireless Controllers, and Catalyst/Aironet APs interconnected via high-speed Ethernet uplinks.\n2. **Network Layer (Underlay + Overlay):**\n   - **Underlay Network:** A pure **Layer 3 routed IP network** (typically **IS-IS** automated via Catalyst Center LAN Automation / Plug and Play) providing Loopback0 reachability and **ECMP** forwarding with zero Spanning Tree Protocol (STP) on uplinks.\n   - **Overlay Network (SD-Access Fabric):** Virtualizes the campus using three distinct planes:\n     - **Control Plane (LISP — Locator/ID Separation Protocol):** Maps endpoint identities (**EIDs**—IPv4, IPv6, or MAC) to the Loopback0 IP of the Edge switch (**RLOC**—Routing Locator) hosting them. Eliminates ARP flooding across the fabric.\n     - **Data Plane (VXLAN-GPO — Virtual Extensible LAN with Group Policy Option):** Encapsulates original Layer 2/Layer 3 frames in UDP/VXLAN (UDP port 4789) between source and destination RLOCs. Unlike standard VXLAN, Cisco's **VXLAN-GPO** header carries **both** the **VNID (Virtual Network ID)** for VRF macro-segmentation **and** the **16-bit SGT (Scalable Group Tag)** for TrustSec micro-segmentation.\n     - **Policy Plane (Cisco TrustSec / SGTs):** Enforces Group-Based Access Control (GBAC) using SGTs and SGACLs independently of IP addresses.\n3. **Controller Layer:** **Cisco Catalyst Center** (formerly DNA Center) automates underlay/overlay provisioning and assurance, while **Cisco ISE** authenticates endpoints (802.1X/MAB/WebAuth) via **pxGrid** and assigns Virtual Networks (VNs) and SGTs.\n4. **Management Layer:** Catalyst Center GUI, Assurance engine, and Northbound REST APIs for NetOps/SecOps integration.\n\n### SD-Access Fabric Roles and Components\n- **Fabric Edge Node:** Access-layer switches (e.g., Catalyst 9300) where wired endpoints and Fabric-mode APs connect. Registers endpoint EIDs with the Control Plane Node, hosts the **Anycast Gateway** (identical SVI IP and MAC across all Edge nodes for a given subnet), and performs VXLAN encapsulation/decapsulation.\n- **Fabric Control Plane Node:** Hosts the **LISP Map-Server / Map-Resolver (MS/MR)** database tracking all EID-to-RLOC mappings. Deployed in redundant pairs (often co-located on Core/Border Catalyst 9500/9600 switches).\n- **Fabric Border Node:** Connects the SD-Access fabric to external networks (WAN, Data Center, Internet, or legacy non-fabric campus). Types include:\n  - **Internal Border:** Knows specific internal enterprise prefixes (e.g., Data Center).\n  - **External (Rest-of-World) Border:** Advertises a default route (`0.0.0.0/0`) into LISP for unknown/Internet destinations.\n  - **Anywhere Border:** Combines Internal and External roles for all external traffic.\n- **Intermediate Nodes:** Pure Underlay L3 routers/switches (Core) that forward VXLAN packets between RLOCs at line rate without participating in LISP or VXLAN.\n- **Fabric Wireless Controller (WLC) & Fabric-Mode APs:** The Fabric WLC (e.g., Catalyst 9800) manages wireless control plane (CAPWAP control to APs) and registers wireless client EIDs directly with the LISP Control Plane Node. Wireless **data traffic** is encapsulated in **VXLAN directly from the AP to the connected Fabric Edge switch**—eliminating central WLC data-plane hairpinning!\n- **Extended Nodes:** Industrial/compact switches (e.g., IE-3300/C9200CX) connected downstream of a Fabric Edge Node via 802.1Q trunks, inheriting VN/SGT policy without running LISP/VXLAN themselves.\n\n```ios\n! Fabric Edge Node LISP & VXLAN Anycast Gateway Snippet (Provisioned by Catalyst Center)\nrouter lisp\n locator-table default\n instance-id 4099\n  service ethernet\n   eid-table vlan 1021\n    database-mapping mac-anycast-gateway\n    map-cache 0.0.0.0/0 map-request\n   exit-service-ethernet\n  exit-instance-id\n\ninterface Vlan1021\n vrf forwarding Corp_VN\n ip address 10.21.0.1 255.255.255.0\n mac-address 0000.0c9f.f001\n lisp mobility 10_21_0_0-Corp_VN\n```\n\n```text\nEdge-SW1# show lisp instance-id 4099 ethernet server\nLISP Site Registration Information\nSite Name      Last      Up     Who Last             Inst     EID Prefix\n               Register         Registered           ID\nsite_uci       00:04:12  yes    10.255.0.11          4099     0050.5689.1a2b/48\n```\n\n### SD-Access Fabric Concepts Summary\n\n| Component | Protocol / Mechanism | Primary Responsibility |\n| :--- | :--- | :--- |\n| **Underlay Network** | IS-IS + ECMP (Loopback0) | Loop-free L3 transport between RLOCs; zero STP |\n| **Control Plane** | LISP (MS/MR) | Maps Endpoint IDs (EIDs) to Edge switch RLOCs |\n| **Data Plane** | VXLAN-GPO (UDP 4789) | Encapsulates L2/L3 frames with VNID (VRF) + SGT |\n| **Policy Plane** | TrustSec (SGT / SGACL) | Micro-segmentation independent of IP subnets |\n| **Anycast Gateway** | Identical SVI IP/MAC on all Edges | Seamless wired/wireless roaming without FHRP |\n| **Fabric Wireless** | CAPWAP ctrl to WLC; VXLAN data to Edge | Distributed data plane; no WLC traffic hairpinning |\n\n### End-to-End SD-Access Packet Walkthrough\nTracing a packet from Host A (`10.21.0.10`, `SGT 10`) on Fabric Edge 1 (`RLOC 10.255.0.11`) to Host B (`10.21.0.20`, `SGT 20`) on Fabric Edge 2 (`RLOC 10.255.0.12`) illustrates how the SD-Access planes interact:\n1. **Authentication & Registration:** Host A connects to Edge 1 and authenticates via 802.1X to Cisco ISE. ISE returns `Corp_VN` (VNID 4099) and `SGT 10`. Edge 1 sends a **LISP Map-Register** to the Control Plane Node (`10.255.0.1`), binding `10.21.0.10` → `RLOC 10.255.0.11`.\n2. **ARP & Anycast Gateway:** Host A sends an ARP request or IP packet. Because both Host A and Host B share the `10.21.0.0/24` subnet, Edge 1 intercepts the ARP/frame locally—no broadcast ARP floods across the underlay.\n3. **LISP Map-Request / Map-Reply:** If Edge 1 does not yet have `10.21.0.20` in its local LISP map-cache, it sends a **LISP Map-Request** to the Control Plane Node (Map-Resolver), which replies with `RLOC 10.255.0.12` (Edge 2).\n4. **VXLAN-GPO Encapsulation:** Edge 1 encapsulates Host A's Ethernet frame inside a **VXLAN-GPO** packet (Source IP = `10.255.0.11`, Dest IP = `10.255.0.12`, UDP port `4789`, `VNID = 4099`, `SGT = 10`) and forwards it across the IS-IS underlay.\n5. **Underlay Transit & Egress Enforcement:** Intermediate Core routers forward the packet purely by outer destination IP (`10.255.0.12`) using ECMP. Edge 2 decapsulates the VXLAN-GPO header, inspects `Source SGT 10` → `Destination SGT 20` against its downloaded **SGACL** matrix, and either permits or drops the frame before delivering it to Host B.\n\n```text\nEdge-SW1# show lisp instance-id 4099 ipv4 map-cache\nLISP IPv4 Mapping Cache for EID-table vrf Corp_VN (IID 4099), 3 entries\n10.21.0.20/32, uptime: 00:12:44, expires: 23:47:16, via map-reply\n  Locator      Uptime    State      Pri/Wgt     Encap-IID\n  10.255.0.12  00:12:44  up           1/100     -\n```\n\n### Wireless & Extended Node Integration\n- **Fabric-Mode APs:** Connect directly to Fabric Edge switches (mapped to an `INFRA_VN` underlay). CAPWAP control tunnels terminate on the Catalyst 9800 Fabric WLC, while wireless client data is VXLAN-encapsulated **at the AP** directly to the Edge switch—enabling true distributed forwarding and identical wired/wireless SGT enforcement.\n- **Over-the-Top (OTT) Wireless:** Used when legacy APs/WLCs cannot run Fabric mode; traffic tunnels back to a central WLC via CAPWAP and enters the fabric at a Border Node.",
+        "exam_traps": [
+          "Confusing **EID** and **RLOC** in LISP: the **EID** is the endpoint's IP or MAC address, whereas the **RLOC** is the Loopback0 IP address of the Fabric Edge or Border switch hosting that endpoint.",
+          "Assuming **Fabric Wireless** tunnels client data traffic back to the WLC over CAPWAP: in SD-Access, CAPWAP handles only control/management to the WLC, while wireless **data frames go directly via VXLAN from the AP to the Fabric Edge switch**.",
+          "Thinking **Standard VXLAN** carries SGTs: standard VXLAN only carries the 24-bit VNID; SD-Access uses **VXLAN-GPO (Group Policy Option)** to carry both the VNID (macro-segmentation) and the 16-bit SGT (micro-segmentation).",
+          "Believing **Intermediate Nodes** in the Core must understand LISP or VXLAN: Intermediate Nodes are pure Layer 3 underlay routers forwarding IP packets between RLOC Loopbacks.",
+          "Forgetting that **Control Plane Nodes** do not sit in the data path: they only resolve EID-to-RLOC queries; VXLAN data flows directly Edge-to-Edge or Edge-to-Border."
+        ],
+        "key_takeaways": [
+          "SD-Access separates identity and policy from physical topology using an automated **L3 IS-IS underlay** and a **LISP + VXLAN-GPO overlay**.",
+          "**LISP** provides the control plane (EID-to-RLOC mapping on Control Plane Nodes), eliminating broadcast ARP flooding.",
+          "**VXLAN-GPO** provides the data plane, carrying both **VNID** (VRF macro-segmentation) and **SGT** (micro-segmentation).",
+          "**Fabric Edge Nodes** host the **Anycast Gateway** (identical SVI IP/MAC across all Edges), enabling seamless endpoint mobility without FHRP or STP.",
+          "**Fabric Border Nodes** (Internal, External, Anywhere) connect the fabric to external networks and traditional campuses.",
+          "**Cisco Catalyst Center** automates fabric provisioning while **Cisco ISE** integrates via **pxGrid** to assign VNs and SGTs."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "23.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which IGP is used in the automated underlay model of the Cisco SD-Access architecture?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IS-IS",
+            "B": "OSPF",
+            "C": "EIGRP",
+            "D": "BGP"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco Catalyst Center (DNA Center) LAN Automation uses IS-IS as the automated Layer 3 underlay IGP for SD-Access. IS-IS provides fast convergence, native IPv4/IPv6 support, and simple point-to-point Loopback reachability between RLOCs.",
+          "why_others_fail": {
+            "B": "OSPF can be configured manually as an underlay, but it is not the IGP deployed by Catalyst Center's automated LAN Automation workflow.",
+            "C": "EIGRP is a Cisco proprietary IGP not used by SD-Access LAN Automation for the fabric underlay.",
+            "D": "BGP is used at Border Nodes for external L3 handoffs, not as the automated campus underlay IGP."
+          }
+        },
+        {
+          "id": "23.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is a feature of the SD-Access control plane?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It is based on LISP.",
+            "B": "It uses VXLAN encapsulation to perform MACin-IP encapsulation.",
+            "C": "It assigns Cisco TrustSec SGT tags to groups of users and end devices.",
+            "D": "It uses IS-IS for Layer 3 routed access."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The SD-Access overlay control plane is based on LISP (Locator/ID Separation Protocol), which decouples endpoint identity (EID) from physical switch location (RLOC). Control Plane Nodes maintain these EID-to-RLOC mappings in the Host Tracking Database.",
+          "why_others_fail": {
+            "B": "VXLAN MAC-in-IP encapsulation is the SD-Access data plane, not the control plane.",
+            "C": "Assigning Cisco TrustSec SGTs to users and devices is the function of the SD-Access policy plane (with ISE).",
+            "D": "Using IS-IS for Layer 3 routed connectivity describes the SD-Access underlay network, not the overlay control plane."
+          }
+        },
+        {
+          "id": "23.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "What are the three basic planes of operation in the SD-Access fabric? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "control",
+            "B": "data",
+            "C": "policy",
+            "D": "management",
+            "E": "user",
+            "F": "access"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "The SD-Access fabric operates across three distinct overlay planes: the control plane (LISP), the data plane (VXLAN-GPO), and the policy plane (Cisco TrustSec SGTs/SGACLs). Together they deliver mobility, segmentation, and automated forwarding.",
+          "why_others_fail": {
+            "D": "Management is handled by Catalyst Center at the controller layer rather than being one of the three fabric planes of operation.",
+            "E": "'User plane' is not a defined SD-Access fabric plane.",
+            "F": "'Access plane' is not one of the three SD-Access fabric planes."
+          }
+        },
+        {
+          "id": "23.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "In the SD-fabric overlay, which device role provides connectivity between external Layer 3 networks and the SDA fabric?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "fabric border node",
+            "B": "control plane node",
+            "C": "fabric edge node",
+            "D": "intermediate node"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The Fabric Border Node serves as the gateway between the SD-Access fabric overlay and external Layer 3 networks such as the WAN, data center, Internet, or traditional campus. It translates fabric VNs and routes via L3 handoffs.",
+          "why_others_fail": {
+            "B": "The Control Plane Node maintains the LISP Host Tracking Database (EID-to-RLOC mappings) and does not forward external user traffic.",
+            "C": "The Fabric Edge Node connects wired endpoints and APs at the access layer into the fabric.",
+            "D": "An Intermediate Node is a pure underlay L3 switch that forwards VXLAN packets by outer RLOC IP without fabric overlay awareness."
+          }
+        },
+        {
+          "id": "23.1-q05",
+          "source": "encor_v8_quiz",
+          "question": "Which term is used for the overlay network in the Cisco SD-Access Architecture?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "SD-Access fabric",
+            "B": "controller layer",
+            "C": "VXLAN segment",
+            "D": "NFV infrastructure"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In Cisco SD-Access architecture, the virtualized overlay network built atop the physical underlay is called the SD-Access fabric. It provides policy-based macro/micro-segmentation, seamless host mobility, and distributed Anycast Gateways.",
+          "why_others_fail": {
+            "B": "The controller layer refers to Catalyst Center (NCP/NDP) and ISE managing the architecture, not the overlay network itself.",
+            "C": "A VXLAN segment is a single Layer 2/3 encapsulation construct rather than the name of the entire SD-Access overlay.",
+            "D": "NFV infrastructure refers to virtualized network functions (VNFs) on compute servers, not the campus SD-Access overlay."
+          }
+        },
+        {
+          "id": "23.1-q06",
+          "source": "encor_v8_quiz",
+          "question": "Which term describes the traditional physical networking infrastructure that transports packets in the Cisco SD-Access Architecture?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "underlay network",
+            "B": "overlay network",
+            "C": "SD-Access fabric",
+            "D": "NFV infrastructure"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The underlay network comprises the physical switches, routers, and links that provide Layer 3 IP reachability between fabric nodes. In SD-Access, this physical infrastructure transports encapsulated VXLAN packets between RLOCs.",
+          "why_others_fail": {
+            "B": "The overlay network is the logical LISP/VXLAN fabric running on top of the physical underlay.",
+            "C": "The SD-Access fabric refers to the logical overlay network rather than the underlying physical transport.",
+            "D": "NFV infrastructure refers to virtualized server-based network functions, not the physical campus switching underlay."
+          }
+        },
+        {
+          "id": "23.1-q07",
+          "source": "encor_v8_dikta",
+          "question": "What is the main reason SD-Access uses VXLAN data encapsulation instead of LISP data encapsulation?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "VXLAN supports IPv6.",
+            "B": "VXLAN supports Layer 2 networks.",
+            "C": "VXLAN has a much smaller header.",
+            "D": "VXLAN has a better ring to it."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "SD-Access uses VXLAN encapsulation instead of LISP data encapsulation because VXLAN encapsulates the entire Layer 2 Ethernet frame (MAC-in-IP). This allows SD-Access to support both Layer 2 and Layer 3 overlays seamlessly.",
+          "why_others_fail": {
+            "A": "LISP itself also supports IPv6 EIDs and RLOCs, so IPv6 support is not the distinguishing reason for choosing VXLAN.",
+            "C": "VXLAN adds an Ethernet + VXLAN + UDP + outer IP header, which is larger than LISP's Layer 3 encapsulation.",
+            "D": "Protocol selection is based on Layer 2/3 overlay capabilities and SGT transport, not naming aesthetics."
+          }
+        },
+        {
+          "id": "23.1-q08",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The VXLAN header used for SD-Access is exactly the same as the original VXLAN header.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False: SD-Access enhances the standard RFC 7348 VXLAN header using the VXLAN Group Policy Option (VXLAN-GPO). It repurposes reserved header bits to carry a 16-bit Security Group Tag (SGT) alongside the 24-bit VNID.",
+          "why_others_fail": {
+            "A": "Standard RFC 7348 VXLAN lacks a field for TrustSec SGTs, so SD-Access uses the modified VXLAN-GPO header instead."
+          }
+        },
+        {
+          "id": "23.1-q09",
+          "source": "encor_v8_dikta",
+          "question": "Which is the control plane used by SD-Access?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "LISP control plane",
+            "B": "EVPN MP-BGP",
+            "C": "Multicast",
+            "D": "VXLAN control plane"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "SD-Access uses LISP (Locator/ID Separation Protocol) as its overlay control plane. LISP maps endpoint EIDs to the Loopback RLOCs of their attached Fabric Edge Nodes in the Control Plane Node's Host Tracking Database.",
+          "why_others_fail": {
+            "B": "MP-BGP EVPN is the control plane commonly used in Cisco Nexus data-center VXLAN fabrics, not campus SD-Access.",
+            "C": "Multicast (or head-end replication) handles BUM traffic replication in VXLAN, not the fabric control plane.",
+            "D": "VXLAN is a data-plane encapsulation protocol and has no native control plane of its own."
+          }
+        },
+        {
+          "id": "23.1-q10",
+          "source": "encor_v8_dikta",
+          "question": "Which field was added to the VXLAN header to allow it to carry SGT tags?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Group Policy ID",
+            "B": "Scalable Group ID",
+            "C": "Group Based Tag",
+            "D": "Group Based Policy"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The VXLAN Group Policy Option (VXLAN-GPO) adds a 16-bit Group Policy ID field to the VXLAN header. SD-Access uses this field to carry the TrustSec Security Group Tag (SGT) inline across the fabric.",
+          "why_others_fail": {
+            "B": "'Scalable Group ID' is not the official VXLAN-GPO header field name.",
+            "C": "'Group Based Tag' is not the field name defined in the VXLAN-GPO specification.",
+            "D": "'Group Based Policy' describes the overall TrustSec concept rather than the specific 16-bit VXLAN-GPO header field."
+          }
+        },
+        {
+          "id": "23.1-q11",
+          "source": "encor_v8_dikta",
+          "question": "Which types of network environments was SD-Access designed for?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Data center",
+            "B": "Internet",
+            "C": "Enterprise campus and branch",
+            "D": "Service provider",
+            "E": "WAN",
+            "F": "Private cloud"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco SD-Access is purpose-built for enterprise campus and branch environments, automating wired and wireless access with identity-driven segmentation. Other domains use different Cisco fabric architectures.",
+          "why_others_fail": {
+            "A": "Data centers use Cisco ACI or Nexus VXLAN EVPN fabrics rather than SD-Access.",
+            "B": "Internet/ISP backbones use standard BGP/MPLS/Segment Routing architectures.",
+            "D": "Service provider networks rely on MPLS, Segment Routing, and BGP rather than campus SD-Access.",
+            "E": "Enterprise WANs are orchestrated by Cisco Catalyst SD-WAN rather than SD-Access.",
+            "F": "Private clouds typically use data-center SDN solutions such as ACI rather than SD-Access."
+          }
+        },
+        {
+          "id": "23.1-q12",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following components are part of the SD-Access fabric architecture? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "WLCs",
+            "B": "Cisco routers",
+            "C": "Cisco firewalls",
+            "D": "Cisco switches",
+            "E": "Access points",
+            "F": "Cisco ISE",
+            "G": "Cisco DNA Center",
+            "H": "Intrusion prevention systems"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "D",
+            "E",
+            "F",
+            "G"
+          ],
+          "why_correct": "The SD-Access fabric architecture comprises Catalyst switches (Edge/Border/CP), Cisco routers (branch/WAN), Cisco WLCs and APs (Fabric Wireless), Cisco DNA Center (Catalyst Center), and Cisco ISE. Firewalls and IPS appliances sit outside the core fabric behind Border Nodes.",
+          "why_others_fail": {
+            "C": "Cisco firewalls are external security appliances connected via Border L3 handoffs rather than native SD-Access fabric nodes.",
+            "H": "Intrusion prevention systems (IPS) are external security services rather than native components of the SD-Access fabric."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "23.2",
+      "title": "Cisco Catalyst Center (DNA) Workflows & Traditional Interop",
+      "page_range": {
+        "book": "658-660",
+        "pdf": "711-713"
+      },
+      "exam_domain": "1.3.b Traditional campus interoperating with SD-Access & 4.5",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Design, Policy, Provision & Assurance Workflows",
+        "Traditional Campus Interoperability (L3 Handoff, Fusion Router, L2 Border)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The City Urban Planner & the Bilingual Customs Bridge",
+          "story": "Cisco Catalyst Center (formerly DNA Center) operates like a master city urban planner following four sequential phases: **Design** (drawing the city map, street numbering, and building blueprints), **Policy** (deciding which departments are allowed to visit each other), **Provision** (pushing those blueprints and rules out to actual construction crews and switches), and **Assurance** (monitoring live traffic sensors to verify every road runs smoothly).\n\nWhen a brand-new smart SD-Access district must connect to an older traditional campus neighborhood across town, you build a bilingual customs bridge: a **Border Node** wired to a **Fusion Router** via an **L3 Handoff**. The Fusion Router speaks normal BGP/OSPF VRFs on one side and translates VNs back into standard IP routing or Shared Services on the other."
+        },
+        "what_it_is": "Cisco Catalyst Center (formerly Cisco DNA Center) is the centralized SDN controller that orchestrates SD-Access and traditional campus networks through four structured lifecycle workflows—Design, Policy, Provision, and Assurance—while integrating directly with Cisco ISE. Because enterprises rarely migrate overnight, SD-Access supports brownfield interoperability with traditional campuses via Layer 3 Handoff, Fusion Routers, and Layer 2 Borders.",
+        "diagram_mermaid": "flowchart LR\n    subgraph Workflows[\"Catalyst Center Workflows + ISE (pxGrid)\"]\n        W1[\"1. Design (Sites, IP Pools)\"] --> W2[\"2. Policy (VNs, SGTs, SGACLs via ISE)\"]\n        W2 --> W3[\"3. Provision (PnP, IS-IS, Roles, Handoffs)\"]\n        W3 --> W4[\"4. Assurance (Telemetry, Health, AI)\"]\n    end\n    S1[\"S1 (SD-Access Border Node)\"] -->|L3 Handoff - 802.1Q VRF-Lite + eBGP| R1[\"R1 (Fusion Router - VRF Route Leaking)\"]\n    R1 -->|Shared Services GRT + Standard Routing| S2[\"S2 (Traditional Campus / WAN / DNS / DHCP / ISE)\"]\n    S1 -.->|Temporary L2 Border Handoff VLAN Trunk| S2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Cisco Catalyst Center (DNA Center) Four-Phase Workflow\n**Cisco Catalyst Center** (formerly Cisco DNA Center) is the centralized command, automation, and assurance controller for enterprise campus networks. Rather than configuring switches and WLCs box-by-box over SSH, engineers execute four structured workflows: **Design**, **Policy**, **Provision**, and **Assurance**—augmented in ENCOR v1.2 by **AI-powered Catalyst Center workflows**.\n\n### 1. Design Workflow\nEstablishes the foundational organizational blueprint before any device is touched:\n- **Network Hierarchy:** Creates Sites (Global → Area → Building → Floor) and uploads floor-plan maps for wireless AP placement and heatmaps.\n- **Network Settings:** Configures global/site-inherited services including DNS, NTP, DHCP, Syslog, SNMP, AAA/ISE servers, and IP Address Pools (global pools carved into site-specific subnets).\n- **Device Credentials & Image Repository:** Stores CLI/SNMP/NETCONF credentials and Golden IOS-XE images for Software Image Management (SWIM).\n\n### 2. Policy Workflow\nTranslates business intent into network segmentation and QoS rules:\n- **Virtual Networks (VNs):** Defines Layer 3 VRF macro-segments (e.g., `Corp_VN`, `IoT_VN`, `Guest_VN`) that isolate routing tables completely.\n- **Group-Based Access Control (GBAC):** Pulls **Scalable Groups (SGTs)** from **Cisco ISE** over **pxGrid** and builds an **SGT-to-SGT Policy Matrix** (e.g., `Employees` → `Finance_Servers` = Permit; `IoT_Cameras` → `Employees` = Deny). Catalyst Center pushes SGACLs to ISE/fabric switches automatically.\n- **Application Policy (QoS):** Assigns business-relevant, default, or irrelevant classifications to applications for automated QoS queuing.\n\n### 3. Provision Workflow\nApplies Design and Policy onto physical hardware:\n- **Plug and Play (PnP) / LAN Automation:** Zero-touch discovery of unconfigured Catalyst switches using DHCP Option 43 / PnP, automatically building the IS-IS L3 underlay and Loopback0 RLOCs.\n- **Fabric & Non-Fabric Provisioning:** Assigns Fabric Roles (**Edge**, **Control Plane**, **Border**, **Fabric WLC**), pushes SSIDs/wireless profiles, and binds IP pools to Anycast Gateways.\n\n### 4. Assurance Workflow & v1.2 AI-Powered Catalyst Center Workflows\n**Catalyst Center Assurance** continuously ingests streaming telemetry, NetFlow, Syslog, SNMP, IP SLA, and ISE RADIUS/pxGrid data to compute **Network Health**, **Client Health**, and **Application Health** scores (1–10).\nUnder **ENCOR v1.2 (Domain 4.5)**, **AI-Powered Catalyst Center** adds machine-learning workflows:\n- **AI Endpoint Analytics:** Uses Deep Packet Inspection (DPI), DHCP/HTTP/mDNS profiling, and behavioral ML to automatically classify unknown IoT/OT devices and flag **MAC spoofing** risks before they bypass NAC.\n- **AI Network Analytics & Baselines:** Learns dynamic site-specific baselines (e.g., normal throughput, interference, DHCP latency) instead of static thresholds, surfacing **Issue Trends** and **Comparative Peer Insights**.\n- **AI-Driven RRM (Radio Resource Management):** Uses historical 14-day RF telemetry to optimize Wi-Fi channel/power assignments during off-peak windows without client disruption.\n- **Guided Remediation & Intelligent Capture:** Pinpoints root causes (e.g., \"RADIUS server timeout on ISE-2\") and provides one-click/guided remediation steps plus automated packet captures.\n\n### Traditional Campus Interoperability & Migration\nEnterprises rarely rip-and-replace an entire campus overnight. **Fabric Border Nodes** bridge SD-Access fabrics with traditional L2/L3 networks:\n- **Control & Data Plane Handoff:** At the Border Node, VXLAN-GPO encapsulation terminates. Each fabric **VN (VRF)** maps to a **VRF-Lite** subinterface (802.1Q VLAN) toward the external Core/Distribution router running **eBGP** or **OSPF**.\n- **SGT Propagation:** If the external network supports TrustSec, SGTs are preserved via **inline tagging (CMD)** on trunk links or **SXP (SGT Exchange Protocol)** over TCP port 64999.\n- **L2 Handoff (Migration):** For legacy VLANs that cannot yet re-IP, an SD-Access Border/Edge can perform **Layer 2 Border Handoff** to bridge a fabric VN subnet to a legacy VLAN temporarily during phased migration.\n\n```ios\n! Border Node External VRF-Lite eBGP Handoff (Generated by Catalyst Center)\ninterface TenGigabitEthernet1/0/1.100\n description Handoff_to_Legacy_Core_Corp_VN\n encapsulation dot1Q 100\n vrf forwarding Corp_VN\n ip address 172.16.100.1 255.255.255.252\n\nrouter bgp 65100\n address-family ipv4 vrf Corp_VN\n  neighbor 172.16.100.2 remote-as 65000\n  neighbor 172.16.100.2 activate\n```\n\n```text\nBorder-1# show bgp vrf Corp_VN ipv4 unicast summary\nNeighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd\n172.16.100.2    4        65000    1420    1418       42    0    0 1d02h           18\n```\n\n### Catalyst Center Workflows Summary\n\n| Workflow | Primary Actions | Key Artifacts / Integrations |\n| :--- | :--- | :--- |\n| **Design** | Site hierarchy, IP pools, DNS/NTP/AAA, floor maps | SWIM Golden Images, Device Credentials |\n| **Policy** | VNs (VRFs), SGT Matrix (GBAC), Application QoS | Cisco ISE via **pxGrid** |\n| **Provision** | PnP / LAN Automation, Fabric roles, SSIDs | IS-IS Underlay + LISP/VXLAN Overlay |\n| **Assurance (AI)** | Health scores, AI Endpoint Analytics, AI-RRM, Remediation | Streaming Telemetry, NetFlow, RADIUS, Syslog |\n\n### Traditional Campus Interoperability Deep Dive\nWhen integrating an SD-Access fabric with an existing traditional campus or Data Center, architects must plan **routing**, **segmentation**, and **migration** carefully:\n- **Layer 3 Border Handoff (Recommended):** Catalyst Center automates VRF-Lite subinterfaces and **eBGP** peering between the Fabric Border Node and external distribution/core routers. Each fabric Virtual Network (VN) maps to a dedicated VRF on the external router, preserving macro-segmentation across the boundary. If the external network has no VRFs (a single global routing table), the Border Node can use a **Fusion Router** (a VRF-aware router or firewall) to perform route leaking and inspect inter-VN traffic.\n- **TrustSec Continuity Across the Border:** If external switches support TrustSec inline tagging (CMD), SGTs are preserved end-to-end. If external routers/switches do not support CMD, the Border Node acts as an **SXP speaker** (TCP 64999) to share IP-to-SGT bindings with Cisco ISE and legacy enforcement points.\n- **Phased Migration via Layer 2 Border Handoff:** When legacy servers or printers cannot be re-IPed immediately, Catalyst Center supports an L2 Border Handoff that bridges a fabric VN subnet to a legacy VLAN. Use this only as a temporary migration bridge because it reintroduces L2 broadcast exposure at the border.\n\n### Catalyst Center v1.2 AI-Powered Operations in Practice\nUnder ENCOR v1.2 (Domain 4.5), AI-powered workflows reduce mean time to resolution (MTTR):\n1. **AI Network Analytics:** Instead of static alerts like \"CPU > 80%\" or \"Onboarding > 5s,\" the cloud-assisted ML engine builds dynamic 24×7 baselines per site. If DHCP latency jumps from its normal 40 ms to 450 ms at 09:00 AM, Catalyst Center flags an **AI-Driven Issue** with root-cause correlation.\n2. **AI Endpoint Analytics:** Automatically groups unknown IoT devices (e.g., HVAC controllers, infusion pumps) by analyzing mDNS, DHCP, HTTP User-Agent, and NBAR2 DPI telemetry, then feeds suggested profiles into Cisco ISE for automated SGT assignment.\n3. **Guided Remediation & Intelligent Capture:** When a wireless client fails 802.1X or experiences high packet loss, Catalyst Center automatically captures over-the-air frames on the AP and presents step-by-step remediation (e.g., verifying RADIUS shared secret mismatch or missing VLAN on an Edge trunk).",
+        "exam_traps": [
+          "Confusing **Design** vs. **Provision** in Catalyst Center: global IP pools, site hierarchy, and AAA/DNS settings are configured in **Design**, whereas assigning those pools/roles to specific switches happens in **Provision**.",
+          "Assuming **Catalyst Center** performs 802.1X authentication itself: **Cisco ISE** performs 802.1X/MAB authentication and shares SGT/session context with Catalyst Center over **pxGrid**.",
+          "Forgetting how a **Border Node** hands off VNs to a traditional campus: each Virtual Network maps to a **VRF-Lite** subinterface running **eBGP** (or OSPF), terminating VXLAN-GPO at the Border.",
+          "Overlooking **AI Endpoint Analytics** in ENCOR v1.2: Catalyst Center uses ML + DPI/mDNS/DHCP profiling to classify unknown IoT devices and detect MAC spoofing.",
+          "Thinking **SGTs** automatically cross non-TrustSec L3 routers: without inline tagging on every hop, **SXP (TCP 64999)** is required to propagate IP-to-SGT bindings across legacy segments."
+        ],
+        "key_takeaways": [
+          "Cisco Catalyst Center organizes intent-based networking into four workflows: **Design**, **Policy**, **Provision**, and **Assurance**.",
+          "**Design** defines the physical site hierarchy, IP address pools, network services (DNS/NTP/AAA), and SWIM golden images.",
+          "**Policy** integrates with **Cisco ISE via pxGrid** to define Virtual Networks (macro-segmentation) and SGT-to-SGT policies (micro-segmentation).",
+          "**Provision** uses PnP/LAN Automation to build the IS-IS underlay and deploys Fabric Edge, Control Plane, Border, and WLC roles.",
+          "**Assurance (with v1.2 AI Analytics)** uses dynamic ML baselines, AI Endpoint Analytics, AI-Driven RRM, and Guided Remediation to resolve issues proactively.",
+          "**Fabric Border Nodes** interoperate with traditional campuses via **VRF-Lite + eBGP** handoffs and **SXP/inline tagging** for TrustSec."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "23.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which SD-Access functionality replaces manual device configuration with network device management by using Cisco DNA Center for faster, lower-risk deployment?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "network automation",
+            "B": "network assurance",
+            "C": "network virtualization",
+            "D": "policy enforcement"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "SD-Access network automation uses Cisco Catalyst Center (DNA Center) as a centralized controller to automate, orchestrate, and provision underlay and fabric configurations. This replaces error-prone manual CLI changes with consistent, policy-driven deployment.",
+          "why_others_fail": {
+            "B": "Network assurance focuses on telemetry, health monitoring, and AI-driven troubleshooting rather than initial device configuration deployment.",
+            "C": "Network virtualization creates logical VRFs/VNs and overlays, rather than describing the controller's automated provisioning workflow.",
+            "D": "Policy enforcement applies TrustSec SGTs and SGACLs to traffic rather than replacing manual device provisioning."
+          }
+        },
+        {
+          "id": "23.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which Cisco DNA Center workflow provides tools, such as Dashboard and Client 360, to manage the SD-Access fabric?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "assurance",
+            "B": "design",
+            "C": "policy",
+            "D": "provision"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The Cisco DNA Center (Catalyst Center) Assurance workflow provides Dashboard, Client 360, Device 360, and Issues tools to monitor and troubleshoot the SD-Access fabric. It ingests streaming telemetry, Syslog, NetFlow, and ISE context for closed-loop visibility.",
+          "why_others_fail": {
+            "B": "The Design workflow defines site hierarchies, IP address pools, and global network settings rather than live monitoring dashboards.",
+            "C": "The Policy workflow defines Virtual Networks, SGTs, and group-based access control rules rather than client health telemetry.",
+            "D": "The Provision workflow pushes configurations, assigns fabric roles, and runs LAN Automation rather than providing Client 360 assurance."
+          }
+        },
+        {
+          "id": "23.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "Which layer of the Cisco SD-Access Architecture consists of the NCP, NDP, and ISE subsystems?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "controller layer",
+            "B": "management layer",
+            "C": "network layer",
+            "D": "physical layer"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The controller layer of the Cisco SD-Access architecture houses the Network Control Platform (NCP), Network Data Platform (NDP), and Cisco ISE subsystems. Together, Catalyst Center (NCP/NDP) and ISE automate orchestration, analytics, and identity policy.",
+          "why_others_fail": {
+            "B": "The management layer represents the user-facing GUI/workflows (Design, Policy, Provision, Assurance) consuming the controller subsystems.",
+            "C": "The network layer refers to the fabric overlay (Control Plane, Data Plane, Policy Plane) running on switches and routers.",
+            "D": "The physical layer refers to the underlying hardware switches, routers, WLCs, and cabling."
+          }
+        },
+        {
+          "id": "23.2-q04",
+          "source": "encor_v8_quiz",
+          "question": "What is the role of the Cisco Network Control Platform in the controller layer of the Cisco SD-Access architecture?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "to provide all the underlay and fabric automation and orchestration services for the physical and network layers",
+            "B": "to analyze and correlate network events and identify historical trends",
+            "C": "to provide network operational status and other information to the management layer",
+            "D": "to provide all the identity and policy services for the physical layer and network layers"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The Cisco Network Control Platform (NCP) is the Catalyst Center subsystem responsible for underlay and fabric automation, device provisioning, and orchestration services. It translates administrative intent into device configurations.",
+          "why_others_fail": {
+            "B": "Analyzing and correlating network events and historical telemetry trends is the role of the Network Data Platform (NDP).",
+            "C": "Aggregating operational status and assurance analytics for the management layer is handled primarily by NDP.",
+            "D": "Providing identity authentication, SGT assignment, and access policy services is the role of Cisco ISE."
+          }
+        },
+        {
+          "id": "23.2-q05",
+          "source": "encor_v1_2_generated",
+          "question": "In Cisco Catalyst Center (v1.2), which AI-powered Assurance capability uses Deep Packet Inspection and machine learning to automatically profile unknown IoT devices and detect potential MAC spoofing?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AI-Driven RRM",
+            "B": "AI Endpoint Analytics",
+            "C": "LAN Automation",
+            "D": "Software Image Management (SWIM)"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "AI Endpoint Analytics combines DPI, DHCP/HTTP/mDNS telemetry, and machine learning to profile unknown IoT/OT endpoints and flag MAC spoofing anomalies.",
+          "why_others_fail": {
+            "A": "AI-Driven RRM optimizes Wi-Fi channel and transmit power settings using historical RF telemetry, not endpoint profiling.",
+            "C": "LAN Automation automates IS-IS underlay deployment via Plug and Play during Provisioning.",
+            "D": "SWIM manages Golden IOS-XE software image upgrades and compliance."
+          }
+        },
+        {
+          "id": "23.2-q06",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise is connecting a new SD-Access fabric to an existing traditional three-tier campus core that does not support VXLAN-GPO. How does the SD-Access Fabric Border Node maintain Virtual Network (VN) separation across the handoff?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It forwards raw VXLAN-GPO frames to the traditional core switches for decapsulation.",
+            "B": "It terminates VXLAN-GPO and maps each fabric VN to a VRF-Lite 802.1Q subinterface running eBGP or OSPF toward the traditional core.",
+            "C": "It merges all fabric VNs into the global routing table using a single LISP Map-Request.",
+            "D": "It encapsulates all external traffic inside CAPWAP tunnels to the Catalyst Center appliance."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "At the Fabric Border Node, VXLAN-GPO is decapsulated and each fabric Virtual Network (VRF) is mapped to a dedicated VRF-Lite 802.1Q subinterface running eBGP (or OSPF) toward the legacy core, preserving macro-segmentation.",
+          "why_others_fail": {
+            "A": "Traditional core switches do not understand VXLAN-GPO; VXLAN-GPO must terminate at the Border Node.",
+            "C": "Merging all VNs into the global routing table would break macro-segmentation.",
+            "D": "CAPWAP is used between APs and the WLC for wireless control, never for Border handoffs to Catalyst Center."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "23.3",
+      "title": "Cisco Catalyst SD-WAN Architecture & Planes",
+      "page_range": {
+        "book": "661-664",
+        "pdf": "714-717"
+      },
+      "exam_domain": "1.2.a SD-WAN control and data planes elements",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Orchestration Plane (vBond), Management Plane (vManage / SD-WAN Manager), Control Plane (vSmart + OMP), Data Plane (WAN Edge + IPsec/GRE)",
+        "TLOCs, Service/Transport VPNs & Zero-Touch Provisioning"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Concierge Desk, Dispatchers, Air Traffic Control & Armored Delivery Vans",
+          "story": "Cisco Catalyst SD-WAN runs like a nationwide armored logistics network with four strictly separated teams. When a new branch delivery van (**WAN Edge router**) rolls out of the factory, it calls the front-gate concierge (**vBond — Orchestration Plane**), who checks its ID badge (serial number/certificate) and hands it the addresses of the headquarters dispatch desk (**vManage**) and traffic controllers (**vSmart**).\n\nThe headquarters portal (**vManage — Management Plane**) hands the van its operating manual and policies. Air Traffic Control (**vSmart — Control Plane**) collects every van's highway exit ramps (**TLOCs**) and routes via **OMP**, then distributes optimal path maps down to all vans. The vans themselves (**WAN Edge — Data Plane**) never send user cargo through headquarters—they build direct, encrypted **IPsec tunnels** between each other's exit ramps across MPLS, Broadband, and 5G."
+        },
+        "what_it_is": "Cisco Catalyst SD-WAN (formerly Viptela) decouples WAN routing and security into four distinct planes: Orchestration (vBond / SD-WAN Validator), Management (vManage / SD-WAN Manager), Control (vSmart / SD-WAN Controller running OMP), and Data (Catalyst/vEdge WAN Edge routers forwarding over IPsec/GRE). This separation enables Zero-Touch Provisioning (ZTP), transport-independent overlays, and centralized policy control across MPLS, Internet, and LTE/5G.",
+        "diagram_mermaid": "flowchart TD\n    vBond[\"Orchestration Plane: vBond (Validator - Auth and NAT Traversal)\"]\n    vManage[\"Management Plane: vManage (Manager - Templates, Policies, GUI/API)\"]\n    vSmart[\"Control Plane: vSmart (Controller - OMP Routes, TLOCs, IPsec Keys)\"]\n    R1[\"R1 (WAN Edge - Data Plane VPN 0 / Service VPN 10)\"]\n    R2[\"R2 (WAN Edge - Data Plane VPN 0 / Service VPN 10)\"]\n    vBond -.->|1. ZTP / DTLS Onboarding and Peer Discovery| R1\n    vBond -.->|1. ZTP / DTLS Onboarding and Peer Discovery| R2\n    vManage -->|2. NETCONF Templates and Config via DTLS/TLS| R1\n    vManage -->|2. NETCONF Templates and Config via DTLS/TLS| R2\n    vSmart <-->|3. OMP over DTLS/TLS - No User Data| R1\n    vSmart <-->|3. OMP over DTLS/TLS - No User Data| R2\n    R1 ==>|4. Direct Data Plane - IPsec / GRE + BFD between TLOCs| R2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Cisco Catalyst SD-WAN (Viptela) Architecture\n**Cisco Catalyst SD-WAN** separates the WAN into four distinct planes—**Orchestration**, **Management**, **Control**, and **Data**—allowing enterprises to build transport-independent overlays across MPLS, Broadband Internet, 4G/5G LTE, and satellite links with centralized policy and zero-touch provisioning.\n\n### 1. Orchestration Plane — vBond Orchestrator\n- **Role:** The **first point of contact** for all SD-WAN controllers and WAN Edge routers during ZTP/onboarding.\n- **Functions:** Authenticates devices using **X.509 certificates** (TPM/SUDI or enterprise CA), distributes the IP addresses of **vManage** and **vSmart** controllers to WAN Edges, and facilitates **NAT traversal** (STUN-like public IP/port discovery for edges behind NAT).\n- **Important:** vBond must have a **public IP address** (or 1:1 static NAT) reachable by all WAN Edges, and it **never** sits in the user data plane or routing control plane after onboarding.\n\n### 2. Management Plane — vManage NMS\n- **Role:** The **single-pane-of-glass** web GUI and REST API platform for configuration, monitoring, and troubleshooting.\n- **Functions:** Manages device/feature **templates**, centralized/localized policies, RBAC, software upgrades, certificate lifecycle, and **vAnalytics** integration. Connects to vSmart, vBond, and WAN Edges via **NETCONF over DTLS/TLS**.\n\n### 3. Control Plane — vSmart Controller & OMP\n- **Role:** The centralized **SD-WAN brain** that computes and distributes routing, security, and policy across the overlay—eliminating full-mesh BGP/IGP peering between hundreds of branches.\n- **Overlay Management Protocol (OMP):** A TCP-based protocol running inside **DTLS/TLS** tunnels between every WAN Edge and vSmart (WAN Edges **never** run OMP directly with each other). OMP advertises three route types:\n  1. **OMP Routes (vRoutes):** Site prefixes learned from OSPF, EIGRP, BGP, or connected subnets—including next-hop **TLOC**, VPN ID (VRF), origin, and preference.\n  2. **TLOC Routes (Transport Locators):** Represent a WAN Edge's physical transport attachment as a **3-tuple**: `(System-IP, Color, Encapsulation)` (e.g., `(10.1.1.1, mpls, ipsec)` or `(10.1.1.1, biz-internet, ipsec)`).\n  3. **Service Routes:** Advertise network services (firewalls, IPS, load balancers) for service chaining.\n- **Security:** vSmart also distributes **IPsec AES-256 symmetric keys** (rekeyed periodically) so WAN Edges can encrypt data-plane traffic directly without running IKEv1/IKEv2 between every branch pair.\n\n### 4. Data Plane — Cisco SD-WAN Edge Devices (cEdge / vEdge)\n- **Role:** Physical or virtual routers (e.g., Catalyst 8200/8300/8500, ISR 4000/1000, C8000V) deployed at branches, data centers, and cloud VPCs/VNets.\n- **Transport vs. Service Side:**\n  - **VPN 0 (Transport VPN):** Connects to WAN transports (MPLS, Internet, LTE) and establishes DTLS/TLS control connections + IPsec/GRE data tunnels.\n  - **VPN 512 (Management VPN):** Out-of-band management interface.\n  - **VPN 1–511 (Service VPNs):** Isolated customer VRFs carrying LAN traffic (OSPF/BGP/VRRP on the LAN side).\n- **Data-Plane Tunnels & BFD:** WAN Edges automatically form **IPsec** (or GRE) tunnels between compatible TLOC colors and run **BFD (Bidirectional Forwarding Detection)** inside every IPsec tunnel to measure **packet loss, latency, and jitter** in real time.\n\n### 5. vAnalytics\n**Cisco SD-WAN vAnalytics** is a cloud-hosted SaaS analytics platform integrated with vManage that provides long-term capacity planning, application performance scoring, carrier/ISP benchmarking, and \"what-if\" policy modeling.\n\n```ios\n! Verifying SD-WAN Control, OMP, TLOCs, and BFD on Cisco IOS-XE cEdge\ncEdge-Branch1# show sdwan control connections\nPEER                                          PEER                                          SITE       DOMAIN\nTYPE     PROTOCOL SYSTEM IP        VERSION    ID   ID     PRIVATE IP      PUBLIC IP       STATE\n-----------------------------------------------------------------------------------------------------------\nvsmart   dtls     10.255.0.10      20.12.1    100  1      192.168.10.10   198.51.100.10   up\nvbond    dtls     0.0.0.0          20.12.1    0    0      198.51.100.5    198.51.100.5    up\nvmanage  dtls     10.255.0.20      20.12.1    100  1      192.168.10.20   198.51.100.20   up\n\ncEdge-Branch1# show sdwan omp tlocs\nC   -> chosen    I -> installed    Red -> redistributed    R -> resolved\nADDRESS FAMILY   TLOC IP     COLOR         ENCAP   STATUS    PUBLIC IP        PRIVATE IP\n--------------------------------------------------------------------------------------------\nipv4             10.1.1.1    mpls          ipsec   C,I,R     10.10.10.2       10.10.10.2\n                 10.1.1.1    biz-internet  ipsec   C,I,R     203.0.113.2      192.168.1.2\n```\n\n### SD-WAN Four Planes Summary\n\n| Plane | Component | Transport / Protocol | Key Responsibilities |\n| :--- | :--- | :--- | :--- |\n| **Orchestration** | **vBond** | DTLS (UDP 12346) | Initial ZTP auth, NAT traversal, distributes vSmart/vManage IPs |\n| **Management** | **vManage** | NETCONF over DTLS/TLS | Templates, GUI/API, policy authoring, SW upgrades, vAnalytics |\n| **Control** | **vSmart** | **OMP** inside DTLS/TLS | Distributes vRoutes, TLOCs, Service routes, IPsec keys, policies |\n| **Data** | **WAN Edge (cEdge)** | **IPsec / GRE** + **BFD** | Forwards encrypted user traffic directly edge-to-edge across VPN 0 |\n\n### SD-WAN Onboarding & Control-Plane Bring-Up Sequence\nUnderstanding the exact Zero-Touch Provisioning (ZTP) / Plug-and-Play (PnP) sequence of a new WAN Edge router is a classic ENCOR topic:\n1. **Bootstrap & IP Reachability:** The WAN Edge boots in **VPN 0** (receiving an IP/gateway/DNS via DHCP or static bootstrap config) and resolves the **vBond** FQDN/IP.\n2. **vBond Authentication & NAT Discovery:** The WAN Edge initiates an ephemeral **DTLS** tunnel to **vBond** (UDP 12346). Both exchange X.509 certificates (verifying serial number/chassis ID against the vManage-pushed whitelist). vBond detects whether the WAN Edge is behind NAT and returns the IP addresses of **vManage** and **vSmart**.\n3. **vManage & vSmart Persistent Tunnels:** The WAN Edge establishes persistent **DTLS/TLS** control connections to **vManage** (for NETCONF template/config push) and **vSmart** (for **OMP** routing/policy/IPsec keys). Once connected to vSmart/vManage, the WAN Edge tears down its transient tunnel to vBond.\n4. **IPsec Data Plane & BFD Mesh:** Each WAN Edge advertises its TLOCs `(System-IP, Color, Encap)` and Service VPN routes to vSmart via OMP. vSmart reflects these to peer WAN Edges along with AES-256 IPsec keys. WAN Edges then build direct **IPsec tunnels** between matching TLOC colors and start **BFD** probes to monitor path health.\n\n### Additional cEdge Verification Commands\n```text\ncEdge-Branch1# show sdwan omp peers\nR -> routes received   I -> routes installed   S -> routes sent\n                                                    DOMAIN    OVERLAY   SITE\nPEER             TYPE    ID        ID        ID      STATE   UPTIME        R/I/S\n-----------------------------------------------------------------------------------\n10.255.0.10      vsmart  1         1         100     up      5d12h14m      42/38/12\n\ncEdge-Branch1# show sdwan bfd sessions\n                                   SOURCE TLOC      REMOTE TLOC                  DST PUBLIC       DST PUBLIC\nSYSTEM IP        SITE ID  STATE    COLOR            COLOR            SOURCE IP   IP               PORT   ENCAP  DETECT MULTI\n---------------------------------------------------------------------------------------------------------------------------\n10.2.2.1         200      up       mpls             mpls             10.10.10.2  10.20.20.2       12346  ipsec  7      1000\n10.2.2.1         200      up       biz-internet     biz-internet     192.168.1.2 198.51.100.22    12366  ipsec  7      1000\n```\nNotice how `show sdwan bfd sessions` displays the live tunnel state (`up`), TLOC colors, public NAT-translated IP/port pairs, encapsulation (`ipsec`), and BFD detection multiplier (`7 × 1000 ms`).",
+        "exam_traps": [
+          "Thinking **WAN Edges run OMP directly with each other**: WAN Edges establish OMP sessions **only with vSmart controllers**; data-plane IPsec tunnels and BFD run directly Edge-to-Edge.",
+          "Confusing **vBond** and **vSmart** roles: **vBond** handles initial authentication and NAT traversal during onboarding, whereas **vSmart** handles ongoing OMP routing, policy, and IPsec key distribution.",
+          "Forgetting the three components of a **TLOC**: a TLOC is uniquely identified by `(System-IP, Color, Encapsulation)`—not just the WAN interface IP address.",
+          "Mixing up **VPN 0** and **VPN 512**: **VPN 0** is always the Transport VPN for WAN interfaces, **VPN 512** is reserved for out-of-band management, and **VPN 1–511** are Service (LAN) VRFs.",
+          "Assuming **vManage** must stay online for existing WAN Edges to forward packets: if vManage (or even vSmart briefly) goes offline, WAN Edges continue forwarding traffic using cached OMP routes and active IPsec tunnels."
+        ],
+        "key_takeaways": [
+          "Cisco Catalyst SD-WAN separates **Orchestration (vBond)**, **Management (vManage)**, **Control (vSmart)**, and **Data (WAN Edge)** planes.",
+          "**vBond** authenticates devices via certificates, performs NAT traversal, and introduces WAN Edges to vSmart and vManage.",
+          "**vManage** provides centralized template/policy management, REST APIs, and **vAnalytics** integration.",
+          "**vSmart** runs **OMP** over DTLS/TLS to distribute **OMP routes**, **TLOCs** `(System-IP, Color, Encap)`, **Service routes**, and **IPsec keys**.",
+          "**WAN Edges (cEdge)** separate **VPN 0** (Transport), **VPN 512** (Management), and **VPN 1–511** (Service VRFs), running **BFD** inside IPsec tunnels to measure SLA health."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "23.3-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which Cisco SD-WAN solution authenticates SD-WAN routers as they come online?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "vSmart controller",
+            "B": "vManage NMS",
+            "C": "vBond orchestrator",
+            "D": "Cloud OnRamp"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In this Cisco curriculum assessment item, the vSmart controller is identified as the brain of the SD-WAN solution holding pre-installed credentials to authenticate SD-WAN routers as they join. (In full SD-WAN operations, vBond handles initial zero-touch orchestration while vSmart authenticates control-plane OMP sessions.)",
+          "why_others_fail": {
+            "B": "vManage NMS is the centralized management GUI/API for templates and monitoring, not the control-plane brain.",
+            "C": "In this NetAcad quiz item, vBond orchestrator is treated as the orchestration/NAT-traversal component rather than the selected answer.",
+            "D": "Cloud OnRamp is an SD-WAN optimization feature for SaaS and IaaS cloud workloads, not an authentication controller."
+          }
+        },
+        {
+          "id": "23.3-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which SD-WAN Solution Architecture component is a single pane of glass (GUI) for managing the Cisco SD-WAN solution?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "vManage Network Management System",
+            "B": "vSmart controller",
+            "C": "vBond orchestrator",
+            "D": "vAnalytics"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The vManage Network Management System (SD-WAN Manager) is the single pane of glass GUI and API for configuring, monitoring, and troubleshooting the entire Cisco SD-WAN fabric. Administrators author device/feature templates and centralized policies inside vManage.",
+          "why_others_fail": {
+            "B": "The vSmart controller is the centralized control-plane engine running OMP, not the management GUI.",
+            "C": "The vBond orchestrator authenticates devices during onboarding and facilitates NAT traversal, without providing a management GUI.",
+            "D": "vAnalytics is an optional cloud-hosted telemetry and capacity-planning service rather than the core management plane."
+          }
+        },
+        {
+          "id": "23.3-q03",
+          "source": "encor_v8_dikta",
+          "question": "What are the main components of the Cisco SD-WAN solution? (Choose four.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "vManage network management system (NMS)",
+            "B": "vSmart controller",
+            "C": "SD-WAN routers",
+            "D": "vBond orchestrator",
+            "E": "vAnalytics",
+            "F": "Cisco ISE",
+            "G": "Cisco DNA Center"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "why_correct": "The four core components of Cisco Catalyst SD-WAN are vManage (Management Plane), vSmart (Control Plane), vBond (Orchestration Plane), and SD-WAN routers/WAN Edges (Data Plane). vAnalytics is an optional add-on service.",
+          "why_others_fail": {
+            "E": "vAnalytics is an optional cloud analytics service rather than one of the four mandatory core SD-WAN components.",
+            "F": "Cisco ISE is the identity and policy engine for SD-Access/campus NAC, not a core SD-WAN fabric component.",
+            "G": "Cisco DNA Center (Catalyst Center) manages campus/SD-Access networks, whereas SD-WAN is managed by vManage."
+          }
+        },
+        {
+          "id": "23.3-q04",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The vSmart controller establishes permanent and IPsec connections to all SD-WAN routers in the SD-WAN fabric.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False: The vSmart controller establishes permanent DTLS (or TLS) control-plane tunnels to WAN Edge routers to run OMP, not IPsec tunnels. IPsec tunnels are built directly between WAN Edge routers for the data plane.",
+          "why_others_fail": {
+            "A": "vSmart never terminates IPsec data-plane tunnels; it only maintains DTLS/TLS control-plane connections."
+          }
+        },
+        {
+          "id": "23.3-q05",
+          "source": "encor_v8_dikta",
+          "question": "True or false: SD-WAN only works over the Internet or MPLS networks.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False: Cisco Catalyst SD-WAN is transport-agnostic and operates over any IP-based underlay transport, including MPLS, broadband Internet, 4G/5G LTE, satellite, and dedicated circuits.",
+          "why_others_fail": {
+            "A": "SD-WAN is not restricted to Internet and MPLS; any IP transport providing reachability between TLOCs is supported."
+          }
+        },
+        {
+          "id": "23.3-q06",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is the single pane of glass for the SD-WAN solution?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "DNA Center",
+            "B": "vBond",
+            "C": "vManage",
+            "D": "vSmart"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "vManage (SD-WAN Manager) serves as the single pane of glass for the Cisco SD-WAN solution, providing centralized configuration templates, policy authoring, and fabric monitoring.",
+          "why_others_fail": {
+            "A": "DNA Center (Catalyst Center) is the single pane of glass for campus SD-Access, not Catalyst SD-WAN.",
+            "B": "vBond is the orchestration plane validator for onboarding and NAT traversal, not the management GUI.",
+            "D": "vSmart is the centralized control-plane engine running OMP, not the management GUI."
+          }
+        },
+        {
+          "id": "23.3-q07",
+          "source": "encor_v8_dikta",
+          "question": "What is the main function of the vBond orchestrator?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "To authenticate the vManage NMS and the SD-WAN routers and orchestrate connectivity between them",
+            "B": "To authenticate the vSmart controllers and the SD-WAN routers and orchestrate connectivity between them",
+            "C": "To authenticate the vSmart controllers and the vManage NMS and orchestrate connectivity between them"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The vBond orchestrator authenticates vSmart controllers and SD-WAN WAN Edge routers during onboarding and orchestrates connectivity (including NAT traversal) between them. It acts as the initial point of contact in the orchestration plane.",
+          "why_others_fail": {
+            "A": "vBond's primary orchestration role connects and authenticates vSmart controllers and SD-WAN routers rather than solely pairing vManage with routers.",
+            "C": "vBond orchestrates onboarding between WAN Edge routers and the controller fabric, not just between vSmart and vManage."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "23.4",
+      "title": "SD-WAN Policy, AAR, Cloud OnRamp & Trade-Offs",
+      "page_range": {
+        "book": "664-670",
+        "pdf": "717-723"
+      },
+      "exam_domain": "1.2.b Benefits and limitations of Catalyst SD-WAN solution",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Centralized vs. Localized Data/Control Policies",
+        "Application-Aware Routing (AAR) with BFD SLA Probes",
+        "Cloud OnRamp (SaaS & IaaS) and SD-WAN Benefits vs. Limitations"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Live Waze Traffic Router for Corporate Highway Lanes",
+          "story": "Traditional WAN routing is like printing a fixed paper map once a month: even if the interstate toll road (MPLS) develops massive potholes and heavy packet delays, your delivery trucks keep driving onto it simply because the paper map says 'shortest distance.'\n\n**Application-Aware Routing (AAR)** in Catalyst SD-WAN equips every delivery truck (WAN Edge) with continuous radar pings (**BFD SLA probes**) across every highway lane (MPLS, Broadband, 5G). If the MPLS lane's latency spikes past 150 ms or packet loss exceeds 1%, the truck automatically shifts sensitive video calls onto the Broadband express lane in real time—while keeping bulk file backups on whichever lane is open. Meanwhile, **Cloud OnRamp** puts automated express ramps straight from the branch highway to cloud SaaS apps (like Microsoft 365) and cloud VPCs (AWS/Azure)."
+        },
+        "what_it_is": "Cisco Catalyst SD-WAN uses Centralized and Localized policies to govern routing topology, traffic engineering, QoS, and security across the fabric. Its signature feature, Application-Aware Routing (AAR), continuously monitors tunnel SLA metrics via BFD probes to steer critical applications onto compliant paths, while Cloud OnRamp optimizes direct SaaS and IaaS connectivity—all carrying distinct architectural benefits and limitations evaluated on ENCOR 1.2.b.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (WAN Edge - NBAR2 DPI + Centralized Data Policy AAR)\"]\n    MPLS[\"MPLS Transport (Color: mpls - Latency max 150ms Violated)\"]\n    INET[\"Broadband Internet (Color: biz-internet - Loss max 1% Compliant)\"]\n    R2[\"R2 (Remote WAN Edge)\"]\n    SAA[\"SaaS / Cloud (M365, AWS, Azure via Cloud OnRamp vQoE)\"]\n    R1 -.->|BFD Probes Detect SLA Violation| MPLS\n    MPLS -.-> R2\n    R1 ==>|AAR Steers Voice and Video to Compliant IPsec TLOC| INET\n    INET ==> R2\n    R1 -->|DIA HTTP/HTTPS Probes for Optimal Exit| SAA",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### SD-WAN Policy Framework\nCisco Catalyst SD-WAN policies are authored in **vManage**, pushed to **vSmart** (for centralized policies) or directly to **WAN Edges** (for localized policies), and govern routing, security, and path selection across the overlay:\n\n1. **Centralized Control Policy:** Executed on **vSmart** to manipulate **OMP routes and TLOCs** before advertising them to WAN Edges. Used to build **hub-and-spoke**, **regional mesh**, or **arbitrary topologies**, filter VPN routes, or chain traffic through centralized firewalls (Service Chaining).\n2. **Centralized Data Policy:** Applied by vSmart via OMP to WAN Edge data planes (at ingress/egress of service VPNs) to steer traffic based on 5-tuple/DSCP/application (DPI), enforce **Direct Internet Access (DIA)** / NAT, or drop/mirror flows.\n3. **Localized Policy:** Configured directly on individual WAN Edges (via vManage templates) for local **QoS queuing/policing**, local **ACLs**, and traditional LAN-side BGP/OSPF route filtering.\n\n### Application-Aware Routing (AAR)\nTraditional routing protocols (OSPF, BGP) select paths based on static metrics (hop count, bandwidth, AS-Path) and are blind to brownouts (high packet loss or jitter). **Application-Aware Routing (AAR)** dynamically steers application flows across available SD-WAN transports (e.g., MPLS vs. Broadband Internet vs. LTE) based on **real-time SLA measurements**:\n- **How AAR Works:**\n  1. WAN Edges continuously send **BFD probes** inside every IPsec tunnel to measure **loss, latency, and jitter** per TLOC pair.\n  2. An **SLA Class** defines acceptable thresholds (e.g., `Voice_SLA`: Loss < 1%, Latency < 150 ms, Jitter < 30 ms).\n  3. An **AAR Policy** matches traffic (e.g., DSCP EF or DPI application `ms-teams`) and specifies a **Preferred Color** (e.g., `mpls`) and **Backup Color** (e.g., `biz-internet`).\n  4. If the preferred MPLS tunnel violates the SLA Class, the WAN Edge **instantly shifts** the flow to `biz-internet` without waiting for a link-down event.\n\n```text\n! Example Centralized AAR Policy Structure (vSmart)\npolicy\n sla-class Voice_SLA\n  loss 1\n  latency 150\n  jitter 30\n !\n app-route-policy AAR_Enterprise\n  vpn-list Corp_VPN1\n   sequence 10\n    match\n     dscp 46\n    action\n     sla-class Voice_SLA\n     backup-sla-preferred-color biz-internet\n```\n\n```text\ncEdge-Branch1# show sdwan app-route sla-class\nNAME        LOSS  LATENCY  JITTER  FALLBACK-BEST-TUNNEL\n--------------------------------------------------------\nVoice_SLA   1     150      30      none\nBulk_SLA    5     300      100     enabled\n```\n\n### Cisco SD-WAN Cloud OnRamp\nAs enterprises move workloads to SaaS and public clouds, backhauling all cloud traffic to a central Data Center adds latency and wastes expensive MPLS bandwidth. **Cloud OnRamp** automates optimal, SLA-driven cloud connectivity:\n- **Cloud OnRamp for SaaS:** Uses **HTTP/HTTPS probes** from branch WAN Edges (or designated Gateway routers) directly to SaaS applications (Microsoft 365, Salesforce, Webex, Dropbox) over local DIA links and/or regional colocation gateways, computing a **vQoE (Quality of Experience)** score (0–10) to pick the fastest path automatically.\n- **Cloud OnRamp for IaaS / Multicloud:** Automates deployment of virtual **Catalyst 8000V** WAN Edge routers inside **AWS** (Transit Gateway), **Azure** (Virtual WAN), and **GCP**—extending the SD-WAN IPsec fabric, segmentation (VPNs), and AAR policies directly into cloud VPCs/VNets.\n\n### SD-WAN vs. Traditional WAN / DMVPN / MPLS Trade-Offs\n\n| Criteria | Traditional MPLS / DMVPN | Cisco Catalyst SD-WAN |\n| :--- | :--- | :--- |\n| **Control Plane** | Distributed BGP / NHRP / IKE per router | Centralized **vSmart (OMP)** over DTLS/TLS |\n| **Path Selection** | Static metrics (cost, AS-path, bandwidth) | **Dynamic AAR** via BFD (loss, latency, jitter) |\n| **Encryption & Keying** | Hop-by-hop or per-peer IKEv1/IKEv2 | Automated **vSmart key distribution** (AES-256) |\n| **Provisioning** | Box-by-box CLI / manual templates | Zero-Touch Provisioning (**vManage + vBond**) |\n| **Cloud Connectivity** | Manual IPsec tunnels / DC hairpinning | Automated **Cloud OnRamp (SaaS & IaaS)** |\n| **Trade-Off / Complexity** | Simpler for 2–3 static sites; no controller overhead | Requires controller infrastructure (cloud or on-prem) and PKI certificates |\n\n### Policy Execution Order & Topology Shaping\nIn Cisco Catalyst SD-WAN, understanding **where** policies execute prevents common troubleshooting mistakes:\n- **Inbound vs. Outbound Control Policy on vSmart:** A **Centralized Control Policy** applied `in` on vSmart filters or modifies OMP routes/TLOCs *from* specific sites before they enter vSmart's OMP table; applied `out`, it shapes what vSmart advertises *to* target sites (for example, stripping branch-to-branch TLOCs so all traffic hairpins through a regional Hub for **hub-and-spoke** topology, or setting a Firewall TLOC as next-hop for **Service Chaining**).\n- **Centralized Data Policy & Direct Internet Access (DIA):** Applied on the WAN Edge's Service VPN ingress (`from-service`) or tunnel ingress (`from-tunnel`). For example, a branch can route trusted internal SaaS traffic (`office365`) directly out the local `biz-internet` NAT interface (**DIA**) while sending ERP traffic (`10.0.0.0/8`) over encrypted IPsec tunnels.\n- **AAR Fallback Behavior:** When configuring an AAR SLA Class, engineers can optionally enable **`fallback-to-best-path`** (if all transports violate the SLA, pick the tunnel with the lowest loss/latency) or **`strict`** (drop or restrict traffic if no tunnel meets SLA).\n\n### Cloud OnRamp Workflows in Detail\n- **Cloud OnRamp for SaaS:** Designates branch WAN Edges (with DIA) or centralized Gateway routers to send periodic HTTP/HTTPS probes to SaaS endpoints (e.g., Microsoft 365, Webex, Salesforce). Each path receives a **vQoE score (0–10)** based on packet loss and latency, and the WAN Edge automatically steers SaaS flows to the highest-scoring exit without manual static routes.\n- **Cloud OnRamp for IaaS / Multicloud:** Automates lifecycle management of virtual **Catalyst 8000V** routers inside **AWS Transit Gateway**, **Azure Virtual WAN**, and **GCP**. vManage discovers cloud VPCs/VNets via cloud APIs, deploys redundant C8000V instances, and maps SD-WAN Service VPNs directly to cloud subnets—extending end-to-end segmentation, BGP peering, and AAR into public clouds.\n\n### SD-WAN Policy Verification\n```text\ncEdge-Branch1# show sdwan policy from-vsmart\nfrom-vsmart app-route-policy AAR_Enterprise\n vpn-list Corp_VPN1\n  sequence 10\n   match\n    dscp 46\n   action\n    sla-class Voice_SLA\n    backup-sla-preferred-color biz-internet\n```\n\n### Troubleshooting AAR & Policy Application\nWhen AAR does not fail over as expected during a brownout:\n1. **Verify Policy Attachment on vSmart:** Confirm the Centralized Data/AAR policy is activated in vManage and pushed to vSmart (`show sdwan policy from-vsmart` on the cEdge).\n2. **Check Live BFD SLA Statistics:** Run `show sdwan app-route stats` on the WAN Edge to inspect the rolling loss, latency, and jitter averages per TLOC color over the configured polling interval (default 10 minutes / 6 × 100-second buckets, tunable via `poll-interval` and `multiplier`).\n3. **Avoid Asymmetric Routing:** Remember that AAR evaluates local outbound tunnel health; pair AAR with consistent SLA policies on both branch and hub WAN Edges so return traffic also shifts away from the degraded transport.",
+        "exam_traps": [
+          "Confusing **Centralized Control Policy** with **Centralized Data Policy**: Control Policy modifies **OMP routes and TLOCs** on vSmart (affecting topology/reachability), whereas Data Policy inspects and steers **actual packets** on the WAN Edge (including AAR and DIA).",
+          "Assuming **AAR** uses SNMP or NetFlow to measure tunnel health: AAR relies exclusively on **BFD probes** running inside every IPsec tunnel to measure loss, latency, and jitter.",
+          "Confusing **Cloud OnRamp for SaaS** with **Cloud OnRamp for IaaS**: Cloud OnRamp for **SaaS** uses **HTTP/HTTPS probes (vQoE)** over DIA/gateways, whereas Cloud OnRamp for **IaaS** spins up virtual WAN Edges (C8000V) inside **AWS/Azure/GCP**.",
+          "Forgetting where **QoS queuing/shaping** is configured in SD-WAN: interface-level QoS and local ACLs are **Localized Policies** applied directly to WAN Edge interfaces, not Centralized Control Policies.",
+          "Thinking **AAR** fails over only when a tunnel goes completely down: AAR triggers failover during **brownouts** whenever measured loss, latency, or jitter exceeds the configured **SLA Class** thresholds."
+        ],
+        "key_takeaways": [
+          "SD-WAN separates policies into **Centralized Control** (OMP/TLOC manipulation on vSmart), **Centralized Data** (packet steering, DIA, AAR on WAN Edges), and **Localized** (QoS, local ACLs, LAN routing).",
+          "**Application-Aware Routing (AAR)** uses **BFD probes** inside IPsec tunnels to continuously measure **loss, latency, and jitter** against SLA Classes.",
+          "When a preferred transport (e.g., MPLS) violates an SLA Class, AAR seamlessly shifts flows to a backup color (e.g., `biz-internet`) during brownouts.",
+          "**Cloud OnRamp for SaaS** probes SaaS endpoints via HTTP/HTTPS to compute **vQoE** scores and select the best Direct Internet Access path.",
+          "**Cloud OnRamp for IaaS** automates virtual WAN Edge deployment in AWS, Azure, and GCP to extend SD-WAN segmentation and AAR into public clouds.",
+          "SD-WAN replaces manual per-site BGP/IKE configuration with centralized ZTP, automated IPsec keying, and transport-agnostic overlays."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "23.4-q01",
+          "source": "encor_v1_2_generated",
+          "question": "An SD-WAN administrator needs to enforce a hub-and-spoke topology for branch-to-branch traffic and steer voice traffic over broadband Internet whenever MPLS packet loss exceeds 1%. Where are these two policies enforced?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both topology shaping and Application-Aware Routing (AAR) are enforced on vSmart.",
+            "B": "Topology shaping (Centralized Control Policy) is enforced on vSmart, while AAR (Centralized Data Policy) is enforced on WAN Edges.",
+            "C": "Both policies are enforced locally on WAN Edges via Localized Control Policies.",
+            "D": "Topology shaping is enforced on vBond, while AAR is enforced on vManage."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Centralized Control Policies modify OMP route and TLOC advertisements directly on vSmart to shape topologies like hub-and-spoke. Centralized Data Policies, including Application-Aware Routing (AAR), are pushed by vSmart to WAN Edges where they execute in the data plane.",
+          "why_others_fail": {
+            "A": "vSmart never forwards user data-plane packets, so it cannot enforce Application-Aware Routing directly.",
+            "C": "Localized Control Policies only filter local Service-VPN IGP/BGP routes on individual WAN Edges and cannot enforce fabric-wide hub-and-spoke or AAR.",
+            "D": "vBond handles onboarding/NAT traversal and vManage handles policy authoring, neither enforces live routing or AAR forwarding."
+          }
+        },
+        {
+          "id": "23.4-q02",
+          "source": "encor_v1_2_generated",
+          "question": "How does Cisco Catalyst SD-WAN Application-Aware Routing (AAR) detect SLA violations such as high latency, jitter, or packet loss across redundant WAN transports?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "vSmart sends periodic ICMP pings to every branch LAN gateway.",
+            "B": "WAN Edges run Bidirectional Forwarding Detection (BFD) probes inside every active data-plane IPsec tunnel between TLOC pairs.",
+            "C": "vManage polls SNMP interface counters every 5 minutes and pushes static routes.",
+            "D": "WAN Edges monitor OMP keepalives inside their DTLS control tunnels to vSmart."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Each WAN Edge runs BFD probes inside every active IPsec data-plane tunnel between TLOC pairs to continuously measure packet loss, latency, and jitter. When an active color violates the configured SLA class, AAR dynamically steers matching flows to a compliant TLOC.",
+          "why_others_fail": {
+            "A": "vSmart is in the control plane only and does not probe data-plane paths between branches.",
+            "C": "SNMP polling is too slow for sub-minute SLA failover and does not measure end-to-end tunnel loss or jitter.",
+            "D": "DTLS control tunnels to vSmart only measure control-plane reachability, not edge-to-edge data-plane IPsec tunnel quality."
+          }
+        },
+        {
+          "id": "23.4-q03",
+          "source": "encor_v1_2_generated",
+          "question": "A remote branch with dual Direct Internet Access (DIA) circuits uses SD-WAN Cloud OnRamp for SaaS to optimize Microsoft 365 performance. How does the WAN Edge select the best exit path?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It sends HTTP/HTTPS probes toward the SaaS endpoints to calculate a vQoE score and picks the highest-scoring path.",
+            "B": "It relies solely on BGP AS-path length advertised from the local ISP.",
+            "C": "It tunnels all SaaS traffic back to the HQ data center and uses the shortest OSPF metric.",
+            "D": "It uses BFD probes terminated on Microsoft 365 servers."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cloud OnRamp for SaaS sends periodic HTTP/HTTPS probes over local DIA links and/or regional gateway paths to compute a Virtual Quality of Experience (vQoE) score (0–10). The WAN Edge dynamically routes SaaS traffic over the path with the best vQoE score.",
+          "why_others_fail": {
+            "B": "BGP AS-path length does not reflect real-time application latency, loss, or SaaS responsiveness.",
+            "C": "Backhauling all SaaS traffic to HQ defeats the purpose of DIA and Cloud OnRamp optimization.",
+            "D": "Public SaaS servers do not participate in SD-WAN BFD sessions; BFD only runs between SD-WAN TLOCs."
+          }
+        },
+        {
+          "id": "23.4-q04",
+          "source": "encor_v1_2_generated",
+          "question": "Which two statements accurately describe limitations or architectural trade-offs of Cisco Catalyst SD-WAN? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "SD-WAN cannot overcome severe physical ISP congestion or broken last-mile underlay circuits.",
+            "B": "IPsec encryption and BFD probing add header overhead, reducing effective MTU and consuming WAN Edge CPU/crypto capacity.",
+            "C": "SD-WAN requires MPLS circuits on at least one transport at every branch.",
+            "D": "Enabling Direct Internet Access (DIA) eliminates the need for branch firewall or DNS security controls.",
+            "E": "Centralized Data Policies cannot be used to steer traffic between different transport colors."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Because SD-WAN is an overlay, absolute throughput and reliability remain bounded by the underlying ISP circuits. Additionally, IPsec encapsulation and continuous BFD probes introduce header overhead (lowering effective MTU) and require crypto/CPU resources on WAN Edges.",
+          "why_others_fail": {
+            "C": "SD-WAN is transport-agnostic and can run purely over dual Internet or LTE/5G circuits without MPLS.",
+            "D": "Enabling DIA exposes branches directly to the Internet, increasing the need for embedded NGFW/IPS or cloud SSE (Umbrella) security.",
+            "E": "Steering traffic across transport colors based on SLA or application policies is the core function of Centralized Data Policies (AAR)."
+          }
+        },
+        {
+          "id": "23.4-q05",
+          "source": "encor_v1_2_generated",
+          "question": "A branch WAN Edge router has both an `mpls` TLOC and a `biz-internet` TLOC. Voice traffic (DSCP 46) is configured with an Application-Aware Routing (AAR) SLA Class requiring loss < 1%, latency < 150 ms, and jitter < 30 ms. What mechanism measures these metrics to trigger failover during a brownout?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "SNMPv3 traps sent from vManage every 60 seconds",
+            "B": "BFD probes running inside each IPsec data-plane tunnel between WAN Edges",
+            "C": "OMP keepalive timers between the WAN Edge and vBond",
+            "D": "HTTP/HTTPS vQoE probes sent to the vSmart controller"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "WAN Edges run BFD inside every IPsec tunnel to continuously measure packet loss, latency, and jitter. When a tunnel breaches the AAR SLA Class thresholds, the WAN Edge shifts matching traffic to a compliant tunnel.",
+          "why_others_fail": {
+            "A": "SNMPv3 traps are used for management alerting, not sub-second AAR tunnel SLA measurement.",
+            "C": "OMP runs between WAN Edges and vSmart (not vBond) and carries routing/TLOC state, not data-plane loss/jitter measurements.",
+            "D": "HTTP/HTTPS vQoE probes are used by Cloud OnRamp for SaaS to measure SaaS reachability, not tunnel-level BFD SLAs."
+          }
+        },
+        {
+          "id": "23.4-q06",
+          "source": "encor_v1_2_generated",
+          "question": "Which statement accurately distinguishes Cisco SD-WAN Centralized Control Policy from Localized Policy?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Centralized Control Policy runs on vSmart to manipulate OMP routes and TLOCs, whereas Localized Policy runs on WAN Edges for local QoS queuing and LAN-side route filtering.",
+            "B": "Localized Policy runs on vBond to assign X.509 certificates, whereas Centralized Control Policy configures interface-level QoS shaping.",
+            "C": "Centralized Control Policy is required for every branch to run OSPF on VPN 0, whereas Localized Policy disables BFD.",
+            "D": "Both Centralized Control Policy and Localized Policy are executed exclusively on vManage."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Centralized Control Policy is enforced on vSmart to shape OMP route/TLOC advertisements (e.g., hub-and-spoke or service chaining). Localized Policy is pushed to individual WAN Edges for local QoS, ACLs, and LAN routing control.",
+          "why_others_fail": {
+            "B": "vBond handles onboarding and NAT traversal, not Localized Policy; interface QoS shaping is a Localized Policy function.",
+            "C": "VPN 0 is the transport VPN and does not use Localized Policy to disable BFD.",
+            "D": "vManage is used to author and push policies, but vSmart executes Centralized Control Policies and WAN Edges execute Localized Policies."
+          }
+        }
+      ],
+      "practical": null
+    }
+  ]
+}

@@ -1,0 +1,1116 @@
+{
+  "chapter_id": "7",
+  "part": "Part III — Routing",
+  "title": "EIGRP",
+  "page_range": {
+    "book": "154-169",
+    "pdf": "207-222"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.2.a Compare routing concepts of EIGRP and OSPF"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter6_EIGRP.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "7.1",
+      "title": "EIGRP Fundamentals & DUAL",
+      "page_range": {
+        "book": "156-160",
+        "pdf": "209-213"
+      },
+      "exam_domain": "3.2.a Compare routing concepts of EIGRP and OSPF",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Autonomous Systems & Named vs. Classic Mode",
+        "EIGRP Terminology (FD, RD/AD, Successor, Feasible Successor, Feasibility Condition)",
+        "Topology Table & EIGRP Neighbor Requirements (ASN, K-values, Subnet, Auth)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Mountain Rescue Relays with Pre-Approved Escape Trails",
+          "story": "Picture a chain of alpine ranger stations trying to reach Base Camp at the bottom of a valley. Each ranger asks adjacent stations, 'How far is Base Camp from your door?' That neighbor's answer is the Reported Distance (RD). Adding the trail distance to reach that neighbor gives the total hike time, and the best total time recorded since the trail was last lost is the ranger's Feasible Distance (FD), with that best neighbor named the Successor.\n\nTo switch instantly to a backup trail without risking a circular climb back up the mountain, the ranger enforces one golden safety check—the Feasibility Condition: only pre-approve a neighbor as a Feasible Successor if that neighbor's own distance to Base Camp (RD) is strictly shorter than the ranger's best historical total distance (FD). Because the backup neighbor is already closer to the valley floor than you ever were, stepping onto their trail can never lead you in a circle uphill."
+        },
+        "what_it_is": "EIGRP (RFC 7868) is an Enhanced Distance Vector routing protocol built around the Diffusing Update Algorithm (DUAL). It organizes peers into Autonomous Systems configured in Classic or Named Mode, guarantees loop-free topology table calculation via Feasible Distance, Reported Distance, and the Feasibility Condition, and maintains reliable neighbor adjacencies over IP Protocol 88.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Best FD = 30720)\"] -->|\"Successor Path (Link Cost 5120)\"| R2[\"R2 (RD = 25600)\"]\n    R2 -->|\"Total Metric = 30720 (Installed in RIB)\"| DST[\"10.10.1.0/24\"]\n    R1 -.->|\"Feasible Successor (Link Cost 25600)\"| R3[\"R3 (RD = 28160 / Less Than FD 30720)\"]\n    R3 -.->|\"Total Metric = 53760 (Backup in Topology Table)\"| DST",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### EIGRP Architecture, Autonomous Systems, and Transport\n\n**Enhanced Interior Gateway Routing Protocol (EIGRP)** (RFC 7868) is an advanced distance-vector routing protocol powered by the **Diffusing Update Algorithm (DUAL)**. Unlike OSPF, EIGRP does not build a link-state database or run SPF; instead, it exchanges topology vectors with directly adjacent neighbors inside the same **Autonomous System (AS)** (1–65535) over **IP Protocol 88** using multicast address **`224.0.0.10`** (`ff02::a` for IPv6).\n\nTo guarantee lossless delivery of Updates, Queries, and Replies without TCP overhead, EIGRP uses its own **Reliable Transport Protocol (RTP)**:\n- **Reliable Packets** (require explicit `ACK`): **Update**, **Query**, **Reply**, **SIA-Query**, **SIA-Reply**.\n- **Unreliable Packets** (no `ACK` required): **Hello**, **ACK** (a Hello with a non-zero acknowledgment number).\n\n#### Router ID Selection and Neighbor Adjacency Requirements\nEach EIGRP router selects a 32-bit **Router ID** (to prevent external route loops and identify SIA/DUAL originators) in strict order:\n1. Manually configured `eigrp router-id <A.B.C.D>`\n2. Highest IPv4 address on any `up/up` **Loopback** interface\n3. Highest IPv4 address on any `up/up` **non-Loopback** interface\n\nFor two routers to form an EIGRP adjacency, they **must** match on:\n- **Autonomous System Number** (must be identical).\n- **K-Values (Metric Weights)** (default `K1=1, K2=0, K3=1, K4=0, K5=0`; `K6=0` in Named Mode).\n- **Primary Subnet** (source IP of the Hello must fall in the neighbor's primary interface subnet).\n- **Authentication** (if configured—MD5 in Classic Mode, or MD5 / **HMAC-SHA-256** in Named Mode).\n- **Not Passive:** Neither side may have `passive-interface` enabled on the shared link.\n\n> **Key Distinction from OSPF:** EIGRP **Hello and Hold timers do NOT need to match** for an adjacency to form!\n\n---\n\n### DUAL Terminology and the Topology Table\n\nDUAL guarantees **100% loop-free routing** at all times—even during transient link failures—by maintaining four core concepts:\n- **Reported Distance (RD) / Advertised Distance (AD):** The neighbor's own best metric to reach the destination prefix.\n- **Feasible Distance (FD):** The local router's best **historical** (lowest) metric to reach the prefix since the last transition out of Active state (calculated as `RD + local link cost`).\n- **Successor:** The neighbor offering the lowest total metric (`FD`) to the destination; installed in the RIB.\n- **Feasible Successor (FS):** A backup neighbor whose path is mathematically proven loop-free because it satisfies the **Feasibility Condition**:\n  $$\\text{RD}_{\\text{backup}} < \\text{FD}_{\\text{current}}$$\n  *(Strictly less than—equal to `FD` fails the Feasibility Condition!)*\n\n---\n\n### Classic Mode vs. Named Mode Configuration\n\n**EIGRP Named Mode** (`router eigrp <NAME>`) unifies IPv4, IPv6, VRF instances, 64-bit Wide Metrics, and HMAC-SHA-256 authentication under a single hierarchical configuration:\n\n```ios\n! === EIGRP Named Mode with HMAC-SHA-256 Auth & Passive Default ===\nR1(config)# router eigrp CORP_NET\nR1(config-router)#  address-family ipv4 unicast autonomous-system 100\nR1(config-router-af)#   eigrp router-id 1.1.1.1\nR1(config-router-af)#   network 10.0.0.0\nR1(config-router-af)#   af-interface default\nR1(config-router-af-interface)#    passive-interface\nR1(config-router-af-interface)#   exit-af-interface\nR1(config-router-af)#   af-interface GigabitEthernet0/0\nR1(config-router-af-interface)#    no passive-interface\nR1(config-router-af-interface)#    authentication mode hmac-sha-256 StrongKey99\nR1(config-router-af-interface)#   exit-af-interface\nR1(config-router-af)#   topology base\nR1(config-router-af-topology)#    maximum-paths 4\nR1(config-router-af-topology)#   exit-af-topology\n```\n\n---\n\n### Verifying Neighbors and the DUAL Topology Table\n\n```ios\nR1# show ip eigrp neighbors\nEIGRP-IPv4 VR(CORP_NET) Address-Family Neighbors for AS(100)\nH   Address                 Interface              Hold Uptime   SRTT   RTO  Q  Seq\n                                                   (sec)         (ms)       Cnt Num\n1   10.1.12.2               Gi0/0                    12 00:18:45   14   100  0  42\n0   10.1.13.3               Gi0/1                    11 00:18:40   18   108  0  39\n```\n**Neighbor Field Interpretation:**\n- **`Hold (sec)`**: Counts down from 15s (resetting every 5s upon receiving a Hello). If it hits `0`, the neighbor is declared dead.\n- **`SRTT` / `RTO`**: Smooth Round-Trip Time (ms) and Retransmission Timeout used by RTP for unicast retries.\n- **`Q Cnt`**: Number of queued reliable packets waiting for `ACK`. A persistently non-zero `Q Cnt` indicates packet loss or unidirectional link failure.\n\n```ios\nR1# show ip eigrp topology\nEIGRP-IPv4 VR(CORP_NET) Topology Table for AS(100)/ID(1.1.1.1)\nCodes: P - Passive, A - Active, U - Update, Q - Query, R - Reply,\n       r - reply Status, s - sia Status\n\nP 10.50.0.0/24, 1 successors, FD is 1310720\n        via 10.1.12.2 (1310720/655360), GigabitEthernet0/0\n        via 10.1.13.3 (1966080/1310720), GigabitEthernet0/1\n```\n**Topology Table Interpretation:**\n- **`P` (Passive)**: Healthy, converged state (**Active `A`** means DUAL is actively querying neighbors!).\n- **`1 successors, FD is 1310720`**: `10.1.12.2` is the Successor (`1310720` = local metric, `655360` = neighbor's RD).\n- **`via 10.1.13.3 (1966080/1310720)`**: `10.1.13.3` has `RD = 1310720`. Because `1310720` is **not strictly less than** `FD = 1310720` (`RD == FD`), `10.1.13.3` is **not** a Feasible Successor! (To see non-FS backup paths when they are hidden from standard output, run `show ip eigrp topology all-links`.)\n\n---\n\n### Classic Mode vs. Named Mode Configuration Comparison\n\nWhile Classic Mode (`router eigrp <AS>`) remains supported in IOS-XE, Cisco recommends **Named Mode** for all new deployments. Notice how Classic Mode splits IPv4, IPv6, and interface timers across separate configuration contexts, whereas Named Mode centralizes everything:\n\n```ios\n! === Classic Mode Equivalent (IPv4 Only) ===\nR1(config)# key chain EIGRP_KEYS\nR1(config-keychain)#  key 1\nR1(config-keychain-key)#   key-string StrongKey99\nR1(config-keychain-key)# exit\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip authentication mode eigrp 100 md5\nR1(config-if)#  ip authentication key-chain eigrp 100 EIGRP_KEYS\nR1(config-if)# exit\nR1(config)# router eigrp 100\nR1(config-router)#  eigrp router-id 1.1.1.1\nR1(config-router)#  network 10.0.0.0\nR1(config-router)#  passive-interface default\nR1(config-router)#  no passive-interface GigabitEthernet0/0\n```\n\n#### Inspecting EIGRP Interfaces and Packet Counters\nUse `show ip eigrp interfaces` and `show ip eigrp traffic` to confirm which interfaces are actively participating, their Hello intervals, and whether Queries or Retransmissions are spiking:\n\n```ios\nR1# show ip eigrp interfaces detail GigabitEthernet0/0\nEIGRP-IPv4 VR(CORP_NET) Address-Family Interfaces for AS(100)\n                              Xmit Queue   PeerQ        Mean   Pacing Time   Multicast    Pending\nInterface              Peers  Un/Reliable  Un/Reliable  SRTT   Un/Reliable   Flow Timer   Routes\nGi0/0                    1        0/0       0/0          14       0/0           50           0\n  Hello-interval is 5, Hold-time is 15\n  Split-horizon is enabled\n  Next xmit serial <none>\n  Packetized sent/expedited: 12/0\n  Hello's sent/expedited: 245/2\n  Un/reliable mcasts: 0/6  Un/reliable ucasts: 8/10\n  Mcast exceptions: 0  CR packets: 0  ACKs suppressed: 2\n  Retransmissions sent: 0  Out-of-sequence rcvd: 0\n  Topology-ids on interface - 0\n  Authentication mode is hmac-sha-256\n\nR1# show ip eigrp traffic\nEIGRP-IPv4 VR(CORP_NET) Address-Family Traffic Statistics for AS(100)\n  Hellos sent/received: 492 / 489\n  Updates sent/received: 14 / 12\n  Queries sent/received: 0 / 0\n  Replies sent/received: 0 / 0\n  Acks sent/received: 10 / 8\n  SIA-Queries sent/received: 0 / 0\n  SIA-Replies sent/received: 0 / 0\n```\n**Output Interpretation:** `Authentication mode is hmac-sha-256` confirms Named Mode SHA-256 is active; `Split-horizon is enabled` confirms loop suppression on `Gi0/0`; and `Queries sent/received: 0 / 0` with `Retransmissions sent: 0` proves a stable, lossless DUAL domain.",
+        "exam_traps": [
+          "The Feasibility Condition requires RD to be STRICTLY less than FD (RD < FD); if RD equals FD, the backup path is NOT a Feasible Successor and is excluded from instant failover.",
+          "In `show ip eigrp topology`, `P` (Passive) is the healthy converged state, whereas `A` (Active) indicates DUAL lost its Successor without a Feasible Successor and is sending Queries.",
+          "EIGRP Hello and Hold timers do NOT have to match between neighbors—unlike OSPF, where mismatched Hello/Dead intervals prevent adjacency.",
+          "`show ip eigrp topology` only displays Successors and Feasible Successors; you must run `show ip eigrp topology all-links` to see non-feasible paths.",
+          "A persistently non-zero `Q Cnt` in `show ip eigrp neighbors` indicates RTP reliable packets (Update/Query/Reply) are not being acknowledged—often due to MTU or unidirectional link issues."
+        ],
+        "key_takeaways": [
+          "EIGRP runs over IP protocol 88 (`224.0.0.10` / `ff02::a`) using RTP for reliable Updates, Queries, and Replies, and unreliable Hellos/ACKs.",
+          "Neighbor adjacencies require matching AS number, K-values, primary subnet, authentication, and non-passive interfaces.",
+          "DUAL selects the lowest-metric Successor and pre-qualifies loop-free Feasible Successors whose Reported Distance is strictly less than the current Feasible Distance (RD < FD).",
+          "EIGRP Named Mode (`router eigrp <NAME>`) unifies IPv4/IPv6/VRF configuration, enables 64-bit Wide Metrics, and adds HMAC-SHA-256 authentication.",
+          "Use `show ip eigrp neighbors` to inspect `Q Cnt` and `Hold` timers, and `show ip eigrp topology [all-links]` to verify Passive state, FD, and RD."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "7.1-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Which table is used by EIGRP to store all routes that are learned from EIGRP neighbors?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the routing table",
+            "B": "the neighbor table",
+            "C": "the topology table",
+            "D": "the adjacency table"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "EIGRP stores all learned prefixes, metrics (FD and RD), Successors, and Feasible Successors received from neighbors inside the EIGRP Topology Table (`show ip eigrp topology`).",
+          "why_others_fail": {
+            "A": "The IP routing table (RIB) stores only the winning best paths (Successors) installed across all routing protocols, not backup EIGRP Feasible Successors or non-feasible paths.",
+            "B": "The EIGRP neighbor table (`show ip eigrp neighbors`) tracks directly attached EIGRP peers, timers, and sequence numbers—not learned network prefixes.",
+            "D": "The CEF adjacency table stores pre-built Layer 2 MAC rewrite headers for resolved next hops, not EIGRP topology prefixes."
+          }
+        },
+        {
+          "id": "7.1-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "Which multicast address does an EIGRP-enabled router use to send query packets?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "224.0.0.10",
+            "B": "224.0.0.9",
+            "C": "224.0.0.12",
+            "D": "224.0.0.5"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EIGRP reserves IPv4 multicast address `224.0.0.10` (`FF02::A` in IPv6) for sending Hello, Update, Query, and Reply packets on multi-access segments.",
+          "why_others_fail": {
+            "B": "`224.0.0.9` is the multicast address reserved for RIPv2 routing updates.",
+            "C": "`224.0.0.12` is used by DHCP Server/Relay Agent discovery.",
+            "D": "`224.0.0.5` is the OSPF AllSPFRouters multicast address."
+          }
+        },
+        {
+          "id": "7.1-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "When are EIGRP update packets sent?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "only when necessary",
+            "B": "when learned routes age out",
+            "C": "every 5 seconds via multicast",
+            "D": "every 30 seconds via broadcast"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EIGRP sends bounded, incremental `Update` packets via Reliable Transport Protocol (RTP) only when a topology change occurs or a new neighbor adjacency forms—never on periodic timers.",
+          "why_others_fail": {
+            "B": "EIGRP routes do not expire on an aging timer like RIP; neighbor liveness is monitored via lightweight periodic `Hello` packets and Hold timers.",
+            "C": "Every 5 seconds is the default EIGRP `Hello` interval on high-speed links, not an `Update` interval.",
+            "D": "30-second periodic broadcasts characterize legacy RIPv1/classful Distance Vector behavior, not EIGRP."
+          }
+        },
+        {
+          "id": "7.1-mcq-4",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. What does the value 2816 represent in the output display?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod07_01_2020-12-17_230409.jpg",
+          "code_block": null,
+          "options": {
+            "A": "feasible distance",
+            "B": "shortest distance",
+            "C": "reported distance",
+            "D": "administrative distance"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In `show ip eigrp topology` output `via 192.168.1.6 (2170112/2816)`, the first number (`2170112`) is the local router's Feasible Distance (FD), and the second number (`2816`) is the neighbor's Reported Distance (RD)—the neighbor's own distance to `172.16.0.64/26`.",
+          "why_others_fail": {
+            "A": "The Feasible Distance is the first value (`2170112`), representing total local cost through `192.168.1.6`, whereas `2816` is the second value (RD).",
+            "B": "'Shortest distance' is not an EIGRP metric term displayed in the topology table.",
+            "D": "Administrative Distance (`90` for internal EIGRP, `170` for external EIGRP) is shown in `show ip route`, not inside the `(FD/RD)` tuple."
+          }
+        },
+        {
+          "id": "7.1-mcq-5",
+          "source": "encor_v8_quiz",
+          "question": "Which algorithm does the EIGRP routing protocol use?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Bellman-Ford",
+            "B": "RSA",
+            "C": "Dijkstra",
+            "D": "DUAL"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "EIGRP is powered by the Diffusing Update Algorithm (DUAL), which guarantees loop-free convergence via Feasible Successors and bounded Active Query/Reply diffusion.",
+          "why_others_fail": {
+            "A": "Bellman-Ford is the classic distance-vector algorithm used by RIP, not EIGRP.",
+            "B": "RSA is an asymmetric public-key cryptographic algorithm used for digital signatures and key exchange, not routing.",
+            "C": "Dijkstra's Shortest Path First (SPF) algorithm is used by Link-State routing protocols such as OSPF and IS-IS."
+          }
+        },
+        {
+          "id": "7.1-mcq-6",
+          "source": "encor_v8_quiz",
+          "question": "Which two factors does an EIGRP router use to determine that a route to a remote network meets the feasible condition and is therefore loop-free? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the successor route on a neighbor router",
+            "B": "the feasible successor route on the remote router",
+            "C": "the reported distance on a neighbor router",
+            "D": "the administrative distance on the remote router",
+            "E": "the feasible distance on the local router"
+          },
+          "correct_options": [
+            "C",
+            "E"
+          ],
+          "why_correct": "DUAL's Feasibility Condition (FC) guarantees loop freedom by comparing the neighbor's Reported Distance (RD) against the local router's current Feasible Distance (FD): a path is loop-free if `RD < FD`.",
+          "why_others_fail": {
+            "A": "A router evaluates the numerical Reported Distance advertised by a neighbor, not which internal route the neighbor designates as its Successor.",
+            "B": "The remote router does not advertise its own backup Feasible Successors to peers; each router computes its own FC locally from neighbor RDs.",
+            "D": "Administrative Distance is strictly local to each router and is never exchanged in EIGRP Updates or used in the Feasibility Condition."
+          }
+        },
+        {
+          "id": "7.1-mcq-7",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. R2 has two possible paths to the 192.168.10.4 network. What would make the alternate route meet the feasibility condition?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod07_02_2020-12-17_230541.jpg",
+          "code_block": null,
+          "options": {
+            "A": "a reported distance less than 3523840",
+            "B": "a reported distance greater than 41024000",
+            "C": "a feasible distance greater than 41024000",
+            "D": "an administrative distance less than 170"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "As shown in R2's topology output, the current Feasible Distance (FD) to `192.168.10.4/30` is `3523840`. To pass DUAL's strict Feasibility Condition (`RD < FD`), the alternate path via `172.16.3.1` must have a Reported Distance strictly less than `3523840`.",
+          "why_others_fail": {
+            "B": "Having a Reported Distance greater than `41024000` (the total metric via `Serial0/0/0`) violates `RD < 3523840` and fails the Feasibility Condition.",
+            "C": "A higher Feasible Distance (`> 41024000`) makes the alternate path even worse and has nothing to do with qualifying RD against the current best FD (`3523840`).",
+            "D": "Administrative Distance (such as `170` for external EIGRP) is never evaluated by the Feasibility Condition."
+          }
+        },
+        {
+          "id": "7.1-mcq-8",
+          "source": "encor_v8_dikta",
+          "question": "EIGRP uses the protocol number _______ to identify its packets.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "87",
+            "B": "88",
+            "C": "89",
+            "D": "90"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "EIGRP encapsulates its packets directly inside IPv4 (and IPv6) headers using IANA IP Protocol Number `88`.",
+          "why_others_fail": {
+            "A": "Protocol number `87` is reserved for TCF (a historical routing protocol), not EIGRP.",
+            "C": "Protocol number `89` is reserved for OSPF, not EIGRP.",
+            "D": "Protocol number `90` is assigned to Sprite-RPC, not EIGRP."
+          }
+        },
+        {
+          "id": "7.1-mcq-9",
+          "source": "encor_v8_dikta",
+          "question": "EIGRP uses _______ packet types for inter-router communication.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "three",
+            "B": "four",
+            "C": "five",
+            "D": "six",
+            "E": "seven"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Classic EIGRP defines five core packet types for neighbor discovery and DUAL operation: Hello, Update, Query, Reply, and Request (with ACK carried as a Hello with non-zero acknowledgment number; RFC 7868 / modern IOS also includes SIA-Query and SIA-Reply subtypes).",
+          "why_others_fail": {
+            "A": "Three packet types omits Query/Reply or Update/Request mechanisms needed by DUAL.",
+            "B": "Four packet types misses the Request packet type defined in EIGRP's core five-type specification.",
+            "D": "Six is not the standard count of core EIGRP packet types cited by Cisco's EIGRP specification.",
+            "E": "Seven is not the standard count of core EIGRP packet types."
+          }
+        },
+        {
+          "id": "7.1-mcq-10",
+          "source": "encor_v8_dikta",
+          "question": "What is an EIGRP successor?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The next-hop router for the path with the lowest path metric for a destination prefix",
+            "B": "The path with the lowest metric for a destination prefix",
+            "C": "The router selected to maintain the EIGRP adjacencies for a broadcast network",
+            "D": "A route that satisfies the feasibility condition where the reported distance is less than the feasible distance"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "An EIGRP Successor is the next-hop router providing the loop-free path with the lowest calculated total metric (FD) to a destination network; this route is installed in the RIB.",
+          "why_others_fail": {
+            "B": "Cisco strictly defines the 'Successor' as the neighboring *next-hop router* itself (while 'successor route' refers to the path).",
+            "C": "Electing a Designated Router (DR) on broadcast segments is an OSPF/IS-IS concept; EIGRP does not elect DRs.",
+            "D": "A backup neighbor satisfying `RD < FD` is a *Feasible Successor*, not the active Successor."
+          }
+        },
+        {
+          "id": "7.1-mcq-11",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following attributes does the EIGRP topology table contain? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "destination network prefix",
+            "B": "hop count",
+            "C": "total path delay",
+            "D": "maximum path bandwidth",
+            "E": "list of EIGRP neighbors"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C",
+            "E"
+          ],
+          "why_correct": "The EIGRP Topology Table stores destination network prefixes, associated path vector attributes (including hop count, minimum path bandwidth, and cumulative/total path delay), and the next-hop EIGRP neighbor list for each entry.",
+          "why_others_fail": {
+            "D": "EIGRP tracks the *minimum* (bottleneck) path bandwidth along the route to calculate the metric—never the maximum bandwidth."
+          }
+        },
+        {
+          "id": "7.1-mcq-12",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following destination addresses does EIGRP use when feasible? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IP address 224.0.0.9",
+            "B": "IP address 224.0.0.10",
+            "C": "IP address 224.0.0.8",
+            "D": "MAC address 01:00:5E:00:00:0A",
+            "E": "MAC address 0C:15:C0:00:00:01"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "EIGRP transmits multicast control packets to IPv4 `224.0.0.10`, which maps directly at Layer 2 to Ethernet multicast MAC address `01:00:5E:00:00:0A` (derived from the lower 23 bits of `224.0.0.10`).",
+          "why_others_fail": {
+            "A": "`224.0.0.9` is the IPv4 multicast address for RIPv2, not EIGRP.",
+            "C": "`224.0.0.8` is an unassigned/reserved link-local multicast address not used by EIGRP.",
+            "E": "`0C:15:C0:00:00:01` is not a valid IPv4-mapped `01:00:5E` multicast MAC address."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "7.1-lab-1",
+          "title": "Deploy EIGRP Named Mode and Inspect DUAL Successor & Feasible Successor State",
+          "difficulty": "Intermediate",
+          "scenario": "Configure EIGRP Named Mode (`CORE`) using Autonomous System `100` across routers R1, R2, and R3 so R1 learns `10.99.0.0/24` via primary Successor R2 (`Gi0/0`) and pre-qualifies R3 (`Gi0/1`, configured with higher delay) as a loop-free Feasible Successor in the topology table.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (RID 1.1.1.1 / AS 100)\"] -->|\"Gi0/0 (10.1.12.0/30)\"| R2[\"R2 (RID 2.2.2.2 -> 10.99.0.0/24)\"]\n    R1 -->|\"Gi0/1 (10.1.13.0/30, Delay 500 us)\"| R3[\"R3 (RID 3.3.3.3 -> 10.99.0.0/24)\"]\n    R2 <-->|\"Gi0/1 (10.1.23.0/30)\"| R3",
+          "task_requirements": [
+            "Enable EIGRP Named Mode `router eigrp CORE` with `address-family ipv4 unicast autonomous-system 100` on R1, R2, and R3.",
+            "Assign explicit `eigrp router-id` (`1.1.1.1`, `2.2.2.2`, `3.3.3.3`) under `address-family ipv4 unicast`.",
+            "Advertise all point-to-point transit subnets and R2's Loopback `10.99.0.1/24` (`network` statements).",
+            "Set `delay 50` (500 microseconds) on R1's `Gi0/1` toward R3 so R2 wins as Successor while R3 satisfies `RD < FD` as a Feasible Successor.",
+            "Verify neighbor adjacencies, RIB installation, and both Successor + Feasible Successor entries in `show ip eigrp topology`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1",
+              "interface GigabitEthernet0/1",
+              " delay 50",
+              "router eigrp CORE",
+              " address-family ipv4 unicast autonomous-system 100",
+              "  eigrp router-id 1.1.1.1",
+              "  network 10.1.12.0 0.0.0.3",
+              "  network 10.1.13.0 0.0.0.3",
+              "! On R2",
+              "router eigrp CORE",
+              " address-family ipv4 unicast autonomous-system 100",
+              "  eigrp router-id 2.2.2.2",
+              "  network 10.1.12.0 0.0.0.3",
+              "  network 10.1.23.0 0.0.0.3",
+              "  network 10.99.0.0 0.0.0.255",
+              "! On R3",
+              "router eigrp CORE",
+              " address-family ipv4 unicast autonomous-system 100",
+              "  eigrp router-id 3.3.3.3",
+              "  network 10.1.13.0 0.0.0.3",
+              "  network 10.1.23.0 0.0.0.3"
+            ],
+            "required_syntax_elements": [
+              "router eigrp CORE",
+              "address-family ipv4 unicast autonomous-system 100",
+              "eigrp router-id",
+              "network 10.99.0.0 0.0.0.255",
+              "delay 50"
+            ],
+            "verification_commands": [
+              "show ip eigrp neighbors",
+              "show ip eigrp topology 10.99.0.0/24",
+              "show ip route eigrp"
+            ],
+            "common_mistakes_to_penalize": [
+              "Mixing `router eigrp 100` (Classic) syntax inside Named Mode instead of `address-family ipv4 unicast autonomous-system 100`.",
+              "Using wrong wildcard masks on `/30` links (`0.0.0.3`).",
+              "Configuring `delay` on R3's LAN/loopback instead of R1's link to R3, inflating R3's Reported Distance and failing the Feasibility Condition."
+            ],
+            "grading_instructions": "Confirm `show ip eigrp neighbors` lists R2 and R3, `show ip route eigrp` installs `10.99.0.0/24` via R2, and `show ip eigrp topology 10.99.0.0/24` displays `1 successors` with R3 listed directly below as a Feasible Successor."
+          }
+        },
+        {
+          "id": "7.1-lab-2",
+          "title": "Harden EIGRP Named Mode with HMAC-SHA-256 Auth & Passive Interfaces",
+          "difficulty": "Intermediate",
+          "scenario": "Secure an EIGRP Named Mode `AS 200` link between R1 and R2 (`Gi0/0`) using HMAC-SHA-256 authentication, and protect R1's user-facing LAN interface (`Gi0/1`, `10.1.50.0/24`) with `passive-interface` so the subnet is still advertised while unauthorized devices cannot form EIGRP adjacencies.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.1.50.10/24)\"] -->|\"Gi0/1 (passive-interface)\"| R1[\"R1 (EIGRP Named AS 200)\"]\n    R1 -->|\"Gi0/0 (HMAC-SHA-256 Auth)\"| R2[\"R2 (EIGRP Named AS 200)\"]",
+          "task_requirements": [
+            "On R1 and R2 under `router eigrp ENTERPRISE` -> `address-family ipv4 unicast autonomous-system 200`, configure `af-interface GigabitEthernet0/0` with `authentication mode hmac-sha-256 EIGRP_SECRET_200`.",
+            "On R1, set `af-interface GigabitEthernet0/1` to `passive-interface` while still advertising `10.1.50.0/24` via `network`.",
+            "Verify `Gi0/0` maintains `UP` EIGRP adjacency with HMAC-SHA-256 and `10.1.50.0/24` appears in R2's EIGRP routing table."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1",
+              "router eigrp ENTERPRISE",
+              " address-family ipv4 unicast autonomous-system 200",
+              "  network 10.1.12.0 0.0.0.3",
+              "  network 10.1.50.0 0.0.0.255",
+              "  af-interface GigabitEthernet0/0",
+              "   authentication mode hmac-sha-256 EIGRP_SECRET_200",
+              "  exit-af-interface",
+              "  af-interface GigabitEthernet0/1",
+              "   passive-interface",
+              "! On R2",
+              "router eigrp ENTERPRISE",
+              " address-family ipv4 unicast autonomous-system 200",
+              "  network 10.1.12.0 0.0.0.3",
+              "  af-interface GigabitEthernet0/0",
+              "   authentication mode hmac-sha-256 EIGRP_SECRET_200"
+            ],
+            "required_syntax_elements": [
+              "af-interface GigabitEthernet0/0",
+              "authentication mode hmac-sha-256",
+              "af-interface GigabitEthernet0/1",
+              "passive-interface"
+            ],
+            "verification_commands": [
+              "show ip eigrp neighbors",
+              "show ip eigrp interfaces detail Gi0/1",
+              "show ip route eigrp"
+            ],
+            "common_mistakes_to_penalize": [
+              "Attempting to configure `authentication mode hmac-sha-256` in Classic EIGRP mode (only supported in Named Mode `af-interface`).",
+              "Removing `network 10.1.50.0 0.0.0.255` instead of using `passive-interface`, which stops advertising the user subnet altogether.",
+              "Mismatched pre-shared secret string between R1 and R2."
+            ],
+            "grading_instructions": "Verify `show ip eigrp neighbors` shows an active adjacency across `Gi0/0`, `show ip eigrp interfaces detail` shows `Gi0/1` as `Passive`, and R2 learns `10.1.50.0/24` via EIGRP."
+          }
+        }
+      ]
+    },
+    {
+      "id": "7.2",
+      "title": "Path Metric Calculation & Load Balancing",
+      "page_range": {
+        "book": "160-163",
+        "pdf": "213-216"
+      },
+      "exam_domain": "3.2.a EIGRP Metrics & Load Balancing",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Classic Metrics vs. Wide Metrics (64-bit / RIB Scale 65535)",
+        "Metric Backward Compatibility",
+        "ECMP & Unequal-Cost Load Balancing (Variance)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "An Old 100-MPH Speedometer on a Bullet-Train Track",
+          "story": "Imagine measuring train speeds using an antique dashboard speedometer capped at 100 mph: a commuter rail at 100 mph, a bullet train at 200 mph, and a maglev at 400 mph all peg the needle at '100,' making them indistinguishable when picking the fastest route. EIGRP Classic Metrics suffer that exact ceiling at 10 Gbps links. Wide Metrics swap in a high-precision digital telemetry computer measuring latency in picoseconds so modern 40G, 100G, and 400G links stay cleanly differentiated.\n\nMeanwhile, Variance acts like a fleet dispatcher's tolerance rule: if the fastest highway takes 30 minutes and management allows a 2x Variance, any pre-verified loop-free secondary highway under 60 minutes can also carry delivery vans—getting proportionally fewer shipments based on its slower travel time."
+        },
+        "what_it_is": "EIGRP computes path optimality using a composite metric dominated by minimum path bandwidth and cumulative delay. While Classic Mode uses 32-bit metrics that saturate above 10 Gbps, Named Mode introduces 64-bit Wide Metrics scaled by 65,536 with picosecond delay resolution and RIB scaling (`rib-scale`) for backward compatibility, alongside ECMP and `variance`-based unequal-cost load balancing.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (variance 2 / Best FD = 30720)\"] -->|\"Primary Successor: FD 30720 (Traffic Weight 2)\"| R2[\"R2 (10G Link / Delay in Picoseconds)\"]\n    R1 -->|\"Feasible Successor: FD 53760 (RD 28160 Less Than 30720 / FD Less Than 61440)\"| R3[\"R3 (1G Link / Traffic Weight 1)\"]\n    R2 --> DST[\"10.20.0.0/24\"]\n    R3 --> DST",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Classic Metrics vs. 64-Bit Wide Metrics\n\nEIGRP computes path desirability using a composite metric driven by **Minimum Bandwidth** along the path and **Cumulative Delay** across every outbound interface (plus optional Load `K2`, Reliability `K4`, and MTU/Jitter/Energy `K6`).\n\n#### 1. Classic Metric Formula (32-Bit)\nUsed by Classic Mode (`router eigrp <AS>`) with default weights **`K1=1, K2=0, K3=1, K4=0, K5=0`**:\n$$\\text{Classic Metric} = 256 \\times \\left( \\frac{10^7}{\\text{Min BW (kbps)}} + \\sum \\frac{\\text{Delay (}\\mu\\text{s)}}{10} \\right)$$\n- **The 10 Gbps Ceiling Problem:** Because `10^7 / 10,000,000 kbps = 1`, Classic Mode cannot distinguish between a **10 Gbps**, **40 Gbps**, and **100 Gbps** interface—they all yield a bandwidth term of `1` (integer truncation), causing suboptimal path selection on high-speed cores.\n\n#### 2. Wide Metrics Formula (64-Bit — Named Mode Default)\nEIGRP Named Mode introduces **64-bit Wide Metrics** (default `K1=1, K2=0, K3=1, K4=0, K5=0, K6=0`) with **picosecond** delay resolution and **65,536** (`2^16`) scaling:\n- **Throughput (Bandwidth term):** $\\text{Throughput} = \\frac{K_1 \\times 65536 \\times 10^7}{\\text{Min BW (kbps)}}$\n- **Latency (Delay term):** $\\text{Latency} = \\frac{K_3 \\times 65536 \\times \\sum \\text{Delay (ps)}}{10^6}$\n- **Composite Wide Metric:** $\\text{Wide Metric} = \\text{Throughput} + \\text{Latency}$ (scales accurately up to **655 Tbps**!).\n\n#### 3. Metric Backward Compatibility (`metric rib-scale`)\nBecause the IPv4/IPv6 RIB still stores a **32-bit** metric (`max 4,294,967,295`), Named Mode divides the 64-bit Wide Metric by **`metric rib-scale`** (default **`128`**) before installing it into the RIB (`show ip route`), while keeping the full 64-bit value in `show ip eigrp topology`.\n- **Interoperability with Classic Routers:** Named Mode and Classic Mode routers form adjacencies seamlessly! When a Named Mode router sends an Update to a Classic neighbor (or vice versa), IOS automatically converts between 64-bit Wide and 32-bit Classic metrics. Note that because Wide Metrics multiply by `65536` (vs `256` in Classic), a Named Mode router's raw topology values look roughly `256×` larger unless compared after `rib-scale 128`.\n\n| Attribute | EIGRP Classic Metrics | EIGRP Wide Metrics (Named Mode) |\n| :--- | :--- | :--- |\n| **Bit Width** | 32-bit | **64-bit** |\n| **Max Differentiated Speed** | 10 Gbps (`10^7` kbps) | **655 Tbps** |\n| **Delay Unit** | Tens of microseconds (`10 us`) | **Picoseconds** (`ps`) |\n| **Scaling Factor** | `256` | **`65536`** (`rib-scale 128` for RIB) |\n| **K-Values** | `K1`–`K5` | `K1`–`K6` (`K6` = Extended Attributes) |\n\n---\n\n### Tuning Bandwidth, Delay, and K-Values\n\n**Best Practice:** Always tune **`delay`** (rather than `bandwidth`) on interfaces when influencing EIGRP path selection, because changing `bandwidth` also alters QoS percentages and OSPF/interface utilization calculations. Note that in Named Mode, `delay` is still entered in tens of microseconds under `interface` (or `af-interface` isn't needed for delay; it's `delay <1-16777215>` on the interface).\n\n```ios\n! === Influence Path Selection via Interface Delay & Variance ===\nR1(config)# interface GigabitEthernet0/1\nR1(config-if)#  delay 100\nR1(config-if)# exit\nR1(config)# router eigrp CORP_NET\nR1(config-router)#  address-family ipv4 unicast autonomous-system 100\nR1(config-router-af)#   topology base\nR1(config-router-af-topology)#    variance 2\nR1(config-router-af-topology)#    maximum-paths 4\nR1(config-router-af-topology)#    traffic-share balanced\n```\n\n---\n\n### Equal-Cost and Unequal-Cost Load Balancing (`variance`)\n\nBy default, `variance` is **`1`** (ECMP only, up to `maximum-paths 4`). Setting `variance 2` instructs EIGRP to install any backup path in the RIB that meets **both**:\n1. **Feasible Successor Check:** `RD < FD` (prevents loops).\n2. **Variance Multiplier Check:** `Total Metric <= variance × FD`.\n\nThe router then sets `traffic share count` proportionally via **`traffic-share balanced`** (default). Alternatively, `traffic-share min across-interfaces` installs multiple paths in the RIB for fast failover but sends **all** traffic over the single lowest-metric Successor!\n\n#### Verification and Output Interpretation\n\n```ios\nR1# show ip route 10.60.0.0 255.255.255.0\nRouting entry for 10.60.0.0/24\n  Known via \"eigrp 100\", distance 90, metric 15360, type internal\n  Routing Descriptor Blocks:\n  * 10.1.12.2, from 10.1.12.2, 00:02:18, via GigabitEthernet0/0\n      Route metric is 15360, traffic share count is 80\n      Total delay is 20 microseconds, minimum bandwidth is 1000000 Kbit\n  * 10.1.13.3, from 10.1.13.3, 00:02:18, via GigabitEthernet0/1\n      Route metric is 20480, traffic share count is 60\n      Total delay is 120 microseconds, minimum bandwidth is 1000000 Kbit\n```\n\n**Field-by-Field Interpretation:**\n- **`metric 15360`** vs **`20480`**: Note that `15360` is the RIB-scaled metric (`Wide FD / 128`). Because `20480 <= 2 × 15360` (`30720`) **and** `10.1.13.3` is a Feasible Successor, both paths are installed.\n- **`traffic share count is 80` vs `60`**: Ratio `80:60` (`4:3`) equals the inverse ratio of `15360:20480` (`3:4`), sending 4 flows via `Gi0/0` for every 3 flows via `Gi0/1`.\n\n---\n\n### Worked Metric Calculation: Classic vs. Wide Metrics\n\nConsider a path from R1 to `10.60.0.0/24` traversing two **1 Gbps** (`1,000,000 kbps`, default delay `10 us` = `10,000,000 ps`) Ethernet links and terminating on a Loopback (`delay 5000 us`):\n\n1. **Classic Mode Calculation:**\n   - $\\text{Min BW} = 1,000,000\\text{ kbps} \\implies 10^7 / 1,000,000 = 10$\n   - $\\text{Sum Delay} = (10 + 10 + 5000)\\text{ }\\mu\\text{s} / 10 = 502$\n   - $\\text{Classic Metric} = 256 \\times (10 + 502) = 256 \\times 512 = 131,072$\n\n2. **Wide Metrics Calculation (Named Mode):**\n   - $\\text{Throughput} = \\frac{65536 \\times 10^7}{1,000,000} = 655,360$\n   - $\\text{Latency} = \\frac{65536 \\times (10 + 10 + 5000) \\times 10^6\\text{ ps}}{10^6} = 65536 \\times 5020 = 328,990,720$\n   - $\\text{64-bit Wide Metric} = 655,360 + 328,990,720 = 329,646,080$ (shown in `show ip eigrp topology`)\n   - **RIB-Scaled Metric (`rib-scale 128`):** $329,646,080 / 128 = 2,575,360$ (shown in `show ip route`)\n\nNotice how **10G vs 40G vs 100G** interfaces remain distinct in Wide Metrics:\n- **10 Gbps** (`10^7` kbps) $\\implies \\text{Throughput} = 65,536$\n- **40 Gbps** (`4 \\times 10^7` kbps) $\\implies \\text{Throughput} = 16,384$\n- **100 Gbps** (`10^8` kbps) $\\implies \\text{Throughput} = 6,553$\n\n#### Changing K-Values and Wide-Metric Scale\nIf you ever modify K-values (e.g., `metric weights 0 1 0 1 0 0` in topology/AF mode), remember that **K-values must match on every EIGRP neighbor** in the AS—a single K-value mismatch tears down the adjacency immediately (`K-value mismatch`).\n\n#### Checking Interface Bandwidth and Delay Values\nAlways verify the exact hardware `BW` and `DLY` values feeding EIGRP's formula with `show interfaces <intf>`:\n```ios\nR1# show interfaces GigabitEthernet0/0 | include BW\n  MTU 1500 bytes, BW 1000000 Kbit/sec, DLY 10 usec,\n```\nRemember that `delay` configured via `delay <tens-of-us>` is entered in **tens of microseconds** (e.g., `delay 10` = `100 usec`), whereas `show interfaces` displays the total in **microseconds** (`DLY 100 usec`).",
+        "exam_traps": [
+          "Classic EIGRP metrics cannot distinguish link speeds above 10 Gbps because `10^7 / 10,000,000 = 1`; Wide Metrics (64-bit) in Named Mode solve this with picosecond latency and 65,536 scaling.",
+          "Setting `variance 3` will NOT install a backup path if its Reported Distance (RD) is greater than or equal to the Successor's Feasible Distance (FD)—only Feasible Successors are eligible.",
+          "EIGRP Named Mode divides its 64-bit Wide Metric by `metric rib-scale` (default 128) before installing it into `show ip route`, so topology table FD and RIB metric values differ by a factor of 128.",
+          "Modifying interface `bandwidth` affects QoS and other protocols; always adjust interface `delay` instead when tuning EIGRP metrics.",
+          "`traffic-share min across-interfaces` places backup Feasible Successors into the RIB for fast convergence, but forwards 100% of traffic exclusively over the minimum-metric path."
+        ],
+        "key_takeaways": [
+          "Classic EIGRP uses 32-bit metrics (`256 * (10^7/minBW + sumDelay/10)`), whereas Named Mode uses 64-bit Wide Metrics (`65536` scale, picoseconds) supporting up to 655 Tbps.",
+          "Wide Metrics maintain backward compatibility with Classic Mode routers via automatic metric translation and `metric rib-scale 128` for the 32-bit RIB.",
+          "Always tune interface `delay` (not `bandwidth`) to steer EIGRP traffic cleanly without breaking QoS policies.",
+          "Unequal-cost load balancing requires `variance <n>` AND a Feasible Successor (`RD < FD`) with total metric `<= variance * FD`.",
+          "Verify proportional load sharing via `traffic share count` in `show ip route <prefix>`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "7.2-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Which three metric weights are set to zero by default when costs in EIGRP are being calculated? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "k1",
+            "B": "k2",
+            "C": "k3",
+            "D": "k4",
+            "E": "k5",
+            "F": "k6"
+          },
+          "correct_options": [
+            "B",
+            "D",
+            "E"
+          ],
+          "why_correct": "In default Classic EIGRP metric calculation (`K1=1, K2=0, K3=1, K4=0, K5=0`), `K2` (load), `K4` (reliability), and `K5` (MTU/reliability multiplier) are set to zero, leaving only bandwidth (`K1`) and delay (`K3`) active.",
+          "why_others_fail": {
+            "A": "`k1` defaults to `1` so minimum path bandwidth is included in the composite metric.",
+            "C": "`k3` defaults to `1` so cumulative delay is included in the composite metric.",
+            "F": "Classic EIGRP defines only `K1`–`K5` (`K6` was added later in Named Mode Wide Metrics, where it also defaults to `0`)."
+          }
+        },
+        {
+          "id": "7.2-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "How is bandwidth to a destination network calculated by EIGRP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the lowest configured bandwidth of any interface along the route",
+            "B": "the sum of the configured bandwidths of all interfaces along the path",
+            "C": "the highest configured bandwidth of any interface along the path",
+            "D": "the bandwidth of the ingress interface of the last hop router"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EIGRP evaluates path bandwidth by identifying the single lowest configured interface bandwidth (the bottleneck link) along the entire path to the destination.",
+          "why_others_fail": {
+            "B": "Summing interface bandwidths is never performed by EIGRP (adding link capacities along a serial path does not increase end-to-end throughput).",
+            "C": "Using the highest bandwidth would ignore narrow bottleneck links along the path.",
+            "D": "EIGRP inspects all hops along the end-to-end path rather than considering only the last-hop router's ingress interface."
+          }
+        },
+        {
+          "id": "7.2-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "Which value can be modified on a router to manipulate the path taken by EIGRP but avoid having impacts on other routing protocols, such as OSPF?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "interface bandwidth",
+            "B": "interface MTU",
+            "C": "interface delay",
+            "D": "interface priority"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Modifying interface `delay` adjusts EIGRP's composite metric without altering interface `bandwidth`—avoiding unintended side effects on OSPF `auto-cost` calculations or QoS bandwidth percentages.",
+          "why_others_fail": {
+            "A": "Changing interface `bandwidth` impacts both EIGRP and OSPF (which derives link cost from interface bandwidth) as well as QoS queueing.",
+            "B": "Interface MTU is carried as a path attribute in EIGRP updates (and checked by OSPF during DBD exchange), but MTU is not part of the default EIGRP metric formula.",
+            "D": "Interface priority (`ip ospf priority`) governs OSPF DR/BDR elections and has no meaning in EIGRP."
+          }
+        },
+        {
+          "id": "7.2-mcq-4",
+          "source": "encor_v8_dikta",
+          "question": "EIGRP uses a reference bandwidth of ________ with the default metrics.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "100 Mbps",
+            "B": "1 Gbps",
+            "C": "10 Gbps",
+            "D": "40 Gbps"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Classic EIGRP uses a reference bandwidth constant of 10 Gbps (`10^7` kbps) in its bandwidth term (`10^7 / Min_BW_kbps`), which causes all interfaces >= 10 Gbps to calculate the identical minimum bandwidth value of `1`.",
+          "why_others_fail": {
+            "A": "`100 Mbps` is OSPF's default reference bandwidth, not EIGRP's.",
+            "B": "`1 Gbps` is not EIGRP's reference bandwidth.",
+            "D": "`40 Gbps` is not EIGRP's classic reference bandwidth (Named Mode uses 64-bit Wide Metrics with picosecond delay scaling to differentiate 10G/40G/100G links)."
+          }
+        },
+        {
+          "id": "7.2-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer migrates an EIGRP domain to Named Mode (`router eigrp CORE`) with 10G, 40G, and 100G links and sets `variance 2`. For destination `10.90.0.0/24`, Path A (Successor) has `FD = 100,000`. Path B has `FD = 160,000` (`RD = 90,000`), and Path C has `FD = 150,000` (`RD = 110,000`). Which paths are installed in the RIB for unequal-cost load balancing?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Path A and Path B only, because Path C fails the Feasibility Condition (`RD 110,000 >= FD 100,000`).",
+            "B": "Path A, Path B, and Path C, because both Path B and Path C have metrics less than `2 × 100,000`.",
+            "C": "Path A only, because `variance 2` requires `Candidate_FD` to be strictly less than `150,000`.",
+            "D": "Path A and Path C only, because Path C has a lower total metric (`150,000`) than Path B (`160,000`)."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EIGRP `variance` only installs backup paths that satisfy **both** conditions: (1) they must be a Feasible Successor (`RD < Best_FD`), and (2) `Candidate_FD < Variance × Best_FD`. Path B passes both (`90,000 < 100,000` and `160,000 < 200,000`). Path C fails the Feasibility Condition (`110,000 >= 100,000`) and is excluded despite having a lower total FD than Path B.",
+          "why_others_fail": {
+            "B": "Path C cannot enter the RIB regardless of `variance` because it failed the Feasibility Condition (`RD 110,000` is not strictly less than `FD 100,000`).",
+            "C": "The variance bound for `variance 2` is `2 × 100,000 = 200,000`, which Path B (`160,000`) easily satisfies.",
+            "D": "Total metric alone never qualifies a non-feasible path for EIGRP variance load balancing; loop freedom via `RD < Best_FD` is mandatory first."
+          }
+        },
+        {
+          "id": "7.2-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `variance 4` under EIGRP AS 100. The Successor to `192.168.50.0/24` has `FD = 30720`. A second neighbor reports `192.168.50.0/24` with `Total Metric = 61440` and `Reported Distance (RD) = 35840`. Will the second path be installed in the RIB?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Yes, because `61440` is less than `4 × 30720` (`122880`).",
+            "B": "No, because `RD (35840)` is not strictly less than `FD (30720)`, so the path is not a Feasible Successor.",
+            "C": "Yes, but only if `traffic-share balanced` is explicitly configured.",
+            "D": "No, because `variance` only works in EIGRP Named Mode with Wide Metrics."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Although `61440 <= 4 × 30720`, the backup neighbor's `RD (35840)` is greater than the Successor's `FD (30720)`. It fails the Feasibility Condition (`RD < FD`), is not a Feasible Successor, and is never eligible for `variance` load balancing.",
+          "why_others_fail": {
+            "A": "Passing the `variance × FD` check alone is insufficient; DUAL strictly enforces `RD < FD` first to prevent routing loops.",
+            "C": "`traffic-share balanced` is already the default and cannot bypass the Feasibility Condition.",
+            "D": "`variance` works in both EIGRP Classic Mode and EIGRP Named Mode."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "7.2-lab-1",
+          "title": "Configure EIGRP Unequal-Cost Load Balancing Using Variance",
+          "difficulty": "Intermediate",
+          "scenario": "R1 reaches destination `10.88.0.0/24` over two links in EIGRP Named Mode `AS 100`: primary path via R2 (`Gi0/0`, total metric ~`1,310,720`) and backup Feasible Successor path via R3 (`Gi0/1`, total metric ~`2,359,296`, `RD < Best_FD`). Configure `variance` under `topology base` so R1 installs both paths into the RIB with balanced proportional traffic sharing.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (topology base: variance 2)\"] -->|\"Gi0/0 (Successor Path)\"| R2[\"R2 (10.88.0.0/24)\"]\n    R1 -->|\"Gi0/1 (Feasible Successor Path)\"| R3[\"R3 (10.88.0.0/24)\"]",
+          "task_requirements": [
+            "Inspect `show ip eigrp topology 10.88.0.0/24` on R1 to confirm R3 is a Feasible Successor (`RD < Best_FD`) and compute the minimum integer `variance` multiplier needed.",
+            "Under `router eigrp CORE` -> `address-family ipv4 unicast autonomous-system 100` -> `topology base`, configure `variance 2` and ensure `traffic-share balanced` is active.",
+            "Verify both next hops (`R2` and `R3`) appear in `show ip route 10.88.0.0` with non-equal traffic share counts."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "router eigrp CORE",
+              " address-family ipv4 unicast autonomous-system 100",
+              "  topology base",
+              "   variance 2",
+              "   traffic-share balanced"
+            ],
+            "required_syntax_elements": [
+              "topology base",
+              "variance 2",
+              "traffic-share balanced"
+            ],
+            "verification_commands": [
+              "show ip eigrp topology 10.88.0.0/24",
+              "show ip route 10.88.0.0",
+              "show ip cef 10.88.0.0/24"
+            ],
+            "common_mistakes_to_penalize": [
+              "Entering `variance 2` directly under `address-family ipv4` instead of `topology base` in Named Mode.",
+              "Leaving `variance 1` (default), which installs equal-cost paths only.",
+              "Using `traffic-share min across-interfaces` when proportional unequal-cost load sharing was requested."
+            ],
+            "grading_instructions": "Confirm `show ip route 10.88.0.0` shows two active `D` paths via R2 and R3 with distinct traffic share counts, and `show ip cef 10.88.0.0/24` displays weighted CEF adjacencies."
+          }
+        }
+      ]
+    },
+    {
+      "id": "7.3",
+      "title": "Failure Detection, Timers & Convergence",
+      "page_range": {
+        "book": "164-165",
+        "pdf": "217-218"
+      },
+      "exam_domain": "3.2.a EIGRP Path Operations & Convergence",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Hello & Hold Timers (Non-Symmetrical Hold Advertisement)",
+        "DUAL Active State, Query/Reply & Stuck-In-Active (SIA) Mechanics"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Asymmetric Check-In Cards and the Missing-Hiker Search Party",
+          "story": "Unlike synchronized watches that must tick at the same rate, two alpine hikers carry custom check-in cards: Hiker A hands Hiker B a card reading, 'Wait 15 seconds for my whistle before calling me lost,' while Hiker B hands Hiker A a card reading, 'Wait 60 seconds for mine.' Neither hiker needs the same timer—each simply obeys the timeout printed on the card received from the other.\n\nIf a bridge collapses and no pre-approved escape trail exists, the hiker switches to Active mode and fires off flares (Queries) to every neighbor asking, 'Do you still have a path?' Everyone must wait for every flare's reply before moving on; if one distant station gets trapped waiting on an unreachable outpost and fails to reply within 3 minutes, the impatient hiker declares that neighbor Stuck-In-Active and cuts ties with them to recover."
+        },
+        "what_it_is": "EIGRP detects neighbor failures via unacknowledged periodic Hello packets and asymmetric Hold timers, and resolves path loss via DUAL Active-state Query/Reply diffusion. If a Query fails to receive a Reply within the Active timer window, EIGRP triggers Stuck-In-Active (SIA) mitigations using SIA-Query/SIA-Reply keepalives before resetting the unresponsive adjacency.",
+        "diagram_mermaid": "sequenceDiagram\n    participant R1 as R1 - Lost Successor and No FS\n    participant R2 as R2 - Transit Peer\n    participant R3 as R3 - Stub or Summary Boundary\n    Note over R1: Successor fails with no FS - Route goes Active 180s\n    R1->>R2: EIGRP Query via RTP\n    Note over R2: R2 also lacks FS - Goes Active\n    R2->>R3: Query Sent - Blocked If R3 Is eigrp stub\n    R3-->>R2: Immediate Reply - Summary or Stub Stops Query\n    Note over R1,R2: At 90s - R1 Sends SIA-Query and R2 Returns SIA-Reply\n    R2-->>R1: EIGRP Reply - R1 Returns to Passive",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Failure Detection, Hello/Hold Timers, and Graceful Shutdown\n\nEIGRP detects neighbor failures through two mechanisms:\n1. **Layer 1 / Interface Down:** Immediate hardware link-loss notification triggers DUAL recalculation in milliseconds.\n2. **Control-Plane Hold Timer Expiration:** When physical link stays up (e.g., over an intermediate switch or unidirectional fiber), EIGRP relies on periodic **Hello** packets and a **Hold Timer** (3 × Hello):\n\n| Link Type | Default Hello Interval | Default Hold Time |\n| :--- | :--- | :--- |\n| **High-Speed LAN / Point-to-Point (> 1.544 Mbps)** | **5 seconds** | **15 seconds** |\n| **Low-Speed NBMA / T1 (<= 1.544 Mbps)** | **60 seconds** | **180 seconds** |\n\n- **Asymmetric Timer Behavior:** Unlike OSPF, EIGRP Hello and Hold timers **do not need to match**. Each router advertises its own **Hold Time** inside every Hello packet—telling the *neighbor* how long that neighbor should wait before declaring the sender dead.\n- **Graceful Shutdown (Goodbye Message):** When an EIGRP process is shut down (`shutdown` under router/AF, or interface `shutdown`), the router sends a special Hello packet with **all K-values set to `255`**, allowing neighbors to tear down the adjacency and reconverge **immediately** without waiting for the 15-second Hold Timer to expire.\n\n---\n\n### DUAL Convergence: Local Computation vs. Active Queries\n\nWhen a Successor link fails, DUAL takes one of two paths:\n1. **Local Computation (Sub-Second Failover):** If a **Feasible Successor (FS)** exists in the topology table (`RD < FD`), DUAL immediately promotes the FS to Successor and updates the RIB/CEF locally—**zero Query packets are sent**.\n2. **Diffusing Computation (Active State):** If **no Feasible Successor** exists, DUAL marks the prefix **Active (`A`)** and sends reliable **Query** packets to every neighbor (except the failed interface if split-horizon applies) asking for an alternate loop-free path. Each neighbor either:\n   - Responds immediately with a **Reply** (if it has a local path or has no route), OR\n   - Places its own route into **Active (`A`)** and forwards Queries further downstream.\n   The originating router cannot install a new route until **every** queried neighbor returns a **Reply**.\n\n---\n\n### Stuck-In-Active (SIA) and Query Bounding (Stub & Summarization)\n\nIf a downstream router is overloaded or a link drops Reply packets, the originating router waits for the **Active Timer** (default **180 seconds / 3 minutes**).\n- **SIA-Query / SIA-Reply:** Halfway through the Active Timer (**90 seconds**), the querying router sends an **`SIA-Query`** packet. If the neighbor responds with **`SIA-Reply`** (meaning \"I'm still waiting on downstream routers, I haven't crashed\"), the originating router resets the SIA timer (up to 3 times) instead of resetting the adjacency. If no `SIA-Reply` arrives by **180 seconds**, the route is declared **Stuck-In-Active (SIA)** and the neighbor adjacency is **reset** (`%DUAL-5-NBRCHANGE: ... stuck in active state`).\n\n#### Bounding the Query Scope\nTo prevent Queries from rippling across the entire enterprise WAN:\n1. **Route Summarization** at distribution/core boundaries: If a router only knows a summary and has no matching component route, it replies immediately (`unreachable`) without querying further.\n2. **EIGRP Stub Routing (`eigrp stub`):** Configured on spoke/branch routers, `eigrp stub` sets a stub flag in Hello packets telling hub routers **never send Queries to this spoke** (the hub answers Queries locally on the spoke's behalf).\n\n```ios\n! === Tune Sub-Second/Fast Timers on Core Link + Stub on Branch Spoke ===\nCORE1(config)# router eigrp CORP_NET\nCORE1(config-router)#  address-family ipv4 unicast autonomous-system 100\nCORE1(config-router-af)#   af-interface GigabitEthernet0/0\nCORE1(config-router-af-interface)#    hello-interval 2\nCORE1(config-router-af-interface)#    hold-time 6\nCORE1(config-router-af-interface)#   exit-af-interface\n!\n! === Branch Spoke Router: Prevent Hub from Querying Spoke ===\nSPOKE1(config)# router eigrp CORP_NET\nSPOKE1(config-router)#  address-family ipv4 unicast autonomous-system 100\nSPOKE1(config-router-af)#   eigrp stub connected summary\n```\n\n**EIGRP Stub Options:** `connected` + `summary` (default if just `eigrp stub`), `static`, `redistributed`, `leak-map`, or **`receive-only`** (advertises zero routes; hub must reach spoke via static/summary).\n\n---\n\n### Verification and SIA Troubleshooting\n\n```ios\nCORE1# show ip eigrp neighbors detail\nEIGRP-IPv4 VR(CORP_NET) Address-Family Neighbors for AS(100)\nH   Address                 Interface              Hold Uptime   SRTT   RTO  Q  Seq\n                                                   (sec)         (ms)       Cnt Num\n0   10.1.100.2              Gi0/1                    13 01:05:12   10   100  0  15\n   Version 25.0/2.0, Retrans: 0, Retries: 0, Prefixes: 4\n   Topology-ids from peer - 0\n   Stub Peer Advertising (CONNECTED SUMMARY ) Routes\n   Suppressing queries\n```\n\n**Field-by-Field Interpretation:**\n- **`Stub Peer Advertising (CONNECTED SUMMARY ) Routes`**: Confirms `SPOKE1` is recognized as an EIGRP Stub advertising only connected and summary routes.\n- **`Suppressing queries`**: Directly proves `CORE1` will **never** send DUAL Query packets to `SPOKE1`, eliminating SIA risk across the WAN.\n\n---\n\n### Split Horizon on NBMA / DMVPN Hubs and Active Timer Tuning\n\nWhile `eigrp stub` protects branch spokes from receiving Queries, **DMVPN / Frame Relay Hub-and-Spoke** topologies introduce a second critical rule: **Split Horizon**. By default, EIGRP enables Split Horizon on every interface, which prevents a hub router from advertising routes learned from Spoke A out the same multipoint tunnel interface toward Spoke B.\n\nOn a hub router's multipoint tunnel interface (`Tunnel0`), you must disable EIGRP Split Horizon so spokes can learn each other's prefixes via the hub:\n\n```ios\n! === Disable Split Horizon on DMVPN Hub in Named Mode ===\nHUB(config)# router eigrp DMVPN_CORE\nHUB(config-router)#  address-family ipv4 unicast autonomous-system 100\nHUB(config-router-af)#   af-interface Tunnel0\nHUB(config-router-af-interface)#    no split-horizon\nHUB(config-router-af-interface)#    no next-hop-self\n```\n\n#### Tuning the Active Timer (`timers active-time`)\nIf a WAN environment experiences frequent transient packet loss, you can tune how long DUAL waits before declaring a route Stuck-In-Active (`timers active-time <minutes>` under `topology base` or `router eigrp <AS>`, default `3` minutes, or `disabled` to never reset adjacencies—though `disabled` is dangerous if stale Queries hang indefinitely).\n\n#### Inspecting Active DUAL State During Convergence\nDuring an active Query/Reply cycle, `show ip eigrp topology active` displays every prefix currently stuck waiting for a neighbor's Reply, along with the `Q`/`R` flags:\n\n```ios\nR1# show ip eigrp topology active\nEIGRP-IPv4 VR(CORP_NET) Topology Table for AS(100)/ID(1.1.1.1)\nCodes: P - Passive, A - Active, U - Update, Q - Query, R - Reply,\n       r - reply Status, s - sia Status\n\nA 10.80.0.0/24, 1 successors, FD is 1310720, Q\n    1 replies, active 00:01:32, query-origin: Local origin\n        via 10.1.14.4 (Infinity/Infinity), r, Gi0/2\n```\n**Field-by-Field Interpretation:**\n- **`A 10.80.0.0/24 ... active 00:01:32`**: Route has been Active for 92 seconds (just passed the 90s `SIA-Query` mark).\n- **`1 replies ... via 10.1.14.4 ... r`**: The lowercase **`r`** (`reply Status`) pinpoints `10.1.14.4` on `Gi0/2` as the exact neighbor that has not yet returned a Reply.",
+        "exam_traps": [
+          "In EIGRP, `hold-time` configured on Router A tells *Router B* how long Router B should wait before declaring Router A dead—and Hello/Hold timers do NOT need to match.",
+          "Changing `hello-interval` does NOT automatically scale `hold-time`; if you set `hello-interval 2` without lowering `hold-time`, the Hold Time stays at 15 seconds (or 60s/180s on slow links).",
+          "At 50% of the Active Timer (90s of 180s default), EIGRP sends `SIA-Query`; only if the neighbor fails to respond with `SIA-Reply` does the adjacency reset at 180s.",
+          "EIGRP Graceful Shutdown sends a Hello packet with all K-values set to `255` (not `0`) so neighbors tear down the session immediately.",
+          "Configuring `eigrp stub receive-only` prevents the spoke from advertising ANY prefixes (not even connected subnets) and cannot be combined with `connected`, `static`, or `summary`."
+        ],
+        "key_takeaways": [
+          "Default EIGRP Hello/Hold timers are 5s/15s on LANs and 60s/180s on links <= 1.544 Mbps; timers are asymmetric and do not need to match.",
+          "When a Successor fails and a Feasible Successor exists, DUAL fails over locally in milliseconds with zero Queries.",
+          "When no Feasible Successor exists, the route goes Active (`A`) and DUAL sends reliable Queries; missing Replies by 180s trigger Stuck-In-Active (SIA) resets.",
+          "SIA-Query / SIA-Reply (sent at 90s) verifies whether a slow neighbor is still alive and waiting on downstream replies.",
+          "Always configure `eigrp stub` on branch/spoke routers and summarize at boundaries to bound DUAL Query scope and prevent SIA."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "7.3-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "When will a router that is running EIGRP put a destination network in the active state?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "when the EIGRP domain is converged",
+            "B": "when there is outgoing traffic toward the destination network",
+            "C": "when there is an EIGRP message from the successor of the destination network",
+            "D": "when the connection to the successor of the destination network fails and there is no feasible successor available"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "When the current Successor fails and no Feasible Successor exists in the EIGRP Topology Table, DUAL marks the route Active (`A`) and sends reliable `Query` packets to all neighbors to compute a new loop-free path.",
+          "why_others_fail": {
+            "A": "When an EIGRP domain is converged and stable, all routes sit in the Passive (`P`) state.",
+            "B": "User data traffic forwarding toward a destination never changes a route's DUAL state from Passive to Active.",
+            "C": "Receiving routine EIGRP updates from an existing Successor either maintains Passive state or triggers a local recalculation if a Feasible Successor is available."
+          }
+        },
+        {
+          "id": "7.3-mcq-2",
+          "source": "encor_v8_dikta",
+          "question": "The default EIGRP hello timer for a high-speed interfaces is ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "1 second",
+            "B": "5 seconds",
+            "C": "10 seconds",
+            "D": "20 seconds",
+            "E": "30 seconds",
+            "F": "60 seconds"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "On high-speed interfaces (`> T1`, > 1.544 Mbps, including Ethernet), EIGRP defaults to a `5-second` Hello interval and a `15-second` Hold timer (`3 × Hello`).",
+          "why_others_fail": {
+            "A": "1 second is not the default EIGRP Hello interval (though it can be tuned manually via `ip hello-interval eigrp`).",
+            "C": "10 seconds is the default Hello interval for OSPF on Broadcast/Point-to-Point links, not EIGRP.",
+            "D": "20 seconds is not a default EIGRP Hello timer.",
+            "E": "30 seconds is the default Hello interval for OSPF NBMA/P2MP links (and EIGRP's slow-link Hold? No—60s is EIGRP slow-link Hello).",
+            "F": "60 seconds is the default EIGRP Hello interval on low-speed NBMA interfaces (`<= 1.544 Mbps`), not high-speed links."
+          }
+        },
+        {
+          "id": "7.3-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "When a path has been identified using EIGRP and in a stable fashion, the route is considered ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "passive",
+            "B": "dead",
+            "C": "active",
+            "D": "alive"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In EIGRP terminology, a converged, stable route with a valid Successor is marked `Passive` (`P`) in `show ip eigrp topology`.",
+          "why_others_fail": {
+            "B": "'Dead' is not an EIGRP topology table route state.",
+            "C": "'Active' (`A`) means the Successor was lost with no Feasible Successor and the router is actively querying neighbors.",
+            "D": "'Alive' is not an EIGRP DUAL route state."
+          }
+        },
+        {
+          "id": "7.3-mcq-4",
+          "source": "encor_v8_dikta",
+          "question": "How does an EIGRP router indicate that a path computation is required for a specific route?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EIGRP sends out an EIGRP update packet with the topology change notification flag set.",
+            "B": "EIGRP sends out an EIGRP update packet with a metric value of zero.",
+            "C": "EIGRP sends out an EIGRP query with the delay set to infinity.",
+            "D": "EIGRP sends a route withdrawal, notifying other neighbors to remove the route from the topology table."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "When a route transitions to `Active`, the router signals that path recomputation is required by sending an EIGRP `Query` packet with the delay field set to infinity (indicating the local path is lost and requesting an alternate loop-free path).",
+          "why_others_fail": {
+            "A": "EIGRP does not use a 'topology change notification flag' in Update packets (TCNs belong to STP); Active recomputation uses `Query` packets.",
+            "B": "A metric of zero is not used by EIGRP to mark a route unreachable or trigger Active path computation.",
+            "D": "Simply withdrawing a route without querying occurs only after Active computation confirms no alternate loop-free path exists, or when poisoning a route with a Feasible Successor? Actually, `Query` with infinite delay is specifically how DUAL initiates distributed path computation."
+          }
+        },
+        {
+          "id": "7.3-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "R1 (connected to R2 over Ethernet `Gi0/0`) has `ip hello-interval eigrp 100 1` and `ip hold-time eigrp 100 3` configured, while R2 retains the defaults (`Hello 5s`, `Hold 15s`). Which statement accurately describes the EIGRP adjacency and Stuck-In-Active (SIA) behavior between R1 and R2?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 and R2 maintain a stable adjacency because EIGRP Hello/Hold timers do not need to match; R2 waits 3 seconds for R1's packets while R1 waits 15 seconds for R2's packets.",
+            "B": "The EIGRP adjacency continuously flaps because EIGRP requires identical Hello and Hold intervals on both ends of a link.",
+            "C": "R1 automatically resets its Hold timer to 15 seconds to match R2 upon receiving R2's first Hello packet.",
+            "D": "If a route enters Active state, R1 resets the neighbor immediately at 90 seconds without sending an SIA-Query."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "EIGRP Hello packets advertise the sender's Hold Time—telling the *neighbor* how long to wait before declaring the sender dead. Thus timers are asymmetric and do not need to match: R2 honors R1's 3-second Hold Time, while R1 honors R2's 15-second Hold Time.",
+          "why_others_fail": {
+            "B": "Unlike OSPF, EIGRP never requires matching Hello or Hold intervals to establish or maintain an adjacency.",
+            "C": "Routers never overwrite their own configured Hold time to match a peer's advertisement; each router simply enforces the Hold time received from its neighbor.",
+            "D": "At 90 seconds (50% of the 180s Active timer), modern IOS sends an `SIA-Query` first; a healthy neighbor replies with `SIA-Reply` rather than being dropped at 90s."
+          }
+        },
+        {
+          "id": "7.3-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "A hub router loses its primary path to `10.80.0.0/24` and has no Feasible Successor, so it sends DUAL Queries to three neighbors (`R2`, `R3`, `R4`). `R2` and `R3` reply immediately, but `R4` is across a congested WAN link and does not reply within 90 seconds. What does the hub router do at the 90-second mark (assuming default timers)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Immediately tears down the EIGRP adjacency with `R4` due to Stuck-In-Active (SIA).",
+            "B": "Sends an `SIA-Query` packet to `R4` to check if `R4` is still alive and awaiting downstream replies.",
+            "C": "Promotes `R2`'s path anyway and ignores `R4`'s missing Reply.",
+            "D": "Sends a Graceful Shutdown packet with K-values set to 255 to `R4`."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "With the default 180-second Active timer, at the halfway point (90 seconds) the querying router sends an `SIA-Query` to `R4`. If `R4` responds with `SIA-Reply`, the adjacency is preserved while `R4` finishes querying downstream.",
+          "why_others_fail": {
+            "A": "Adjacency reset happens at 180 seconds (or after missed `SIA-Query` retries), not at 90 seconds.",
+            "C": "DUAL cannot exit Active state until every queried neighbor sends a Reply or its adjacency is reset.",
+            "D": "Goodbye messages (K=255) are only sent during planned EIGRP/interface shutdown."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "7.3-lab-1",
+          "title": "Tune EIGRP Fast Timers & Bound Queries with EIGRP Stub on Branch Spokes",
+          "difficulty": "Intermediate",
+          "scenario": "A hub router R1 connects over WAN link `Gi0/0` to remote branch spoke R2 (`AS 300`). Accelerate neighbor failure detection to 2s Hello / 6s Hold on both routers, and configure R2 as an EIGRP Stub router (`connected summary`) so R1 never floods DUAL Queries to R2 during core link flaps.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (Hub: Hello 2s / Hold 6s)\"] -->|\"Gi0/0 (WAN AS 300)\"| R2[\"R2 (Branch Spoke: eigrp stub connected summary)\"]",
+          "task_requirements": [
+            "On both R1 and R2 under `router eigrp WAN` -> `address-family ipv4 unicast autonomous-system 300` -> `af-interface GigabitEthernet0/0`, configure `hello-interval 2` and `hold-time 6`.",
+            "On R2 under `address-family ipv4 unicast autonomous-system 300`, configure `eigrp stub connected summary`.",
+            "Verify Hold timers in `show ip eigrp neighbors` count down from 6 seconds and confirm R1 recognizes R2 as a Stub peer (`show ip eigrp neighbors detail`)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1",
+              "router eigrp WAN",
+              " address-family ipv4 unicast autonomous-system 300",
+              "  af-interface GigabitEthernet0/0",
+              "   hello-interval 2",
+              "   hold-time 6",
+              "! On R2",
+              "router eigrp WAN",
+              " address-family ipv4 unicast autonomous-system 300",
+              "  eigrp stub connected summary",
+              "  af-interface GigabitEthernet0/0",
+              "   hello-interval 2",
+              "   hold-time 6"
+            ],
+            "required_syntax_elements": [
+              "hello-interval 2",
+              "hold-time 6",
+              "eigrp stub connected summary"
+            ],
+            "verification_commands": [
+              "show ip eigrp neighbors detail",
+              "show ip eigrp interfaces detail Gi0/0"
+            ],
+            "common_mistakes_to_penalize": [
+              "Changing `hello-interval 2` without lowering `hold-time 6` (leaving Hold stuck at 15 seconds).",
+              "Configuring `eigrp stub` on the Hub R1 instead of the Spoke R2 (which breaks transit routing through the hub).",
+              "Omitting `connected summary` if custom stub options are required (default `eigrp stub` already implies `connected summary`)."
+            ],
+            "grading_instructions": "Verify `show ip eigrp neighbors detail` on R1 displays R2 with Hold <= 6 seconds and `Stub Peer Advertising (CONNECTED SUMMARY) Routes` with `Suppressing queries`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "7.4",
+      "title": "EIGRP Route Summarization",
+      "page_range": {
+        "book": "166-168",
+        "pdf": "219-221"
+      },
+      "exam_domain": "3.2.a EIGRP Path Operations",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Manual Interface Summarization & Null0 Discard Route",
+        "Auto-Summarization Behavior & Best-Metric Inheritance"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Regional Postal Hub Zip-Code Bundling",
+          "story": "Suppose a regional post office serves four neighborhoods—Oak 1, Oak 2, Oak 3, and Oak 4. Instead of broadcasting four separate street bulletins nationwide, the regional postmaster sticks a single master label on the outbound truck: 'All Oak District (1–4) mail goes here.' As long as at least one Oak neighborhood remains open, that master summary label stays posted—and it advertises the fastest delivery time of any active Oak neighborhood.\n\nCrucially, if Oak 3 is temporarily closed for construction, a letter addressed to Oak 3 still arrives at the regional hub because of the master label. To stop that undeliverable letter from bouncing back to the national sorting center in an infinite loop, the postmaster puts a local 'Return-to-Sender / Shredder' bin (Null0 discard route) right inside the hub specifically for unassigned Oak District addresses."
+        },
+        "what_it_is": "EIGRP route summarization aggregates contiguous component prefixes into shorter summary masks either manually at any interface boundary or automatically at classful network boundaries. Summarization shrinks routing tables, bounds DUAL Query propagation, prevents forwarding loops via an automatically installed `Null0` discard route (AD 5), and inherits the best (lowest) metric among active component routes.",
+        "diagram_mermaid": "flowchart LR\n    LAN[\"10.1.0.0/24 to 10.1.2.0/24 (10.1.3.0/24 Down)\"] --> R1[\"R1 (Manual Summary Out Gi0/0 + Null0 AD 5)\"]\n    R1 -->|\"Advertises 10.1.0.0/22 Only (Best Component Metric)\"| R2[\"R2 (Knows 10.1.0.0/22 Only)\"]\n    R2 -.->|\"Query for 10.1.3.0/24 Stopped at R1\"| R1\n    R1 -->|\"Packet to 10.1.3.50 Hits /22 Null0\"| NULL0[\"Null0 (Loop Prevented)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### EIGRP Route Summarization Fundamentals\n\n**Route Summarization** aggregates multiple contiguous subnets into a single supernet advertisement, shrinking routing tables, conserving CPU/memory, and **bounding DUAL Query propagation**. Unlike OSPF (which only summarizes on ABRs and ASBRs), EIGRP supports manual summarization **on any router, on any interface**.\n\n#### Auto-Summarization (`no auto-summary`)\nIn legacy IOS versions, EIGRP defaulted to `auto-summary`, which automatically collapsed subnets to classful boundaries (`/8`, `/16`, `/24`) whenever crossing a different major classful network—causing severe blackholing in **discontiguous networks**. Since IOS 15.0 / IOS-XE, **`no auto-summary`** is the default and should always remain disabled.\n\n---\n\n### Manual Interface Summarization and Null0 Loop Prevention\n\nManual summarization is configured **per-interface** (outbound direction):\n- **Classic Mode:** `ip summary-address eigrp <AS> <network> <mask> [admin-distance] [leak-map <name>]`\n- **Named Mode:** `summary-address <network> <mask> [leak-map <name>]` under `af-interface <intf>`.\n\n#### Critical Operational Rules of EIGRP Summarization\n1. **Suppresses Component Routes:** When a summary (e.g., `10.10.0.0/22`) is configured on `Gi0/0`, EIGRP **suppresses** all more-specific subnets (`10.10.0.0/24` through `10.10.3.0/24`) out `Gi0/0` and advertises **only** `10.10.0.0/22`.\n2. **Minimum Component Metric:** The summary's advertised metric equals the **lowest** metric among all active component subnets in the local RIB/topology table.\n3. **Conditional Advertisement:** The summary is advertised **only** while at least **one** component subnet exists in the routing table; if the last component subnet fails, the summary is withdrawn immediately.\n4. **Automatic `Null0` Discard Route (AD 5):** The summarizing router automatically installs `D 10.10.0.0/22 is a summary, Null0` with **Administrative Distance 5**. If a packet arrives for an unallocated subnet inside `10.10.0.0/22` (e.g., `10.10.3.99` when only `.0` and `.1` exist), Longest Prefix Match hits `Null0` and drops it instead of looping back up a default route `0.0.0.0/0`.\n5. **Selective Exceptions with `leak-map`:** If traffic engineering requires advertising one specific `/24` alongside the `/22` summary, attach a `leak-map <route-map>` matching the specific prefix via an ACL or `ip prefix-list`.\n\n```ios\n! === EIGRP Named Mode Summarization with Leak-Map ===\nR1(config)# ip prefix-list PL_LEAK_SPECIFIC seq 5 permit 10.10.2.0/24\nR1(config)# route-map RM_LEAK permit 10\nR1(config-route-map)#  match ip address prefix-list PL_LEAK_SPECIFIC\nR1(config-route-map)# exit\n!\nR1(config)# router eigrp CORP_NET\nR1(config-router)#  address-family ipv4 unicast autonomous-system 100\nR1(config-router-af)#   af-interface GigabitEthernet0/0\nR1(config-router-af-interface)#    summary-address 10.10.0.0 255.255.252.0 leak-map RM_LEAK\n```\n\n---\n\n### Verification and Output Interpretation\n\n```ios\nR1# show ip route eigrp\n      10.0.0.0/8 is variably subnetted, 5 subnets, 3 masks\nD        10.10.0.0/22 is a summary, 00:08:15, Null0\n\nR1# show ip route 10.10.0.0 255.255.252.0\nRouting entry for 10.10.0.0/22\n  Known via \"eigrp 100\", distance 5, metric 1310720, type internal\n  Routing Descriptor Blocks:\n  * directly connected, via Null0\n      Route metric is 1310720, traffic share count is 1\n```\n\n**Field-by-Field Interpretation:**\n- **`D 10.10.0.0/22 is a summary, Null0`** and **`distance 5`**: Confirms the local `Null0` loop-prevention route is installed with EIGRP Summary AD `5`.\n- **`metric 1310720`**: Matches the lowest metric among R1's active `10.10.0.0/24`–`10.10.3.0/24` component routes.\n- On the **receiving neighbor** (`R2`), `show ip route eigrp` will show `D 10.10.0.0/22 [90/...]` **and** the leaked `D 10.10.2.0/24 [90/...]` (without `10.10.0.0/24` or `10.10.1.0/24`), proving both summarization and `leak-map` operation.\n\n---\n\n### IPv6 EIGRP Summarization and Summarization Design Best Practices\n\nIn **EIGRP for IPv6** (configured inside Named Mode `address-family ipv6 unicast autonomous-system <AS>` or Classic `ipv6 router eigrp <AS>`), manual summarization works identically to IPv4—using CIDR prefix notation (`summary-address 2001:db8:10::/48`) on the outbound `af-interface`, installing a local `Null0` route with AD `5`, and advertising the lowest component metric.\n\n```ios\n! === IPv6 EIGRP Summarization in Named Mode ===\nR1(config)# router eigrp CORP_NET\nR1(config-router)#  address-family ipv6 unicast autonomous-system 100\nR1(config-router-af)#   af-interface GigabitEthernet0/0\nR1(config-router-af-interface)#    summary-address 2001:db8:10::/48\nR1(config-router-af-interface)#   exit-af-interface\n```\n\nVerify the IPv6 `Null0` summary route with `show ipv6 route eigrp`:\n```ios\nR1# show ipv6 route eigrp\nIPv6 Routing Table - default - 6 entries\nD   2001:DB8:10::/48 [5/1310720]\n     via Null0, directly connected\n```\n\n#### Summary Design Best Practices & Suboptimal Routing Pitfalls\n1. **Binary Boundary Alignment:** Always calculate summaries on clean bit boundaries (e.g., `10.10.0.0/22` covers `10.10.0.0/24` through `10.10.3.0/24`). Summarizing `10.10.0.0/21` when you only own `.0`–`.3` risks blackholing `10.10.4.0/24`–`10.10.7.0/24` via your local `Null0` route if those subnets live elsewhere!\n2. **Dual-Homed Hub Asymmetry:** If a branch/distribution block is dual-homed to Core1 and Core2, summarize **identically** on both uplinks (or use `leak-map` consistently). If Core1 receives a `/22` summary while Core2 receives specific `/24` routes, Longest Prefix Match forces 100% of return traffic through Core2 regardless of metric.\n3. **Combined Stub + Summarization:** Summarizing at the distribution layer *and* configuring `eigrp stub` on access/branch routers creates a rock-solid, zero-SIA enterprise routing domain where component link flaps never trigger core-wide Queries.\n\n---\n\n### Classic Mode Summarization & Topology Table Inspection\n\nIn Classic Mode (`router eigrp <AS>`), manual summarization is configured directly on the outbound interface rather than under `af-interface`:\n\n```ios\n! === Classic Mode Interface Summarization ===\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip summary-address eigrp 100 10.10.0.0 255.255.252.0\n! Optional leak-map in Classic Mode:\nR1(config-if)#  ip summary-address eigrp 100 10.10.0.0 255.255.252.0 leak-map RM_LEAK\n```\n\nTo verify how DUAL tracks the summary and its component subnets, inspect `show ip eigrp topology 10.10.0.0/22`:\n\n```ios\nR1# show ip eigrp topology 10.10.0.0/22\nEIGRP-IPv4 VR(CORP_NET) Topology Table for AS(100)/ID(1.1.1.1)\nState is Passive, Query origin flag is 1, 1 Successor(s), FD is 1310720\nDescriptor Blocks:\n0.0.0.0 (Null0), from 0.0.0.0, Send flag is 0x0\n      Composite metric is (1310720/0), route is Internal\n      Vector metric:\n        Minimum bandwidth is 1000000 Kbit\n        Total delay is 10 microseconds\n        Reliability is 255/255\n        Load is 1/255\n        Minimum MTU is 1500\n        Hop count is 0\n        Originating router is 1.1.1.1\n```\n\n**Comparison of Summarization Behaviors:**\n| Method | Scope | `Null0` AD | Suppresses Specifics? | Recommended? |\n| :--- | :--- | :--- | :--- | :--- |\n| **Auto-Summary** | Classful boundary | 5 | Yes (at classful edges) | **No** (breaks discontiguous nets) |\n| **Manual Summary** | Per-interface CIDR | 5 | Yes (all covered subnets) | **Yes** |\n| **Manual + `leak-map`** | Per-interface CIDR + exceptions | 5 | Yes (except matched prefixes) | **Yes** (for traffic engineering) |",
+        "exam_traps": [
+          "EIGRP automatically installs a `Null0` summary route with Administrative Distance 5 (NOT 90); never confuse it with an actual unreachable interface or mistake.",
+          "Configuring `summary-address` on an interface triggers an immediate EIGRP neighbor resynchronization (peer reset) on that interface.",
+          "If you attach a `leak-map` referencing a `route-map` with NO `match` clause (or an empty ACL), EIGRP leaks ALL component subnets, completely defeating summarization.",
+          "An EIGRP summary route is withdrawn ONLY when the very last component subnet disappears from the routing table—which means individual component flaps are hidden from upstream routers.",
+          "Configuring an EIGRP summary AD of `255` (via `ip summary-address eigrp <AS> <net> <mask> 255` in Classic Mode) suppresses the local `Null0` route—only used in special cases where `Null0` would conflict with another route."
+        ],
+        "key_takeaways": [
+          "EIGRP supports manual summarization on any interface (`summary-address` in Named Mode `af-interface`, `ip summary-address eigrp` in Classic Mode).",
+          "Keep `no auto-summary` enabled (IOS-XE default) to prevent classful summarization blackholes in discontiguous networks.",
+          "Summarization suppresses component subnets outbound, advertises the lowest component metric, and installs an AD 5 `Null0` route locally for loop prevention.",
+          "Use a `leak-map` with a `route-map` matching a `prefix-list` to selectively advertise specific subnets alongside a summary.",
+          "Verify local `Null0` installation with `show ip route eigrp` (AD 5) and neighbor receipt with `show ip route` on the peer."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "7.4-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Where should EIGRP summarization be applied?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "on the router interface that connects to the internet",
+            "B": "on the area border router",
+            "C": "on any interface where end-user devices attach",
+            "D": "on any router interface participating in the EIGRP process"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Unlike OSPF (which restricts summarization to ABRs and ASBRs), EIGRP allows manual route summarization on any router interface participating in the EIGRP process (`ip summary-address eigrp` in Classic Mode or `summary-address` under `af-interface` in Named Mode).",
+          "why_others_fail": {
+            "A": "Manual summarization is not restricted to Internet edge interfaces; it can be placed anywhere in the campus/WAN to shrink routing tables and bound DUAL Queries.",
+            "B": "Area Border Routers (ABRs) are an OSPF architectural role; EIGRP has no areas or ABRs.",
+            "C": "Summarization is normally applied on core/distribution/hub interfaces *toward* peers rather than toward end-user access ports."
+          }
+        },
+        {
+          "id": "7.4-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "What is a characteristic of manual route summarization?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "requires high bandwidth utilization for the routing updates",
+            "B": "reduces total number of routes in routing tables",
+            "C": "cannot include supernet routes",
+            "D": "has to be configured globally on the router"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Manual EIGRP route summarization aggregates multiple contiguous component prefixes into a single summary advertisement, reducing routing table size, lowering update bandwidth, and bounding DUAL Query domains.",
+          "why_others_fail": {
+            "A": "Summarization *reduces* bandwidth utilization by replacing many individual prefix updates with one summary prefix.",
+            "C": "Manual summarization supports CIDR supernets (aggregating multiple classful networks into a shorter prefix mask) as well as subnetted blocks.",
+            "D": "Manual summarization is configured per-interface (`ip summary-address eigrp` / `af-interface`), not as a single global router-wide summary command."
+          }
+        },
+        {
+          "id": "7.4-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "True or false: EIGRP summarization occurs for network prefixes as it crosses all network interfaces.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False is correct because manual EIGRP summarization applies strictly outbound on the specific interface(s) where it is configured—not automatically across all interfaces on the router.",
+          "why_others_fail": {
+            "A": "Unlike global `auto-summary` (which triggers at classful boundaries when enabled), manual EIGRP summarization only affects advertisements transmitted out the explicitly configured interface."
+          }
+        },
+        {
+          "id": "7.4-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "R1 summarizes `10.1.0.0/24`, `10.1.1.0/24`, and `10.1.2.0/24` into `10.1.0.0/22` outbound toward R2 (`ip summary-address eigrp 100 10.1.0.0 255.255.252.0`). Subnet `10.1.3.0/24` does not exist anywhere on R1, and R1 holds a default route `0.0.0.0/0` pointing back to R2. What prevents a routing loop when R2 forwards a packet destined to `10.1.3.55` toward R1?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EIGRP automatically installs a `10.1.0.0/22` discard route pointing to `Null0` (AD 5) on R1, matching `10.1.3.55` via Longest Prefix Match (`22 > 0`) and dropping it cleanly.",
+            "B": "R1 drops the packet using Split Horizon before consulting its routing table.",
+            "C": "R1 automatically adds `10.1.3.0/24` to its routing table pointing to R2 with AD 170.",
+            "D": "EIGRP refuses to advertise `10.1.0.0/22` unless all four `/24` component subnets are active simultaneously."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Whenever an EIGRP summary route is active, IOS automatically installs a `Null0` discard route (`D 10.1.0.0/22 is a summary, Null0`) with Administrative Distance 5. Packets for unassigned `10.1.3.55` match `/22` over `0.0.0.0/0` (LPM) and drop cleanly into `Null0`, while active `/24` subnets still win via `/24 > /22`.",
+          "why_others_fail": {
+            "B": "Split Horizon prevents advertising routing updates back out the receiving interface; it never inspects or drops transit data packets.",
+            "C": "R1 does not learn a non-existent `/24` route with AD 170; without `Null0`, traffic would loop back to R2 via `0.0.0.0/0`.",
+            "D": "EIGRP advertises a manual summary as long as *at least one* covered component subnet is active in the topology table."
+          }
+        },
+        {
+          "id": "7.4-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "On R1, three component routes exist in the EIGRP topology table: `172.16.4.0/24` (metric `30720`), `172.16.5.0/24` (metric `130816`), and `172.16.6.0/24` (metric `281600`). R1 advertises the manual summary `172.16.4.0/22` to R2. Which metric does R1 assign to the advertised summary route?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`30720` (the lowest/best metric among all active component prefixes covered by the summary).",
+            "B": "`281600` (the highest/worst metric among all active component prefixes, matching OSPF RFC 2328).",
+            "C": "`147712` (the average metric across the three active component prefixes).",
+            "D": "`0` (summaries carry no metric until recalculated by the receiving neighbor R2)."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When originating a summary route, EIGRP scans all active component prefixes inside the summary range and assigns the **lowest (best)** metric (`30720`) to the summary advertisement (in contrast to OSPF `area range`, which defaults to the highest/worst component cost).",
+          "why_others_fail": {
+            "B": "Using the highest/worst component cost is OSPF's RFC 2328 ABR summarization behavior, not EIGRP's.",
+            "C": "EIGRP never averages component metrics when generating summary advertisements.",
+            "D": "A summary advertisement always carries a valid composite metric calculated from the best active component's bandwidth and delay."
+          }
+        },
+        {
+          "id": "7.4-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "R1 summarizes `172.16.0.0/24` through `172.16.3.0/24` as `172.16.0.0/22` out `Gi0/0` toward R2. Currently, `172.16.3.0/24` is unused and does not exist on R1, and R1 has a default route `0.0.0.0/0` pointing to R2. When R2 sends a packet destined to `172.16.3.50`, what happens at R1?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 forwards the packet back to R2 via `0.0.0.0/0`, creating a routing loop.",
+            "B": "R1 drops the packet because Longest Prefix Match hits R1's auto-generated `172.16.0.0/22` `Null0` summary route (AD 5).",
+            "C": "R1 sends an EIGRP Query to R2 asking for `172.16.3.0/24`.",
+            "D": "R1 drops the packet only if `ip summary-address` was configured with AD 255."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When EIGRP summarizes `172.16.0.0/22`, it automatically installs `172.16.0.0/22 -> Null0` (AD 5) in R1's RIB. Because `/22` is a longer prefix match than `0.0.0.0/0`, R1 matches `Null0` and drops the packet cleanly without looping.",
+          "why_others_fail": {
+            "A": "The `Null0` summary route (`/22`) prevents this exact loop by outranking `0.0.0.0/0` via Longest Prefix Match.",
+            "C": "EIGRP does not send Queries in response to data-plane packets.",
+            "D": "Setting AD 255 actually *suppresses* the `Null0` route, which would cause the routing loop."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "7.4-lab-1",
+          "title": "Configure EIGRP Interface Summarization and Verify Null0 Loop Prevention",
+          "difficulty": "Foundation",
+          "scenario": "R1 aggregates four branch loopback subnets (`10.40.0.0/24`, `10.40.1.0/24`, `10.40.2.0/24`, and `10.40.3.0/24`) behind R1 and advertises a single `/22` summary (`10.40.0.0/22`) out `Gi0/0` toward R2 in EIGRP Named Mode `AS 100`.",
+          "topology_mermaid": "flowchart LR\n    LO[\"R1 Loopbacks (10.40.0-3.0/24)\"] --> R1[\"R1 (summary-address 10.40.0.0/22 + Null0 AD 5)\"]\n    R1 -->|\"Gi0/0 (10.1.12.0/30)\"| R2[\"R2 (Receives Only 10.40.0.0/22)\"]",
+          "task_requirements": [
+            "Ensure `10.40.0.0/24` through `10.40.3.0/24` are advertised into EIGRP Named Mode `AS 100` on R1.",
+            "Under `af-interface GigabitEthernet0/0` on R1, configure `summary-address 10.40.0.0 255.255.252.0`.",
+            "Verify R1 installs `10.40.0.0/22` pointing to `Null0` (`AD 5`) in its RIB, and R2 receives only the single `10.40.0.0/22` prefix."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "router eigrp CORE",
+              " address-family ipv4 unicast autonomous-system 100",
+              "  network 10.1.12.0 0.0.0.3",
+              "  network 10.40.0.0 0.0.3.255",
+              "  af-interface GigabitEthernet0/0",
+              "   summary-address 10.40.0.0 255.255.252.0"
+            ],
+            "required_syntax_elements": [
+              "af-interface GigabitEthernet0/0",
+              "summary-address 10.40.0.0 255.255.252.0"
+            ],
+            "verification_commands": [
+              "show ip route eigrp",
+              "show ip route 10.40.0.0 255.255.252.0",
+              "show ip eigrp topology"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using Classic `ip summary-address eigrp` inside Named Mode `af-interface` (Named Mode uses `summary-address`).",
+              "Configuring the wrong summary mask (`255.255.0.0` instead of `255.255.252.0` for `/22`).",
+              "Applying the summary on R2's ingress interface instead of R1's egress interface."
+            ],
+            "grading_instructions": "Confirm R1's `show ip route eigrp` displays `D 10.40.0.0/22 is a summary, Null0` and R2's `show ip route eigrp` shows only `D 10.40.0.0/22` (with individual `/24` subnets suppressed)."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1500 @@
+{
+  "chapter_id": "12",
+  "part": "Part III — Routing",
+  "title": "Advanced BGP",
+  "page_range": {
+    "book": "288-333",
+    "pdf": "341-386"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.2.c eBGP best path selection algorithm and neighbor relationships"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter7_BGP.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "12.1",
+      "title": "BGP Multihoming & Transit Design",
+      "page_range": {
+        "book": "291-294",
+        "pdf": "344-347"
+      },
+      "exam_domain": "3.2.c BGP Architecture & Transit Prevention",
+      "practical_applicable": false,
+      "topics_covered": [
+        "BGP Multihoming Topologies (Single/Dual-Homed, Multihomed)",
+        "Resiliency in Service Providers",
+        "Internet Transit Routing vs. Branch Transit Routing (Preventing Transit AS)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "A Private Corporate Campus Between Two Major Highways",
+          "story": "Imagine a corporate campus that builds two private driveway exits onto Interstate A and Interstate B so employees always have redundant highway access. If the campus accidentally puts up public highway signs saying 'Shortcut between Interstate A and Interstate B through our parking lot!', thousands of semi-trucks from both highways will cut straight through the corporate campus—congesting its internal roads and racking up massive bandwidth bills. Preventing Transit AS behavior means advertising ONLY the campus's own buildings outward while refusing to re-advertise Interstate A's destinations to Interstate B."
+        },
+        "what_it_is": "Enterprise BGP multihoming connects an Autonomous System to one or more Internet Service Providers to achieve link, router, and carrier redundancy. Because BGP treats every AS as a potential transit path by default, a dual-homed or multihomed enterprise must actively enforce outbound filtering to prevent becoming an unintended Internet Transit AS while balancing default-only, partial, or full-table routing designs.",
+        "diagram_mermaid": "flowchart LR\n    R2[\"R2 (ISP-A AS 100 / 198.51.100.0/24)\"] -->|\"eBGP In: 198.51.100.0/24\"| R1[\"R1 (Enterprise Edge AS 65100 / 192.0.2.0/24)\"]\n    R1 -.->|\"Unfiltered Leak: AS_PATH 65100 100 (Transit AS Trap)\"| R3[\"R3 (ISP-B AS 200)\"]\n    R1 -->|\"Filtered Out (filter-list ^$ / prefix-list / NO_EXPORT): Only 192.0.2.0/24\"| R3",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. BGP Multihoming Topologies & Service Provider Resiliency\nEnterprises connect to Internet Service Providers (ISPs) using one of four standard BGP redundancy models, trading off cost and hardware complexity against link and provider resiliency:\n\n| Topology | Routers & ISPs | Single Point of Failure? | Typical Use Case |\n| :--- | :--- | :--- | :--- |\n| **Single-Homed** | 1 CE router, 1 link, 1 ISP | Yes (link, router, and ISP) | Small branch; static default route is usually preferred over BGP. |\n| **Dual-Homed** | 1 or 2 CE routers, 2+ links, **1 ISP** | Yes (single ISP outage) | Link/router redundancy to one carrier; uses private ASN or ISP-assigned ASN with `MED` / `AS_PATH` prepending. |\n| **Single-Multihomed** | 1 CE router, 2+ links, **2+ ISPs** | Yes (single CE router) | Carrier diversity on a budget; requires a **Public ASN** and Provider-Independent (PI) prefix block (`/24` IPv4, `/48` IPv6). |\n| **Dual-Multihomed** | **2+ CE routers**, 2+ links, **2+ ISPs** | **None** (full resiliency) | Enterprise HQ / Data Center; eliminates router, link, and ISP single points of failure. |\n\n---\n\n### 2. Service Provider Resiliency & Routing Table Scope\nWhen multihoming to two ISPs, an enterprise must decide how much of the Internet routing table to accept from each provider:\n* **Default Route Only (`0.0.0.0/0`):** Minimal CPU/memory footprint, but provides zero visibility into downstream ISP path lengths—risking suboptimal exit routing if ISP-A has a shorter path to a destination than ISP-B.\n* **Default Route + Customer/Regional Routes (Partial Table):** Balances low memory usage with optimized routing toward major partners or regional prefixes, falling back to `0.0.0.0/0` for everything else.\n* **Full Internet Routing Table (~950,000+ IPv4 prefixes):** Enables true optimal outbound path selection across all Internet destinations using BGP best-path attributes (`LOCAL_PREF`, `AS_PATH`), at the cost of high router DRAM/TCAM capacity.\n\n---\n\n### 3. Internet Transit Routing vs. Non-Transit Enterprise Risk\n**CRITICAL DESIGN PRINCIPLE:** By default, BGP automatically advertises **all best paths (`*>`)** learned from ISP-A to ISP-B! If a dual-multihomed enterprise fails to apply outbound filtering, it accidentally becomes an **Internet Transit Autonomous System**—carrying free traffic from ISP-A across its own enterprise WAN to ISP-B and saturating its circuits!\n\n* **Enforcing Non-Transit Behavior:** An enterprise must advertise **only its own locally originated prefixes** (`^$` in `AS_PATH` regex, or an explicit outbound `prefix-list`) to its ISPs.\n* **Branch Transit Routing:** Conversely, in hub-and-spoke WANs where a central HQ connects to multiple remote branches over BGP (e.g., MPLS L3VPN or DMVPN), HQ **intentionally** acts as a transit hub between branches—advertising branch-A prefixes to branch-B while still blocking transit between external ISPs.\n\n```ios\n! Enforce Non-Transit on Enterprise Edge Router (AS 65100) toward ISP-A & ISP-B\nR1(config)# ip as-path access-list 10 permit ^$\nR1(config)# ip prefix-list OWN_PREFIXES seq 5 permit 198.51.100.0/24\n!\nR1(config)# router bgp 65100\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   neighbor 203.0.113.2 filter-list 10 out\nR1(config-router-af)#   neighbor 203.0.113.2 prefix-list OWN_PREFIXES out\n```\n\n```text\nR1# show bgp ipv4 unicast neighbors 203.0.113.2 advertised-routes\nBGP table version is 12, local router ID is 1.1.1.1\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 198.51.100.0/24  0.0.0.0                  0         32768 i\n\nTotal number of prefixes 1\n```\n\n**Output Interpretation:** `show bgp ipv4 unicast neighbors <ip> advertised-routes` confirms R1 is advertising **only** its locally originated `198.51.100.0/24` (`Next Hop 0.0.0.0`, empty `Path` before prepend) to ISP-A—guaranteeing non-transit operation.\n\n---\n\n### 4. Engineering Multihomed Inbound & Outbound Traffic Symmetry\nIn a **Dual-Multihomed** enterprise topology (`R1` connected to `ISP-A`, `R2` connected to `ISP-B`, with an iBGP session between `R1` and `R2`), achieving predictable active/backup or load-shared traffic requires coordinating **outbound** and **inbound** BGP policies separately:\n\n* **Outbound Traffic Engineering (From Enterprise -> Internet):**\n  * Controlled **inside** your own AS using **`Weight`** (router-local) or **`LOCAL_PREF`** (AS-wide, default `100`).\n  * Setting `LOCAL_PREF 200` on routes learned from `ISP-A` on `R1` causes both `R1` and `R2` (via iBGP) to prefer `ISP-A` for outbound Internet traffic.\n  * For **load sharing** with two ISPs when receiving full tables, set `LOCAL_PREF 200` on customer/even prefixes from `ISP-A` and `ISP-B`, or rely on `AS_PATH` length when `LOCAL_PREF` ties at `100`.\n* **Inbound Traffic Engineering (From Internet -> Enterprise):**\n  * You **cannot** force remote ISPs to obey your `LOCAL_PREF`! Instead, you influence how remote ASNs reach your prefixes using:\n    1. **`AS_PATH` Prepending:** Prepending your own ASN (`set as-path prepend 65100 65100`) on advertisements toward backup `ISP-B` makes `ISP-B`'s path look longer globally.\n    2. **Longer-Prefix Announcement (LPM):** Advertising `198.51.100.0/24` to both ISPs while advertising `198.51.100.0/25` only to `ISP-A` guarantees inbound traffic for `.0–.127` uses `ISP-A` (while failing over to `/24` via `ISP-B` if `ISP-A` drops).\n    3. **ISP-Agreed BGP Communities:** Tagging outbound prefixes with an ISP's documented community (e.g., `65002:80` to tell ISP-A to lower its `LOCAL_PREF` to `80`).\n\n* **Branch Transit Routing Design Note:** When a central HQ router peers via eBGP with multiple remote branch sites (e.g., Branch 1 in `AS 65101`, Branch 2 in `AS 65102`), HQ intentionally omits `^$` outbound filtering toward the branches so Branch 1 can reach Branch 2 via HQ—while still enforcing `^$` (or an explicit enterprise summary `prefix-list`) toward external Internet ISPs so Internet traffic never transits the branch WAN.\n\n---\n\n### 5. Failure Scenarios in Multihomed Enterprise Routing\nWhen evaluating a multihomed design during an outage, trace both the **control plane** (BGP session state & advertisements) and **data plane** (RIB/CEF next-hop resolution):\n* **Scenario 1 — Single-Multihomed CE Link Failure:** If the single CE router's link to `ISP-A` goes down, eBGP immediately tears down the session (or Hold Timer expires) and withdraws `ISP-A`'s routes, failing outbound traffic over to `ISP-B`. However, if the CE router itself reloads, **100% of Internet connectivity is lost**—which is why production data centers deploy **Dual-Multihomed** (`R1` + `R2` with iBGP + HSRP/VRRP or IGP default injection).\n* **Scenario 2 — Partial Outbound Blackhole with Default-Only ISP Feeds:** If `R1` receives only `0.0.0.0/0` from `ISP-A`, and `ISP-A` loses its upstream Tier-1 transit while keeping the CE-to-ISP-A physical link up, `R1` continues forwarding traffic into `ISP-A` where it drops! Tracking an upstream IP with **IP SLA** or receiving partial/full BGP tables prevents this silent blackhole.",
+        "exam_traps": [
+          "Configuring dual-multihomed BGP to two ISPs without outbound filtering: by default, BGP advertises routes learned from ISP-A to ISP-B, turning your enterprise into an unintended Internet transit AS.",
+          "Using a private ASN (`64512–65534`) for single-multihomed or dual-multihomed peering to two different ISPs: public Internet multihoming requires a registered Public ASN and PI prefix space.",
+          "Accepting only a `0.0.0.0/0` default route from two ISPs and expecting BGP `AS_PATH` or `MED` to optimize outbound Internet routing: default-only routing hides all downstream Internet path lengths.",
+          "Assuming `Dual-Homed` (two links to one ISP) protects against a carrier outage: only `Multihomed` designs (two or more distinct ISPs) survive a full ISP failure.",
+          "Forgetting to verify `advertised-routes` toward each ISP after deploying outbound filters."
+        ],
+        "key_takeaways": [
+          "BGP multihoming models range from Single-Homed to Dual-Multihomed; only Dual-Multihomed eliminates router, link, and ISP single points of failure.",
+          "Enterprise multihoming to two ISPs requires a Public ASN, PI prefix space, and strict outbound filtering (`^$` or own `prefix-list`) to prevent becoming an Internet transit AS.",
+          "Receiving a Full Internet Table optimizes outbound path selection at the cost of DRAM/TCAM, while Default-Only minimizes resources.",
+          "Verify non-transit enforcement using `show bgp ipv4 unicast neighbors <ip> advertised-routes`.",
+          "Use `LOCAL_PREF` / `Weight` for outbound traffic engineering and `AS_PATH` prepending, LPM, or ISP communities for inbound traffic engineering."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "12.1-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "A company is deploying BGP multihoming to provide network connection redundancy for several branch sites. Which method can be used to avoid the branch transit routing situation?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ensuring that no IGP session is running on branch site BGP routers",
+            "B": "designating a data center or a specific location to handle the transit traffic",
+            "C": "applying inbound BGP route policies so that only data packets from other branch sites can enter local networks",
+            "D": "applying outbound BGP route policies so that branch sites do not advertise routes learned from the WAN connection"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "By default, BGP advertises best routes learned from one external WAN/ISP peer to all other external peers, turning a multihomed site into a transit path. Applying outbound BGP route policies (such as `filter-list ^$`, outbound `prefix-list` allowing only local site prefixes, or `NO_EXPORT` community tagging) prevents branch routers from re-advertising WAN-learned routes back out to other WAN connections (D).",
+          "why_others_fail": {
+            "A": "Disabling IGP inside a branch does not stop eBGP-to-eBGP re-advertisement of WAN-learned prefixes.",
+            "B": "Designating a specific data center as transit still performs transit routing rather than preventing unintended branch transit.",
+            "C": "BGP route policies filter routing control-plane updates, not data packets directly, and inbound filtering does not stop already-accepted WAN routes from being re-advertised outbound."
+          }
+        },
+        {
+          "id": "12.1-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "Each line in the diagram represents a single connection from a user AS to an ISP AS. In which multihomed configuration is it necessary, if not required, to use BGP to exchange routing information?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod12_04_2020-12-18_144251a.jpg",
+          "code_block": null,
+          "options": {
+            "A": "A",
+            "B": "B",
+            "C": "C",
+            "D": "D"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Topology D connects the user AS to two completely different ISP Autonomous Systems (`AS 65001` and `AS 65002`). Multi-provider multihoming requires BGP so the enterprise can advertise its Provider-Independent (PI) prefix to both ISPs and perform independent path control without routing loops.",
+          "why_others_fail": {
+            "A": "Topology A is single-homed to one ISP (`AS 65001`) and typically uses a simple static default route.",
+            "B": "Topology B is dual-homed via two links to a single ISP router (`AS 65001`), where static routing or link aggregation suffices.",
+            "C": "Topology C connects to two routers in the same provider (`AS 65001`), which can use default/static routes or provider-managed routing without true multi-AS BGP."
+          }
+        },
+        {
+          "id": "12.1-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "Transit routing between a multihomed enterprise network and a service provider is generally not recommend in which scenarios? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Internet connections at data centers",
+            "B": "Internet connections at branch locations",
+            "C": "MPLS data centers",
+            "D": "MPLS branch locations"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "D"
+          ],
+          "why_correct": "Enterprise transit routing is discouraged for Internet connections at data centers (A), Internet connections at branches (B), and MPLS branch locations (D) to avoid carrying third-party ISP/WAN traffic across enterprise links; only MPLS data center hubs (C) intentionally provide controlled hub-and-spoke branch transit.",
+          "why_others_fail": {
+            "C": "MPLS data center hubs are the one scenario where enterprise transit routing is commonly desirable so regional branches can communicate or fail over across redundant WAN paths."
+          }
+        },
+        {
+          "id": "12.1-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise in AS 65100 is multihomed to ISP-A (`203.0.113.1`) and ISP-B (`198.51.100.1`), receiving only a default route (`0.0.0.0/0`) from ISP-A and partial routes from ISP-B. Which configuration guarantees AS 65100 never becomes a transit AS between ISP-A and ISP-B?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure `ip as-path access-list 10 permit ^$` and apply `neighbor ... filter-list 10 out` to both ISP-A and ISP-B.",
+            "B": "Receive only `0.0.0.0/0` from both ISP-A and ISP-B with no outbound filtering.",
+            "C": "Apply `ip as-path access-list 10 permit ^$` inbound from both ISP-A and ISP-B.",
+            "D": "Configure `no synchronization` under `router bgp 65100`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Applying `ip as-path access-list 10 permit ^$` outbound to every ISP peer permits only prefixes with an empty `AS_PATH` (locally originated within AS 65100) and blocks any transit routes learned from ISP-A (including `0.0.0.0/0`) from being advertised to ISP-B, and vice versa.",
+          "why_others_fail": {
+            "B": "Even when receiving only `0.0.0.0/0`, an unfiltered BGP router can re-advertise ISP-A's default route to ISP-B.",
+            "C": "Applying `^$` inbound would reject every route sent by ISP-A and ISP-B because all eBGP routes have non-empty `AS_PATH`s.",
+            "D": "`no synchronization` controls iBGP-to-eBGP advertisement readiness relative to IGP; it does not prevent eBGP-to-eBGP transit."
+          }
+        },
+        {
+          "id": "12.1-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise connects two edge routers (`R1` and `R2`) to two routers belonging to the same single ISP (`AS 65001`), receiving only default routes. Which topology term accurately describes this design?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Dual-homed (redundant links/routers to a single ISP)",
+            "B": "Single-homed",
+            "C": "Multihomed (connected to two or more independent ISPs)",
+            "D": "Transit AS"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Connecting multiple links or edge routers to a single ISP provides link/router redundancy without carrier diversity, which defines a dual-homed topology—whereas true multihoming connects to two or more independent ISPs.",
+          "why_others_fail": {
+            "B": "Single-homed uses only one connection to one ISP (no link or router redundancy).",
+            "C": "Multihomed requires connections to at least two separate Service Provider Autonomous Systems.",
+            "D": "A Transit AS carries third-party traffic between external ASes; this enterprise is a stub customer."
+          }
+        },
+        {
+          "id": "12.1-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "A dual-multihomed enterprise (AS 65100) peers with ISP-A (AS 65002) and ISP-B (AS 65003) and accepts the full Internet routing table from both providers. Suddenly, ISP-A begins routing traffic destined for ISP-B's customers through the enterprise's WAN. Which command resolves this issue?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Apply `ip as-path access-list 10 permit ^$` outbound (`filter-list 10 out`) to both ISP-A and ISP-B.",
+            "B": "Configure `bgp always-compare-med` under `router bgp 65100`.",
+            "C": "Apply `ip as-path access-list 10 permit ^$` inbound (`filter-list 10 in`) from both ISPs.",
+            "D": "Configure `neighbor <isp-ip> next-hop-self` toward both ISPs."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The enterprise became an unintended Internet transit AS because it re-advertised routes learned from ISP-B to ISP-A. Applying `ip as-path access-list 10 permit ^$` outbound (`filter-list 10 out`) restricts outbound advertisements to locally originated prefixes only (`AS_PATH` = empty).",
+          "why_others_fail": {
+            "B": "`bgp always-compare-med` affects inbound/outbound best-path tie-breaking, not whether learned ISP routes are re-advertised to other ISPs.",
+            "C": "Applying `^$` inbound would block ALL routes learned from both ISPs (since ISP routes have non-empty `AS_PATH`s).",
+            "D": "`next-hop-self` is for iBGP peers; eBGP already rewrites `NEXT_HOP` automatically and does not prevent transit advertisement."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "12.2",
+      "title": "Conditional Matching (ACLs, Prefix Lists & Regex)",
+      "page_range": {
+        "book": "295-300",
+        "pdf": "348-353"
+      },
+      "exam_domain": "3.2.c BGP Filtering & Policy Matching",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Standard vs. Extended ACLs in BGP Prefix Matching",
+        "IPv4 & IPv6 Prefix Lists (ge / le Operators)",
+        "AS_PATH Regular Expressions (^, $, _, ., *, +, ?)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Airport Security Scanners: Passport Stamps vs. Luggage X-Rays",
+          "story": "Matching BGP routes requires three different inspection tools. A **Standard ACL** is a blurry X-ray that only sees the street name on a package, completely blind to whether the box is huge (`/16`) or tiny (`/24`). A **Prefix List** is a precision caliper that checks both the street address AND exact box dimensions (`ge 24 le 28`). Meanwhile, an **AS_PATH Regular Expression** ignores the package address entirely and reads the passport visa stamps (`^65001_`), letting you match routes based on which countries they traveled through."
+        },
+        "what_it_is": "Conditional matching in BGP selects specific prefixes or path histories for filtering and policy manipulation. While Standard ACLs match only address bits and Extended ACLs overload source/destination fields to check masks, IPv4/IPv6 Prefix Lists offer clean prefix-and-length matching (`ge`/`le`), and AS_PATH Access Lists apply POSIX-style regular expressions against the `AS_PATH` string.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Peer AS 65100 / Sends 10.1.1.0/24, AS_PATH 65100 65200)\"] -->|\"Inbound BGP UPDATE\"| PL{\"Prefix List: 10.0.0.0/8 ge 24 le 28\"}\n    PL -->|\"No Match (Implicit Deny)\"| DROP[\"Drop / Reject Route\"]\n    PL -->|\"Prefix & Mask Match\"| AS{\"AS_PATH Regex: ^65100_\"}\n    AS -->|\"No Match\"| DROP\n    AS -->|\"Boundary Match (^65100_)\"| R2[\"R2 (Local Loc-RIB Accepted)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Conditional Matching: Standard & Extended ACLs in BGP\nBefore filtering or manipulating BGP routes, engineers must match prefixes or AS paths accurately. Cisco IOS supports ACLs, Prefix Lists, and AS_Path Regular Expressions:\n\n* **Standard ACLs (`access-list 1–99`):** Match **only the network bits** using a wildcard mask and **completely ignore the subnet mask (prefix length)**!\n  * *Trap:* `access-list 10 permit 10.1.0.0 0.0.255.255` matches `10.1.0.0/16`, `10.1.1.0/24`, AND `10.1.1.1/32`!\n* **Extended ACLs (`access-list 100–199`) in BGP Network Selection:** When used inside BGP `distribute-list` or `route-map match ip address`, an Extended ACL repurposes its two fields:\n  * **Source field + wildcard** = **Network Prefix** (`10.1.0.0 0.0.0.0`)\n  * **Destination field + wildcard** = **Subnet Mask** (`255.255.0.0 0.0.0.0`)\n  * Example: `access-list 101 permit ip 10.1.0.0 0.0.0.0 255.255.0.0 0.0.0.0` matches **only** `10.1.0.0/16`!\n\n---\n\n### 2. IPv4 & IPv6 Prefix Lists (`ip prefix-list` / `ipv6 prefix-list`)\n**Prefix Lists** are the preferred, high-performance mechanism for prefix matching because they evaluate prefixes in a **trie structure** and natively match both prefix bits and prefix-length ranges (`ge` / `le`):\n\n* **Syntax:** `ip prefix-list <name> [seq <n>] {permit|deny} <prefix>/<len> [ge <min-len>] [le <max-len>]`\n* **Rule:** `len < ge <= le <= 32` (for IPv4) or `<= 128` (for IPv6).\n* **Exact Match (no `ge`/`le`):** `permit 10.0.0.0/8` matches **only** `10.0.0.0/8`.\n* **Range Match:** `permit 10.0.0.0/8 ge 24 le 28` matches any subnet inside `10.0.0.0/8` whose mask is `/24` through `/28`.\n* **Default Route Only:** `permit 0.0.0.0/0` (or `::/0` in `ipv6 prefix-list`).\n* **Match Any Prefix:** `permit 0.0.0.0/0 le 32` (or `::/0 le 128`). Remember every prefix list ends with an **implicit deny all**!\n\n```ios\nR1(config)# ip prefix-list RFC1918_BLOCK seq 5 deny 10.0.0.0/8 le 32\nR1(config)# ip prefix-list RFC1918_BLOCK seq 10 deny 172.16.0.0/12 le 32\nR1(config)# ip prefix-list RFC1918_BLOCK seq 15 deny 192.168.0.0/16 le 32\nR1(config)# ip prefix-list RFC1918_BLOCK seq 20 permit 0.0.0.0/0 le 32\n\nR1(config)# ipv6 prefix-list V6_EDGE seq 5 permit 2001:DB8::/32 ge 48 le 48\n```\n\n---\n\n### 3. BGP `AS_PATH` Regular Expressions (Regex)\nBGP `ip as-path access-list <1-500> {permit|deny} <regex>` matches patterns against the `AS_PATH` string (space-separated ASNs from left/newest to right/origin):\n\n| Metacharacter | Meaning | Classic BGP Regex Example | Matches |\n| :--- | :--- | :--- | :--- |\n| **`^`** | Start of `AS_PATH` string | `^65002_` | Routes received **directly from neighbor AS 65002** |\n| **`$`** | End of `AS_PATH` string | `_65009$` | Routes **originated in AS 65009** |\n| **`_`** | Delimiter (start, end, space, comma, `{`, `}`) | `_65005_` | Any route that **transited AS 65005** anywhere in its path |\n| **`^$`** | Empty `AS_PATH` | `^$` | **Locally originated** routes only (crucial for non-transit!) |\n| **`.`** | Any single character | `^6500.$` | Directly connected single-hop AS `65000`–`65009` |\n| **`*` / `+` / `?`** | 0+ / 1+ / 0 or 1 occurrences | `^[0-9]+$` | Routes from **any directly connected 1-hop neighbor AS** |\n| **`()` / `\\|`** | Grouping / Logical OR | `^65002_(65010\\|65020)$` | Originated in `65010` or `65020` and learned via `65002` |\n\n---\n\n### 4. Testing & Verifying Prefix Lists and Regex\nBefore applying filters to live peers, verify matches safely in the CLI:\n\n```text\nR1# show ip prefix-list RFC1918_BLOCK\nip prefix-list RFC1918_BLOCK: 4 entries\n   seq 5 deny 10.0.0.0/8 le 32\n   seq 10 deny 172.16.0.0/12 le 32\n   seq 15 deny 192.168.0.0/16 le 32\n   seq 20 permit 0.0.0.0/0 le 32\n\nR1# show bgp ipv4 unicast regexp ^65002_\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 172.20.0.0/16    203.0.113.2              0             0 65002 65010 i\n```\n\n**Output Interpretation:** `show bgp ipv4 unicast regexp ^65002_` immediately displays every BGP table entry whose `AS_PATH` begins with `65002`, confirming your regex before attaching it to a neighbor.\n\n---\n\n### 5. Deep Dive: BGP `AS_PATH` Regex Anchors, Character Classes & IPv6 Prefix Lists\nMastering `AS_PATH` regular expressions requires understanding how Cisco IOS evaluates the underscore (`_`) and repetition operators against real `AS_PATH` strings:\n\n* **Why `_` (Underscore) Is Essential:** In Cisco IOS BGP regex, `_` is a **special delimiter** that matches a comma `,`, left/right brace `{` `}`, left/right parenthesis `(` `)`, space ` `, start of string `^`, or end of string `$`.\n  * Without `_`, `65002` matches `65002`, `165002`, `650020`, etc.\n  * With `_`, **`_65002_`** matches **only** the exact standalone ASN `65002` anywhere in the `AS_PATH` (including inside `AS_SET`s `{65002,65003}`!).\n* **Common ENCOR Regex Patterns:**\n  * `^$` — Locally originated routes (empty `AS_PATH`).\n  * `^65002_` — Routes received from directly connected neighbor `AS 65002` (regardless of how many hops behind it).\n  * `^65002$` — Routes **originated** in directly connected `AS 65002` (exactly 1 AS hop).\n  * `^[0-9]+$` — Routes from **any** directly connected single-hop neighbor AS.\n  * `^([0-9]+)(_\\1)*$` — Routes whose `AS_PATH` consists only of the **same ASN repeated** (e.g., `65002 65002 65002` due to AS-path prepending!).\n* **IPv6 Prefix Lists (`ipv6 prefix-list`):**\n  * Identical syntax and trie-matching behavior to IPv4, using IPv6 CIDR prefixes and `ge`/`le` up to `128`.\n  * Standard enterprise IPv6 Internet filter blocks `/0` through `/16` overly broad allocations and anything longer than `/48` (since `/48` is the standard longest global IPv6 BGP prefix accepted on the Internet DFZ):\n\n```ios\nR1(config)# ipv6 prefix-list DFZ_V6_IN seq 5 permit 2000::/3 ge 16 le 48\nR1(config)# ipv6 prefix-list DFZ_V6_IN seq 10 deny ::/0 le 128\n\nR1(config)# ip as-path access-list 20 permit ^65002_\n```\n\n```text\nR1# show ipv6 prefix-list DFZ_V6_IN\nipv6 prefix-list DFZ_V6_IN: 2 entries\n   seq 5 permit 2000::/3 ge 16 le 48\n   seq 10 deny ::/0 le 128\n```\n\n---\n\n### 6. Extended ACL vs. Prefix List Pitfall Comparison\nOn the ENCOR exam, engineers are often shown an Extended ACL or Prefix List and asked which exact prefixes match. Keep this side-by-side comparison clear:\n\n| Filter Requirement | Correct `ip prefix-list` Syntax | Correct Extended ACL Syntax (for BGP) |\n| :--- | :--- | :--- |\n| **Exact `10.1.0.0/16` only** | `permit 10.1.0.0/16` | `permit ip 10.1.0.0 0.0.0.0 255.255.0.0 0.0.0.0` |\n| **Any `/24` inside `10.1.0.0/16`** | `permit 10.1.0.0/16 ge 24 le 24` | `permit ip 10.1.0.0 0.0.255.0 255.255.255.0 0.0.0.0` |\n| **Default route `0.0.0.0/0` only** | `permit 0.0.0.0/0` | `permit ip 0.0.0.0 0.0.0.0 0.0.0.0 0.0.0.0` |\n\n* **Why Prefix Lists Win in Production:** Extended ACLs become nearly unreadable when matching variable-length ranges like `/20` through `/24` (requiring binary wildcard masks on the destination mask field), whereas `ip prefix-list` expresses `ge 20 le 24` directly and executes faster in IOS-XE's prefix-trie engine.",
+        "exam_traps": [
+          "Using a Standard ACL (`access-list 10 permit 10.1.0.0 0.0.255.255`) in a BGP `distribute-list` thinking it matches only `10.1.0.0/16`: Standard ACLs ignore subnet masks completely and match `/16`, `/24`, and `/32` alike.",
+          "Forgetting that Extended ACLs in BGP `match ip address` use the source field for the **Network** and the destination field for the **Subnet Mask**.",
+          "Omitting `permit 0.0.0.0/0 le 32` at the end of a deny-oriented `ip prefix-list`: the implicit deny at the end of every prefix list drops all remaining routes.",
+          "Writing regex `^65002` without a trailing delimiter (`_`): `^65002` also matches `650021` or `650029`, whereas `^65002_` matches only AS `65002`.",
+          "Confusing `ip prefix-list ... 10.0.0.0/8` (matches `/8` only) with `10.0.0.0/8 le 32` (matches `/8` and all more-specific subnets)."
+        ],
+        "key_takeaways": [
+          "Standard ACLs match only network bits and ignore subnet masks; Extended ACLs in BGP match `(Network, Mask)` pairs.",
+          "Prefix Lists (`ip prefix-list` / `ipv6 prefix-list`) are the preferred high-speed filter supporting `ge`/`le` mask-length ranges and ending in an implicit deny.",
+          "`AS_PATH` regex uses `^` (start), `$` (end), `_` (delimiter), and `^$` (empty `AS_PATH` / locally originated).",
+          "Test regex filters safely before deployment with `show bgp ipv4 unicast regexp <pattern>`.",
+          "Always end a deny-oriented `ip prefix-list` or `ipv6 prefix-list` with `permit 0.0.0.0/0 le 32` (or `::/0 le 128`) to avoid dropping all remaining routes."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "12.2-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is configuring an ACL to match networks for BGP route filtering. The administrator creates an ACE permit ip 10.0.128.0 0.0.63.0 255.255.255.0 0.0.0.0. Which network matches the ACE?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "10.0.63.0/24",
+            "B": "10.0.130.0/24",
+            "C": "10.0.192.0/24",
+            "D": "10.0.128.0/25"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In a BGP extended ACL, the source address/wildcard (`10.0.128.0 0.0.63.0`) matches the network prefix (`10.0.128.0` through `10.0.191.0`, because wildcard `63` allows bits 0–5 in the 3rd octet while locking `10.0.` and bit `128`), and the destination/wildcard (`255.255.255.0 0.0.0.0`) requires an exact `/24` mask. Thus `10.0.130.0/24` (B) matches.",
+          "why_others_fail": {
+            "A": "`10.0.63.0/24` fails the network match because bit `128` (`10000000`) is `0` in `.63` instead of `1`.",
+            "C": "`10.0.192.0/24` exceeds `10.0.191.0` (`192` flips bit `64` to `1`, which has wildcard bit `0` in `0.0.63.0`).",
+            "D": "`10.0.128.0/25` matches the network bits but fails the exact `/24` (`255.255.255.0 0.0.0.0`) mask check."
+          }
+        },
+        {
+          "id": "12.2-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is configuring a prefix list to match networks for BGP route filtering. Which network matches the prefix match specification 10.160.0.0/14 ge 22?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "10.158.0.0/22",
+            "B": "10.162.0.0/14",
+            "C": "10.163.0.0/24",
+            "D": "10.128.0.0/28"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "`10.160.0.0/14` fixes the first 14 bits: `10.` (`00001010`) plus the first 6 bits of the second octet `160` (`101000xx`), covering `10.160.0.0`–`10.163.255.255`. The `ge 22` operator requires a prefix length between `/22` and `/32`, so `10.163.0.0/24` (C) matches.",
+          "why_others_fail": {
+            "A": "`10.158.0.0/22` falls outside `10.160.0.0/14` (`158` is `10011110`, failing the first 6 bits `101000`).",
+            "B": "`10.162.0.0/14` falls in the address range, but its `/14` prefix length fails `ge 22`.",
+            "D": "`10.128.0.0/28` falls outside `10.160.0.0/14` (`128` is `10000000`)."
+          }
+        },
+        {
+          "id": "12.2-mcq-03",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A network administrator is troubleshooting BGP configuration and wants to verify routes that carry the 100 AS in the AS_Path value. Which regular expression should the administrator use in the command show bgp ipv4 unicast regex regex-pattern?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod12_01_2020-12-18_144345.jpg",
+          "code_block": null,
+          "options": {
+            "A": "show bgp ipv4 unicast regex .100.",
+            "B": "show bgp ipv4 unicast regex \\$100",
+            "C": "show bgp ipv4 unicast regex 100_",
+            "D": "show bgp ipv4 unicast regex ^100^"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In the exhibit, multiple prefixes contain `10010` or `21003` alongside exact `100`. Using `100_` (C, where `_` matches a delimiter such as space or end-of-string) ensures `100` ends at a word boundary rather than matching `10010`—whereas `.100.` would falsely match `21003` and `10010`.",
+          "why_others_fail": {
+            "A": "`.100.` matches any character before and after `100`, incorrectly matching `2100` or `21003` when preceded/followed by digits or spaces.",
+            "B": "`\\$100` places the end-of-string anchor `$` at the start of the expression, which can never match a non-empty `AS_PATH`.",
+            "D": "`^100^` places a start-of-string anchor `^` at the end of `100`, which is invalid regex logic."
+          }
+        },
+        {
+          "id": "12.2-mcq-04",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is configuring a prefix list with the ip prefix-list command. How does the IOS process the prefix list if the administrator does not specify a sequence number?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It will present a prompt to ask the administrator to enter one.",
+            "B": "It will present an error message that indicates the entry fails.",
+            "C": "It automatically increments by 5 based on the highest sequence number.",
+            "D": "It automatically increments by 10 based on the highest sequence number."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "When configuring `ip prefix-list` entries without an explicit `seq` keyword, IOS/IOS-XE automatically assigns sequence numbers incrementing by `5` (C) starting from `5` (5, 10, 15, ...), leaving gaps for future insertions.",
+          "why_others_fail": {
+            "A": "IOS does not prompt interactively for a sequence number.",
+            "B": "Omitting `seq` is valid and does not produce a syntax error.",
+            "D": "Incrementing by `10` is the default behavior of `route-map` statements, whereas `ip prefix-list` increments by `5`."
+          }
+        },
+        {
+          "id": "12.2-mcq-05",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is configuring a prefix list with the command\n\n**Which network matches the prefix match specification?**",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "ipv6 prefix-list IPV6-1 seq 5 permit 2001:db8:abcd:20::/59 ge 62",
+          "options": {
+            "A": "2001:db8:ab:20::/62",
+            "B": "2001:db8:abcd:2::/59",
+            "C": "2001:db8:abcd:36::/62",
+            "D": "2001:db8:abcd:60::/64"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "`2001:db8:abcd:20::/59` fixes the first 48 bits (`2001:db8:abcd`) plus the upper 11 bits of the 4th hextet (`0x0020` = `0000 0000 001x xxxx`), covering `0x0020` through `0x003f`. `ge 62` requires prefix length `/62`–`/128`, so `2001:db8:abcd:36::/62` (C) matches.",
+          "why_others_fail": {
+            "A": "`2001:db8:ab:20::/62` has `ab` instead of `abcd` in the 3rd hextet, failing the `/59` prefix match.",
+            "B": "`2001:db8:abcd:2::/59` has `0x0002` in the 4th hextet, outside `0x0020`–`0x003f` (and `/59` fails `ge 62`).",
+            "D": "`2001:db8:abcd:60::/64` has `0x0060` in the 4th hextet, outside the `0x0020`–`0x003f` range."
+          }
+        },
+        {
+          "id": "12.2-mcq-06",
+          "source": "encor_v8_dikta",
+          "question": "True or false: An extended ACL used to match routes changes behavior if the routing protocol is an IGP rather than BGP.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. In an IGP `distribute-list` or route-map, an extended ACL's source field matches the interface/advertising router or prefix depending on context (or `source` = network, `destination` = mask in BGP only); specifically, BGP redefines extended ACL fields so Source = prefix/wildcard and Destination = subnet-mask/wildcard, unlike IGPs.",
+          "why_others_fail": {
+            "B": "False is incorrect because BGP's extended ACL semantics (prefix + mask matching) differ fundamentally from IGP extended ACL route-filtering behavior (where source matches update source / gateway and destination matches prefix)."
+          }
+        },
+        {
+          "id": "12.2-mcq-07",
+          "source": "encor_v8_dikta",
+          "question": "Which network prefixes match the prefix match pattern 10.168.0.0/13 ge 24? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "10.168.0.0/13",
+            "B": "10.168.0.0/24",
+            "C": "10.173.1.0/28",
+            "D": "10.104.0.0/24"
+          },
+          "correct_options": [
+            "B",
+            "C"
+          ],
+          "why_correct": "`10.168.0.0/13` locks the first 13 bits (`10.` plus top 5 bits of `168` = `10101xxx`), spanning `10.168.0.0`–`10.175.255.255`. With `ge 24`, the prefix mask must be `/24`–`/32`, matching `10.168.0.0/24` (B) and `10.173.1.0/28` (C).",
+          "why_others_fail": {
+            "A": "`10.168.0.0/13` matches the address block, but its `/13` prefix length fails `ge 24`.",
+            "D": "`10.104.0.0/24` has `104` (`01101000`) in the second octet, falling outside `10.168.0.0`–`10.175.255.255`."
+          }
+        },
+        {
+          "id": "12.2-mcq-08",
+          "source": "encor_v8_dikta",
+          "question": "What is the correct regular expression syntax for matching a route that originated in AS 300?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "^300_",
+            "B": "\\$300!",
+            "C": "_300_",
+            "D": "_300\\$"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "In BGP `AS_PATH` regexes, `_` matches an AS delimiter (start, space, or end) and `$` anchors to the end of the `AS_PATH` string (the originating AS). Therefore `_300$` (D) matches routes originated in AS 300 regardless of how many transit ASes precede it.",
+          "why_others_fail": {
+            "A": "`^300_` matches routes received *from* directly connected neighbor AS 300 (anchor at start `^`), not necessarily originated in AS 300.",
+            "B": "`$300!` is invalid regex syntax (`$` at start and `!` literal).",
+            "C": "`_300_` matches routes that transited AS 300 anywhere in the path, not strictly routes originated in AS 300."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "12.2-lab-01",
+          "title": "BGP IPv4/IPv6 Prefix Lists (`ge`/`le`) & `AS_PATH` Regex Verification",
+          "difficulty": "Intermediate",
+          "scenario": "On BGP edge router R1 (`AS 65100`), configure reusable matching building blocks for an upcoming ISP policy: (1) an IPv4 prefix list `RFC1918_24_28` matching any `/24` through `/28` subnet inside `10.0.0.0/8`, (2) an IPv6 prefix list `V6_CUST` matching `2001:db8:20::/44` subnets between `/48` and `/64`, and (3) two `AS_PATH` access lists—`ACL 10` matching only locally originated routes (`^$`) and `ACL 20` matching routes originated specifically in `AS 300`.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (AS 65100 Policy Matcher)\"] <-->|\"eBGP Peerings\"| R2[\"R2 (AS 200 -> Originating AS 300)\"]",
+          "task_requirements": [
+            "Create `ip prefix-list RFC1918_24_28` matching `10.0.0.0/8 ge 24 le 28`.",
+            "Create `ipv6 prefix-list V6_CUST` matching `2001:db8:20::/44 ge 48 le 64`.",
+            "Create `ip as-path access-list 10 permit ^$` and `ip as-path access-list 20 permit _300$`.",
+            "Verify regex matching dynamically against the BGP table using `show bgp ipv4 unicast regexp`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ip prefix-list RFC1918_24_28 seq 5 permit 10.0.0.0/8 ge 24 le 28",
+              "R1(config)# ipv6 prefix-list V6_CUST seq 5 permit 2001:db8:20::/44 ge 48 le 64",
+              "R1(config)# ip as-path access-list 10 permit ^$",
+              "R1(config)# ip as-path access-list 20 permit _300$"
+            ],
+            "required_syntax_elements": [
+              "10.0.0.0/8 ge 24 le 28",
+              "2001:db8:20::/44 ge 48 le 64",
+              "ip as-path access-list 10 permit ^$",
+              "ip as-path access-list 20 permit _300$"
+            ],
+            "verification_commands": [
+              "show ip prefix-list RFC1918_24_28",
+              "show ipv6 prefix-list V6_CUST",
+              "show ip as-path-access-list",
+              "show bgp ipv4 unicast regexp _300$"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `le 24 ge 28` (violating `prefix_len <= ge <= le`).",
+              "Using `^300_` (neighbor AS 300) or `_300_` (transiting AS 300) instead of `_300$` (originated in AS 300)."
+            ],
+            "grading_instructions": "Verify exact `ge`/`le` bounds on both IPv4 and IPv6 prefix lists, `^$` in AS-path ACL 10, and `_300$` in AS-path ACL 20."
+          }
+        }
+      ]
+    },
+    {
+      "id": "12.3",
+      "title": "Route Maps",
+      "page_range": {
+        "book": "301-305",
+        "pdf": "354-358"
+      },
+      "exam_domain": "3.2.c BGP Policy Manipulation",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Route-Map Sequence Numbers & Implicit Deny",
+        "Multiple Match Conditions (AND vs. OR Logic)",
+        "Optional Set Actions & The continue Keyword"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "A Sequential Mailroom Sorting Conveyor with an Optional 'Keep Checking' Stamp",
+          "story": "Think of a `route-map` as a mailroom sorting line with numbered inspection stations (`10`, `20`, `30`). Each station has a checklist of stamps to look for (`match` rules) and a set of stickers to apply (`set` rules). At a single station, listing two colors on the same line (`match ip address A B`) means 'OR' (either box passes), while putting two separate checklist lines (`match ip address A` AND `match as-path 1`) means 'AND' (both must pass). Normally, once a package matches a `permit` station, it gets its sticker and exits the conveyor immediately—unless the station has a `continue` stamp telling the belt to keep rolling down to station `30` for extra processing."
+        },
+        "what_it_is": "Route maps are IOS-XE's programmable `if/then` policy engine for BGP filtering and attribute manipulation. They process ordered `permit` or `deny` sequences with an implicit trailing deny, combine `match` clauses using intra-line OR and inter-line AND Boolean logic, apply `set` actions to matching routes, and optionally chain multiple sequences together using the `continue` keyword.",
+        "diagram_mermaid": "flowchart TD\n    IN[\"Incoming BGP Prefix\"] --> S10{\"Seq 10 permit: match prefix CUSTOMER_NETS?\"}\n    S10 -->|\"Match\"| A10[\"set local-preference 200 + continue 30\"]\n    S10 -->|\"No Match\"| S20{\"Seq 20 permit: match as-path 50?\"}\n    S20 -->|\"Match\"| A20[\"set local-preference 150 + continue 30\"]\n    S20 -->|\"No Match\"| S30{\"Seq 30 permit: match community HIGH_PRIORITY?\"}\n    A10 --> S30\n    A20 --> S30\n    S30 -->|\"Match\"| A30[\"set weight 500 -> Permit & Exit\"]\n    S30 -->|\"No Match\"| S999[\"Seq 999 permit (Catch-all; Implicit Deny if omitted)\"]\n    S999 --> PASS[\"Permit Route (Retains Prior set Actions)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Route Maps Architecture & Evaluation Logic\nA **Route Map** (`route-map <name> {permit|deny} <seq>`) is an ordered policy script evaluated **top-down by sequence number** (default increments by `10`). Each sequence contains optional `match` clauses and optional `set` clauses:\n\n* **Four Outcome Combinations:**\n  1. `permit` + `match` succeeds → Execute `set` actions, permit route, **stop processing** (unless `continue` is present).\n  2. `deny` + `match` succeeds → Drop/filter route immediately, **stop processing**.\n  3. `permit` with **no `match` clause** → Matches **all** remaining routes (catch-all permit).\n  4. **End of Route Map (Implicit Deny):** If a route fails to match *any* sequence, it is **denied**!\n\n---\n\n### 2. Multiple Conditional Match Conditions (AND vs. OR Logic)\nMastering horizontal vs. vertical `match` logic is one of the most tested ENCOR skills:\n* **Same `match` line (Horizontal = Logical OR):**\n  * `match ip address prefix-list LIST_A LIST_B` → Matches if the route is in `LIST_A` **OR** `LIST_B`.\n* **Separate `match` lines (Vertical = Logical AND):**\n  * `match ip address prefix-list LIST_A`\n  * `match as-path 10`\n  * → Matches **only** if the prefix is in `LIST_A` **AND** the `AS_PATH` matches `as-path 10`!\n* **Complex Matching & Optional `set` Actions:** A single `route-map` sequence can combine `match ip address prefix-list`, `match as-path`, `match community`, and `match metric`, then apply multiple `set` modifications (`set local-preference`, `set weight`, `set metric`, `set as-path prepend`, `set community ... additive`, `set ipv6 next-hop`).\n\n```ios\nR1(config)# route-map ISP_INBOUND permit 10\nR1(config-route-map)#  match ip address prefix-list PARTNER_NETS\nR1(config-route-map)#  match as-path 20\nR1(config-route-map)#  set local-preference 200\nR1(config-route-map)#  set community 65001:100 additive\n!\nR1(config)# route-map ISP_INBOUND deny 20\nR1(config-route-map)#  match ip address prefix-list BOGONS\n!\n! Catch-all sequence so remaining Internet routes are NOT dropped by implicit deny!\nR1(config)# route-map ISP_INBOUND permit 30\n```\n\n---\n\n### 3. The `continue` Keyword (Modular Policy Stacking)\nNormally, when a `permit` sequence matches a route, BGP **exits** the route map immediately. The **`continue [target-seq]`** keyword overrides this, allowing BGP to execute the current sequence's `set` actions and **jump forward** to another sequence (or the next higher sequence if `target-seq` is omitted) to stack additional policies!\n\n* **Rule:** `continue` can **only jump forward** to a higher sequence number (never backward, preventing infinite loops), and is valid only inside `permit` clauses.\n\n```ios\nR1(config)# route-map MODULAR_POLICY permit 10\nR1(config-route-map)#  match ip address prefix-list GOLD_CUSTOMERS\nR1(config-route-map)#  set local-preference 250\nR1(config-route-map)#  continue 30\n!\nR1(config)# route-map MODULAR_POLICY permit 20\nR1(config-route-map)#  match ip address prefix-list SILVER_CUSTOMERS\nR1(config-route-map)#  set local-preference 150\nR1(config-route-map)#  continue\n!\nR1(config)# route-map MODULAR_POLICY permit 30\nR1(config-route-map)#  match as-path 50\nR1(config-route-map)#  set community 65001:999 additive\n!\nR1(config)# route-map MODULAR_POLICY permit 40\n```\n\n---\n\n### 4. Verification of Route Maps (`show route-map`)\n```text\nR1# show route-map MODULAR_POLICY\nroute-map MODULAR_POLICY, permit, sequence 10\n  Match clauses:\n    ip address prefix-lists: GOLD_CUSTOMERS\n  Set clauses:\n    local-preference 250\n  Continue to sequence 30\n  Policy routing matches: 0 packets, 0 bytes\nroute-map MODULAR_POLICY, permit, sequence 20\n  Match clauses:\n    ip address prefix-lists: SILVER_CUSTOMERS\n  Set clauses:\n    local-preference 150\n  Continue to next sequence\nroute-map MODULAR_POLICY, permit, sequence 30\n  Match clauses:\n    as-path (as-path filter): 50\n  Set clauses:\n    community 65001:999 additive\n```\n\n**Output Interpretation:** Confirms sequence `10` sets `local-preference 250` and jumps to `sequence 30` (skipping `20`), while `sequence 20` continues to `sequence 30` to optionally append community `65001:999`.\n\n---\n\n### 5. Route-Map Complex Matching, Set Actions & Policy Ordering Pitfalls\nIn production BGP policies, `route-map` clauses frequently combine multiple `match` and `set` statements to implement multi-criteria traffic engineering:\n\n* **Complete List of Common BGP `match` and `set` Clauses:**\n\n| `match` Clause | Purpose | `set` Clause | Purpose |\n| :--- | :--- | :--- | :--- |\n| `match ip address prefix-list <name>` | Match IPv4 prefixes | `set local-preference <val>` | Set `LOCAL_PREF` (inbound eBGP) |\n| `match ipv6 address prefix-list <name>` | Match IPv6 prefixes | `set weight <val>` | Set Cisco `Weight` (local router) |\n| `match as-path <acl-num>` | Match `AS_PATH` regex | `set metric <val>` | Set `MED` (outbound eBGP) |\n| `match community <list>` | Match BGP communities | `set as-path prepend <asn...>` | Lengthen `AS_PATH` |\n| `match tag <val>` | Match IGP/static route tag | `set community <val> [additive]` | Attach/append BGP communities |\n| `match route-type external` | Match OSPF/EIGRP external | `set ipv6 next-hop <addr>` | Fix IPv6 next-hop |\n\n* **Sequence Insertion & Editing Without Disruption:** Because IOS numbers sequences by `10` (`10, 20, 30`), you can insert `route-map ISP_INBOUND permit 15` between `10` and `20` without deleting the route map. Remember that **every** route map ends with an invisible `deny`—if you create `route-map ISP_INBOUND deny 10` to block bogons and forget `route-map ISP_INBOUND permit 20` (with no `match` clause), **100% of remaining BGP routes will be dropped**!\n* **Using `continue` with `match` Failure:** Note that if a `permit` sequence's `match` clause **fails**, `continue` is **not** executed; evaluation simply proceeds to the next sequence number as normal. `continue` only triggers when the `permit` sequence **matches**!\n\n```ios\nR1(config)# route-map ISP_A_IN permit 10\nR1(config-route-map)#  match ip address prefix-list CUSTOMER_A\nR1(config-route-map)#  set local-preference 200\nR1(config-route-map)#  continue 100\n!\nR1(config)# route-map ISP_A_IN permit 100\nR1(config-route-map)#  set community 65001:10 additive\n```\n\n---\n\n### 6. Practical Route-Map `continue` & Empty `match` Behavior Summary\nWhen debugging complex `route-map` chains, keep these three execution rules in mind:\n1. **Empty `match` = Match Everything:** A `permit` sequence with no `match` clause matches **all** routes that reach it. Placing an empty `permit 10` at the top of a route map short-circuits every sequence below it unless `continue` is used.\n2. **Empty `set` = No Attribute Modification:** A `permit` sequence with a `match` clause and no `set` clause simply **permits** the matched routes unchanged and exits the route map.\n3. **`continue` Only Fires on `permit` Match:** If sequence `10` has `match ip address prefix-list GOLD` and `continue 30`, a route that **fails** `GOLD` does *not* jump to `30`—it falls through normally to sequence `20`. Only routes that **match** `GOLD` execute sequence `10`'s `set` actions and jump to sequence `30`.",
+        "exam_traps": [
+          "Placing two `match` conditions on separate lines (`match ip address ...` and `match as-path ...`) expecting OR logic: separate `match` lines are evaluated with **AND** logic (both must match), whereas multiple items on the same `match` line use **OR** logic.",
+          "Forgetting a trailing empty `route-map <name> permit <high-seq>` after a `deny` or selective `permit` sequence: the implicit `deny` at the end of the route map drops all unmatched routes.",
+          "Trying to use `continue` to jump backward to a lower sequence number or inside a `deny` clause: `continue` only jumps forward to higher sequence numbers in `permit` sequences.",
+          "Expecting a `route-map` `permit` clause without `continue` to fall through to the next sequence: BGP exits the route map immediately upon the first matching `permit` sequence unless `continue` is specified.",
+          "Forgetting that `set as-path prepend` on an inbound `route-map` is valid for engineering, whereas `set local-preference` is typically applied inbound from eBGP peers."
+        ],
+        "key_takeaways": [
+          "Route maps evaluate sequences top-down and terminate at the first matching `permit` or `deny` clause, ending with an implicit deny all.",
+          "Items on the same `match` line use **OR** logic; separate `match` lines within a sequence use **AND** logic.",
+          "Always include a trailing catch-all `route-map <name> permit <high-seq>` if unmatched routes should be permitted.",
+          "The `continue [seq]` keyword allows a `permit` sequence to execute `set` actions and jump forward to stack additional policy sequences.",
+          "Sequence numbering in increments of `10` allows non-disruptive policy insertion and verification via `show route-map`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "12.3-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "A BGP routing policy has been created using route maps. The command route-map TEST permit 10 is part of the configuration. What does the argument 10 indicate?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It identifies the access list number to be used by the route map statement.",
+            "B": "It identifies the position of the route map in relation to other instances.",
+            "C": "It indicates the local preference to be set for routes that match the route map.",
+            "D": "It indicates the metric to be set for routes that match the route map.",
+            "E": "It specifies the route map to be used on autonomous system 10."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In `route-map TEST permit 10`, `10` is the sequence number (B) determining the top-down evaluation order relative to other statements (`20`, `30`, etc.) in `TEST`.",
+          "why_others_fail": {
+            "A": "Access lists are referenced inside the route-map body via `match ip address <acl>`, not in the `route-map` header sequence field.",
+            "C": "Local preference is modified inside the clause with `set local-preference <val>`, not in the route-map header.",
+            "D": "MED/metric is modified inside the clause with `set metric <val>`, not in the sequence number.",
+            "E": "Autonomous system numbers are never specified in the `route-map` header."
+          }
+        },
+        {
+          "id": "12.3-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. When considering the route map configuration for BGP, what is the result when inbound traffic is received with a source IP that matches ACL1?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod12_03_2021-05-04_160503.jpg",
+          "code_block": null,
+          "options": {
+            "A": "The incoming network traffic will go through the whole route map.",
+            "B": "The optional action is processed, and the route map completes.",
+            "C": "If the incoming network traffic does not match ACL2 and ACL3, it will be dropped.",
+            "D": "The optional action is processed, and route map continues to test with ACL2."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In the exhibit, `route-map TEST permit 10` matches `ACL1`, executes `set ip next-hop 10.12.1.1`, and does NOT contain a `continue` keyword. Per standard route-map top-down execution, once a match succeeds, its `set` action runs and route-map evaluation terminates immediately (B).",
+          "why_others_fail": {
+            "A": "Evaluation stops on the first matching sequence unless `continue` is explicitly configured.",
+            "C": "Traffic/routes that match `permit 10` are already permitted and never reach sequences `20`, `30`, or `40`.",
+            "D": "Sequence `10` lacks the `continue` command, so evaluation never proceeds to sequence `20`."
+          }
+        },
+        {
+          "id": "12.3-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "What happens when the route map route-map QUESTION permit 20 does not contain a conditional match statement?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The routes are discarded, and a syslog message is logged.",
+            "B": "All routes are discarded.",
+            "C": "All routes are accepted.",
+            "D": "An error is assigned when linking the route map to a BGP peer."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "A `route-map ... permit` sequence containing no `match` clauses acts as a wildcard catch-all matching every prefix/route evaluated at that step, so all remaining routes are accepted (C).",
+          "why_others_fail": {
+            "A": "An empty `permit` statement accepts routes silently; it does not discard or syslog them.",
+            "B": "Discarding all routes occurs only with `deny` (or the implicit trailing `deny`), not `permit 20`.",
+            "D": "Omitting `match` inside a `route-map` is completely valid IOS syntax (commonly used as `permit 999` to defeat the implicit deny)."
+          }
+        },
+        {
+          "id": "12.3-mcq-04",
+          "source": "encor_v8_dikta",
+          "question": "What happens to a route that does not match the PrefixRFC1918 prefix list when using the following route map?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "route-map QUESTION deny 10\n\n  match ip address prefix-list PrefixRFC1918\n\nroute-map QUESTION permit 20\n\n  set metric 200",
+          "options": {
+            "A": "The route is allowed, and the metric is set to 200.",
+            "B": "The route is denied.",
+            "C": "The route is allowed.",
+            "D": "The route is allowed, and the default metric is set to 100."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Because the route does not match `PrefixRFC1918` in `deny 10`, sequence `10` returns false (does NOT drop the route!) and evaluation falls through to `permit 20`, which accepts the route and sets `MED` (`metric`) to `200` (A).",
+          "why_others_fail": {
+            "B": "A `deny` sequence only drops routes that *match* its `match` condition; non-matching routes advance to the next sequence.",
+            "C": "In addition to permitting the route, sequence `20` also executes `set metric 200`.",
+            "D": "Sequence `20` explicitly sets `metric 200`, not `100`."
+          }
+        },
+        {
+          "id": "12.3-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "Examine the following route-map applied inbound from an eBGP peer:\nWhich outcome occurs when a route matching prefix-list `CUST_A` AND `AS_PATH` ACL `10` (without community `GOLD`) is processed?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "route-map IN_POL permit 10\n match ip address prefix-list CUST_A CUST_B\n match as-path 10\n set local-preference 200\n continue 20\nroute-map IN_POL permit 20\n match community GOLD\n set weight 500\nroute-map IN_POL permit 999",
+          "options": {
+            "A": "The route is permitted with `local-preference 200` and default `weight`.",
+            "B": "The route is dropped at sequence 20 because it failed `match community GOLD`.",
+            "C": "Sequence 10 fails because `CUST_B` did not match, so the route falls through to sequence 999.",
+            "D": "The route receives both `local-preference 200` and `weight 500`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In sequence 10, `CUST_A CUST_B` on the same line uses OR logic (passes via `CUST_A`), ANDed with separate line `match as-path 10` (passes). Thus sequence 10 permits the route and sets `local-preference 200`. `continue 20` jumps to sequence 20, which does not match `GOLD` and therefore skips `set weight 500`—retaining the permit and `local-preference 200` from sequence 10.",
+          "why_others_fail": {
+            "B": "Once sequence 10 permits the route, failing a subsequent `continue` target sequence (`permit 20`) simply skips that sequence's `set` clause; it does NOT drop the route.",
+            "C": "Same-line `match` arguments (`CUST_A CUST_B`) are evaluated with logical OR, not AND.",
+            "D": "Because the route does not carry community `GOLD`, sequence 20 does not execute `set weight 500`."
+          }
+        },
+        {
+          "id": "12.3-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "Refer to the route-map configuration below. A route for `10.50.0.0/16` matches `PREFIX_A` and has `AS_PATH 65002`. It does NOT match `PREFIX_B`. What is the outcome?\n```ios\nroute-map POLICY permit 10\n match ip address prefix-list PREFIX_A\n match as-path 10\n set local-preference 200\nroute-map POLICY permit 20\n match ip address prefix-list PREFIX_B\n set local-preference 150\n```",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "If `as-path 10` matches `65002`, `local-preference` is set to `200`; if `as-path 10` fails, the route is dropped by the implicit deny.",
+            "B": "`local-preference` is set to `200` regardless of `as-path 10` because `PREFIX_A` matched.",
+            "C": "If `as-path 10` fails, the route falls through to sequence `20` and is permitted with default `local-preference 100`.",
+            "D": "Sequence `10` sets `local-preference 200` and continues to sequence `20`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Separate `match` lines inside a single sequence use AND logic (`PREFIX_A` AND `as-path 10`). If `as-path 10` matches, sequence `10` sets `local-preference 200` and exits. If `as-path 10` fails, evaluation moves to sequence `20` (`PREFIX_B` fails), and then hits the route-map's implicit deny all.",
+          "why_others_fail": {
+            "B": "Separate `match` statements require ALL conditions (AND), not just the first.",
+            "C": "Sequence `20` has `match ip address prefix-list PREFIX_B`; since `PREFIX_B` does not match, sequence `20` does not permit the route.",
+            "D": "Without `continue`, a matching `permit` sequence stops processing immediately."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "12.3-lab-01",
+          "title": "Multi-Sequence BGP `route-map` with AND/OR Match Logic & Trailing Catch-All",
+          "difficulty": "Intermediate",
+          "scenario": "On R1 (`AS 65100`) peering with ISP R2 (`203.0.113.1`), build an inbound `route-map ISP_IN`: (1) Deny any prefix matching `BOGONS`; (2) Permit prefixes matching EITHER `CUST_GOLD` OR `CUST_SILVER` (OR logic) AND originating from `AS 65200` (`ip as-path access-list 20`, AND logic), setting `LOCAL_PREF 200`; (3) Permit all remaining prefixes with default attributes.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (ISP 203.0.113.1)\"] -->|\"Inbound BGP UPDATEs\"| R1[\"R1 (AS 65100: route-map ISP_IN in)\"]",
+          "task_requirements": [
+            "Configure `route-map ISP_IN deny 10` matching `ip address prefix-list BOGONS`.",
+            "Configure `route-map ISP_IN permit 20` placing `CUST_GOLD CUST_SILVER` on a single `match ip address prefix-list` line (OR) and `match as-path 20` on a separate line (AND), setting `local-preference 200`.",
+            "Configure a trailing empty `route-map ISP_IN permit 999` so unmatched ISP routes are not dropped by the implicit deny.",
+            "Apply `ISP_IN` inbound to `203.0.113.1` under `address-family ipv4 unicast`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# route-map ISP_IN deny 10",
+              "R1(config-route-map)# match ip address prefix-list BOGONS",
+              "R1(config)# route-map ISP_IN permit 20",
+              "R1(config-route-map)# match ip address prefix-list CUST_GOLD CUST_SILVER",
+              "R1(config-route-map)# match as-path 20",
+              "R1(config-route-map)# set local-preference 200",
+              "R1(config)# route-map ISP_IN permit 999",
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# neighbor 203.0.113.1 route-map ISP_IN in"
+            ],
+            "required_syntax_elements": [
+              "route-map ISP_IN deny 10",
+              "match ip address prefix-list CUST_GOLD CUST_SILVER",
+              "match as-path 20",
+              "set local-preference 200",
+              "route-map ISP_IN permit 999",
+              "neighbor 203.0.113.1 route-map ISP_IN in"
+            ],
+            "verification_commands": [
+              "show route-map ISP_IN",
+              "show bgp ipv4 unicast"
+            ],
+            "common_mistakes_to_penalize": [
+              "Placing `CUST_GOLD` and `CUST_SILVER` on two separate `match ip address prefix-list` lines (turning OR into impossible/overwriting AND).",
+              "Omitting trailing `route-map ISP_IN permit 999`, causing all non-matching ISP routes to be dropped."
+            ],
+            "grading_instructions": "Confirm `deny 10`, single-line OR `match ip address prefix-list CUST_GOLD CUST_SILVER` paired with separate-line AND `match as-path 20` in `permit 20`, trailing empty `permit 999`, and inbound neighbor attachment."
+          }
+        },
+        {
+          "id": "12.3-lab-02",
+          "title": "Stacking BGP Policy Attributes Using the `route-map` `continue` Keyword",
+          "difficulty": "Advanced",
+          "scenario": "On R1 (`AS 65100`), modularize an inbound BGP policy `MODULAR_IN` toward peer `198.51.100.1` so multiple independent attributes can stack onto the same prefix: Sequence 10 matches `PARTNER_PFX` and sets `local-preference 250` while continuing to Sequence 30; Sequence 20 matches `BACKUP_PFX` and sets `local-preference 80` while continuing to Sequence 30; Sequence 30 matches community list `HIGH_PRIO` and sets `weight 400`; Sequence 999 permits all remaining routes.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (Peer 198.51.100.1)\"] -->|\"Prefixes + Communities\"| R1[\"R1 (MODULAR_IN: Seq 10/20 continue 30 -> Seq 999)\"]",
+          "task_requirements": [
+            "In `route-map MODULAR_IN permit 10`, match `PARTNER_PFX`, set `local-preference 250`, and configure `continue 30`.",
+            "In `route-map MODULAR_IN permit 20`, match `BACKUP_PFX`, set `local-preference 80`, and configure `continue 30`.",
+            "In `route-map MODULAR_IN permit 30`, match `community HIGH_PRIO` and set `weight 400`.",
+            "Include `route-map MODULAR_IN permit 999` and apply `MODULAR_IN` inbound to `198.51.100.1`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# route-map MODULAR_IN permit 10",
+              "R1(config-route-map)# match ip address prefix-list PARTNER_PFX",
+              "R1(config-route-map)# set local-preference 250",
+              "R1(config-route-map)# continue 30",
+              "R1(config)# route-map MODULAR_IN permit 20",
+              "R1(config-route-map)# match ip address prefix-list BACKUP_PFX",
+              "R1(config-route-map)# set local-preference 80",
+              "R1(config-route-map)# continue 30",
+              "R1(config)# route-map MODULAR_IN permit 30",
+              "R1(config-route-map)# match community HIGH_PRIO",
+              "R1(config-route-map)# set weight 400",
+              "R1(config)# route-map MODULAR_IN permit 999",
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# neighbor 198.51.100.1 route-map MODULAR_IN in"
+            ],
+            "required_syntax_elements": [
+              "continue 30",
+              "set local-preference 250",
+              "set weight 400",
+              "route-map MODULAR_IN permit 999"
+            ],
+            "verification_commands": [
+              "show route-map MODULAR_IN",
+              "show bgp ipv4 unicast"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `continue 30` in sequences 10 and 20, causing evaluation to stop before `weight 400` can be applied.",
+              "Using bare `continue` in sequence 10 (which jumps to sequence 20 instead of jumping straight to sequence 30)."
+            ],
+            "grading_instructions": "Ensure explicit `continue 30` in both sequences 10 and 20, `set weight 400` in sequence 30, trailing `permit 999`, and inbound application to `198.51.100.1`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "12.4",
+      "title": "BGP Route Filtering & Manipulation",
+      "page_range": {
+        "book": "306-313",
+        "pdf": "359-366"
+      },
+      "exam_domain": "3.2.c BGP Policy & Session Refresh",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Distribute-List, Prefix-List & AS_PATH ACL (filter-list) Filtering",
+        "Route-Map Inbound/Outbound Policy Application",
+        "Clearing BGP Connections (Hard vs. Soft Reset & Route Refresh)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Updating Customs Rules Without Bulldozing the Border Checkpoint",
+          "story": "Suppose you change the customs inspection policy at a busy border crossing. A **Hard Reset** (`clear ip bgp *`) is like demolishing the bridge, kicking every truck out of the country, rebuilding the checkpoint, and re-inspecting every single truck from scratch—causing a massive outage. **Soft Reconfiguration** builds a giant duplicate parking lot to keep an uninspected copy of every truck just in case rules change (doubling memory usage). **Dynamic Route Refresh** is the modern miracle: you keep the bridge open and simply radio the neighbor, 'Hey, re-send your cargo list so I can run it through my updated ruleset live without dropping a single packet.'"
+        },
+        "what_it_is": "BGP enforces inbound and outbound prefix/path policies per neighbor via `distribute-list`, `prefix-list`, `filter-list`, and `route-map` commands applied under the address family. Because BGP only sends incremental updates after session setup, changing a policy requires triggering re-evaluation using either a disruptive hard reset, memory-heavy `soft-reconfiguration inbound`, or zero-overhead RFC 2918 Dynamic Route Refresh.",
+        "diagram_mermaid": "sequenceDiagram\n    participant R1 as R1 - Local BGP Speaker\n    participant R2 as R2 - Remote BGP Peer\n    Note over R1,R2: Established TCP 179 Session (Route Refresh Negotiated)\n    R1->>R1: Inbound Policy Updated (route-map -> filter-list -> prefix-list)\n    R1->>R2: BGP ROUTE-REFRESH (Type 5 / clear bgp soft in)\n    Note over R1,R2: TCP Session Stays UP (Zero Outage, Zero Extra Adj-RIB-In RAM)\n    R2->>R1: Re-advertises Adj-RIB-Out via BGP UPDATE\n    R1->>R1: Re-evaluates Inbound Policy into Loc-RIB\n    Note over R1: Outbound Update (clear bgp soft out) runs Loc-RIB -> prefix-list -> filter-list -> route-map -> Adj-RIB-Out",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. BGP Route Filtering Mechanisms\nCisco IOS-XE provides four neighbor-level policy tools under `address-family` to filter BGP prefixes inbound (`in`) or outbound (`out`):\n\n| Tool | CLI Command (`address-family`) | Matching Basis | Can Modify Attributes (`set`)? |\n| :--- | :--- | :--- | :--- |\n| **Distribute List** | `neighbor <ip> distribute-list <acl> {in\\|out}` | Standard or Extended ACL | No (filter only) |\n| **Prefix List** | `neighbor <ip> prefix-list <name> {in\\|out}` | Prefix & mask length (`ge`/`le`) | No (filter only) |\n| **AS_Path Filter List** | `neighbor <ip> filter-list <as-path-acl> {in\\|out}` | `AS_PATH` Regex | No (filter only) |\n| **Route Map** | `neighbor <ip> route-map <name> {in\\|out}` | Prefix, AS_PATH, Community, etc. | **Yes** (filter + `set` attributes) |\n\n* **Order of Operations:**\n  * **Inbound:** `route-map` / `filter-list` / `prefix-list` / `distribute-list` (if multiple are configured on the same neighbor, `prefix-list` and `distribute-list` are mutually exclusive; `filter-list` and `prefix-list` are evaluated before `route-map`).\n  * **Outbound:** `route-map` runs before `prefix-list`/`distribute-list` and `filter-list`.\n\n```ios\nR1(config)# ip prefix-list NO_BOGONS seq 5 deny 192.0.2.0/24 le 32\nR1(config)# ip prefix-list NO_BOGONS seq 10 permit 0.0.0.0/0 le 32\nR1(config)# ip as-path access-list 10 permit ^$\n!\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   neighbor 203.0.113.2 prefix-list NO_BOGONS in\nR1(config-router-af)#   neighbor 203.0.113.2 filter-list 10 out\n```\n\n---\n\n### 2. Clearing BGP Connections: Hard Reset vs. Route Refresh vs. Soft Reconfiguration\nWhenever you modify an inbound or outbound BGP policy, **existing BGP routes are NOT automatically re-evaluated** until you trigger a BGP clear operation:\n\n1. **Hard Reset (`clear bgp ipv4 unicast <ip>` or `*`):**\n   * Sends a `NOTIFICATION` (`Cease`), tears down TCP port `179`, flushes the entire BGP table from that peer, and rebuilds from `Idle`! **Never use in production** unless absolutely necessary.\n2. **Dynamic Soft Reset via Route Refresh (`clear bgp ipv4 unicast <ip> soft [in|out]`):**\n   * **Zero TCP interruption!**\n   * **`soft out`:** Re-runs outbound policies against the local Loc-RIB and sends updated `UPDATE` / `WITHDRAW` messages.\n   * **`soft in`:** Sends a **`ROUTE-REFRESH`** message (RFC 2918) asking the peer to re-transmit its `Adj-RIB-Out` so the local router can re-run inbound policies. Requires Route-Refresh capability (negotiated in `OPEN` by default on all modern routers).\n3. **Soft Reconfiguration Inbound (`neighbor <ip> soft-reconfiguration inbound`):**\n   * Stores an **unfiltered copy of the peer's `Adj-RIB-In`** in local RAM (`received-routes`).\n   * **Trade-Off:** Doubles memory usage for that peer's routes, but allows instant local `clear ... soft in` without network traffic **and** enables viewing pre-policy routes via `show bgp ipv4 unicast neighbors <ip> received-routes`!\n\n---\n\n### 3. Verifying Pre-Policy vs. Post-Policy Routes\n```text\nR1# show bgp ipv4 unicast neighbors 203.0.113.2 received-routes\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 192.0.2.0/24     203.0.113.2              0             0 65002 i\n*> 198.51.100.0/24  203.0.113.2              0             0 65002 i\n\nR1# show bgp ipv4 unicast neighbors 203.0.113.2 routes\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 198.51.100.0/24  203.0.113.2              0             0 65002 i\n```\n\n**Output Interpretation:**\n* **`received-routes`** (requires `soft-reconfiguration inbound`) displays the raw pre-policy `Adj-RIB-In`, proving ISP-A sent `192.0.2.0/24`.\n* **`routes`** displays the post-policy accepted routes—confirming `NO_BOGONS` successfully filtered `192.0.2.0/24` while accepting `198.51.100.0/24`.\n\n---\n\n### 4. Practical Route Manipulation & Troubleshooting Policy Convergence\nCombining `prefix-list`, `filter-list`, and `route-map` on a single BGP neighbor requires knowing the **exact order of evaluation** in Cisco IOS-XE:\n\n1. **Inbound Order (Peer -> `Adj-RIB-In` -> `Loc-RIB`):**\n   * `route-map <name> in` (if used alone, or after `filter-list`/`prefix-list` depending on IOS-XE version; best practice is consolidating all inbound logic into a **single `route-map`**!).\n   * `filter-list <num> in` / `prefix-list <name> in` (or `distribute-list`).\n2. **Outbound Order (`Loc-RIB` -> `Adj-RIB-Out` -> Peer):**\n   * `prefix-list <name> out` (or `distribute-list`) / `filter-list <num> out`.\n   * `route-map <name> out`.\n\n* **Best Practice — One `route-map` Per Direction:** Instead of stacking separate `prefix-list`, `filter-list`, and `route-map` statements on the same neighbor, reference your `ip prefix-list` and `ip as-path access-list` **inside** a single inbound or outbound `route-map`. This makes policy order 100% explicit and deterministic.\n* **Verifying Route-Refresh Capability & Soft Reset Counters:**\n\n```text\nR1# show bgp ipv4 unicast neighbors 203.0.113.2 | include Route refresh|Inbound|Outbound\n  Route refresh: advertised and received(old & new)\n  Inbound path policy configured\n  Outbound path policy configured\n  Route refresh request: received 0, sent 2\n```\n\n**Output Interpretation:**\n* **`Route refresh: advertised and received(old & new)`**: Confirms both peers support RFC 2918 dynamic Route Refresh, so `clear bgp ipv4 unicast 203.0.113.2 soft in` works cleanly with zero session drop.\n* **`Route refresh request: received 0, sent 2`**: Proves R1 sent two `ROUTE-REFRESH` requests after policy edits without resetting TCP port `179`.\n\n---\n\n### 5. Comparing `soft-reconfiguration inbound` vs. Dynamic `ROUTE-REFRESH`\nUnderstanding the memory and control-plane trade-offs between BGP's two soft-clear mechanisms is essential for large-scale BGP operations:\n\n| Criterion | Dynamic `ROUTE-REFRESH` (`clear bgp ... soft in`) | `neighbor <ip> soft-reconfiguration inbound` |\n| :--- | :--- | :--- |\n| **Memory Overhead** | **Zero extra RAM** (stores post-policy routes only) | **High RAM** (stores duplicate unfiltered `Adj-RIB-In`) |\n| **TCP Session Impact** | **None** (stays `Established`) | **None** (stays `Established`) |\n| **Network Traffic on `clear`** | Peer re-sends its `Adj-RIB-Out` over TCP 179 | **Zero network traffic** (re-evaluates local RAM copy) |\n| **View Pre-Policy Routes?** | **No** (`show ... received-routes` rejected) | **Yes** (`show bgp ... neighbors <ip> received-routes` works) |\n\n* **Operational Recommendation:** On routers holding full Internet tables (~950k+ prefixes per peer), **avoid** `soft-reconfiguration inbound` to prevent doubling DRAM usage—rely on RFC 2918 `ROUTE-REFRESH` (`clear bgp ipv4 unicast <ip> soft in`) instead. Enable `soft-reconfiguration inbound` selectively when troubleshooting or peering with legacy devices that lack Route-Refresh capability.\n\n* **Verifying Outbound `AS_PATH` & `Distribute-List` Filters:** When using `ip as-path access-list` (`neighbor <ip> filter-list <num> in|out`) or `neighbor <ip> distribute-list <acl> in|out`, confirm active attachment with `show bgp ipv4 unicast neighbors <ip> | include Inbound|Outbound`. Remember that `distribute-list` in BGP is legacy—prefer `prefix-list` or `route-map` so subnet mask lengths are enforced accurately and policies remain modular across IPv4 and IPv6 address families.",
+        "exam_traps": [
+          "Modifying an inbound or outbound BGP `prefix-list`, `filter-list`, or `route-map` and wondering why the BGP table doesn't change: BGP never re-evaluates existing routes automatically until you run `clear bgp ... soft in|out`.",
+          "Running `clear bgp ipv4 unicast *` without `soft` in production: a hard reset tears down all TCP port 179 sessions and drops live traffic.",
+          "Trying to run `show bgp ipv4 unicast neighbors <ip> received-routes` without `neighbor <ip> soft-reconfiguration inbound` configured: IOS rejects the command because raw pre-policy routes are not stored in RAM unless configured.",
+          "Assuming `soft-reconfiguration inbound` is required for `clear bgp ... soft in`: modern IOS-XE uses the RFC 2918 `ROUTE-REFRESH` capability automatically without wasting RAM.",
+          "Attaching both a `prefix-list` and a `distribute-list` in the same direction on the same neighbor: IOS prohibits combining them on the same peer/direction."
+        ],
+        "key_takeaways": [
+          "BGP supports neighbor filtering via `distribute-list`, `prefix-list`, `filter-list` (`AS_PATH`), and `route-map` (`in` or `out`).",
+          "Policy changes do not affect existing routes until triggered; use `clear bgp ... soft in|out` (RFC 2918 `ROUTE-REFRESH`) to avoid tearing down TCP 179.",
+          "Configure `neighbor <ip> soft-reconfiguration inbound` only when you need to inspect pre-policy `received-routes` or when a peer lacks `ROUTE-REFRESH`.",
+          "Consolidate `prefix-list` and `as-path` matching inside a single inbound/outbound `route-map` per neighbor for deterministic evaluation.",
+          "Verify `Route refresh: advertised and received` in `show bgp ipv4 unicast neighbors` to confirm non-disruptive `soft in` support."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "12.4-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A network administrator is configuring BGP route filtering on R1. The router ID for R1 is configured with lookback address 192.168.1.1. Which three routes are allowed from the BGP neighbor router 10.12.1.2 to inject into the BGP table of R1? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod12_02_2020-12-18_144354.jpg",
+          "code_block": null,
+          "options": {
+            "A": "192.168.1.1/32",
+            "B": "192.168.2.2/32",
+            "C": "192.168.3.3/32",
+            "D": "10.12.1.0/24",
+            "E": "64.100.3.0/25",
+            "F": "64.100.2.192/26"
+          },
+          "correct_options": [
+            "B",
+            "C",
+            "E"
+          ],
+          "why_correct": "In the exhibit, `ACL-IN` permits `192.168.0.0 0.0.255.255 host 255.255.255.255` (`/32` hosts in `192.168.x.x`) and `64.100.0.0 0.0.255.0 host 255.255.255.128` (`64.100.x.0/25`). From neighbor `10.12.1.2`, R1 therefore accepts `192.168.2.2/32` (B), `192.168.3.3/32` (C), and `64.100.3.0/25` (E).",
+          "why_others_fail": {
+            "A": "`192.168.1.1/32` is R1's own local Router ID / Loopback0 address, not an external prefix learned from neighbor `10.12.1.2`.",
+            "D": "`10.12.1.0/24` is the directly connected peering subnet and fails both ACEs in `ACL-IN`.",
+            "F": "`64.100.2.192/26` fails the second ACE on both the 4th-octet match (`.192` != `.0`) and the subnet mask (`/26` != `/25`)."
+          }
+        },
+        {
+          "id": "12.4-mcq-02",
+          "source": "encor_v8_dikta",
+          "question": "True or false: A BGP AS_Path ACL and a prefix list can be applied to a neighbor at the same time.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. IOS-XE allows stacking an `AS_PATH` ACL (`neighbor X filter-list ...`) alongside a `prefix-list` (`neighbor X prefix-list ...`) and/or `route-map` on the same neighbor; only `distribute-list` and `prefix-list` are mutually exclusive in the same direction.",
+          "why_others_fail": {
+            "B": "False is incorrect because `filter-list` and `prefix-list` operate at distinct stages of inbound/outbound BGP neighbor processing."
+          }
+        },
+        {
+          "id": "12.4-mcq-03",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer updates an inbound `route-map` on peer `198.51.100.2` in a production network where `soft-reconfiguration inbound` is NOT configured, and both routers support RFC 2918 Route Refresh. Which command applies the new inbound policy with zero TCP session drop and zero extra `Adj-RIB-In` memory overhead?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`clear bgp ipv4 unicast 198.51.100.2 soft in`",
+            "B": "`clear bgp ipv4 unicast 198.51.100.2`",
+            "C": "`clear bgp ipv4 unicast 198.51.100.2 soft out`",
+            "D": "`show bgp ipv4 unicast neighbors 198.51.100.2 received-routes`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When RFC 2918 Route Refresh is negotiated, `clear bgp ipv4 unicast 198.51.100.2 soft in` transmits a BGP `ROUTE-REFRESH` (Type 5) message asking the peer to re-send its `Adj-RIB-Out` live over the existing TCP 179 session without tearing down the peering or storing an extra `Adj-RIB-In` copy in RAM.",
+          "why_others_fail": {
+            "B": "Omitting `soft` triggers a disruptive Hard Reset (`NOTIFICATION` Cease), tearing down TCP 179 and flushing all routes.",
+            "C": "`soft out` re-evaluates outbound policy from the local `Loc-RIB` toward the peer and does not refresh inbound routes.",
+            "D": "`show ... received-routes` is a read-only display command that fails unless `soft-reconfiguration inbound` is enabled."
+          }
+        },
+        {
+          "id": "12.4-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "Which two statements accurately describe BGP per-neighbor filter ordering and mutual exclusivity on IOS-XE? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A `distribute-list` and a `prefix-list` cannot be applied in the same direction for the same neighbor.",
+            "B": "For inbound updates, `route-map` evaluates before `filter-list` and `prefix-list`.",
+            "C": "For outbound updates, `route-map` evaluates before `prefix-list` and `filter-list`.",
+            "D": "`filter-list` and `route-map` are mutually exclusive in the inbound direction.",
+            "E": "`clear bgp ipv4 unicast * soft out` sends a BGP `ROUTE-REFRESH` message to all peers."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "IOS-XE prohibits configuring both `distribute-list` and `prefix-list` in the same direction on one peer (A), and inbound evaluation runs `route-map -> filter-list -> prefix-list/distribute-list -> Loc-RIB` (B).",
+          "why_others_fail": {
+            "C": "Outbound evaluation runs in reverse order: `Loc-RIB -> prefix-list/distribute-list -> filter-list -> route-map -> Adj-RIB-Out`.",
+            "D": "`filter-list` and `route-map` can be stacked simultaneously in the same direction.",
+            "E": "Outbound soft resets re-process the local `Loc-RIB` locally and never send `ROUTE-REFRESH` (which is strictly for inbound re-evaluation)."
+          }
+        },
+        {
+          "id": "12.4-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "An administrator wants to compare the raw, pre-policy prefixes sent by neighbor `203.0.113.2` against the post-policy prefixes accepted into the local BGP table. Which configuration and command pair displays the unmodified pre-policy routes?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure `neighbor 203.0.113.2 soft-reconfiguration inbound` and run `show bgp ipv4 unicast neighbors 203.0.113.2 received-routes`.",
+            "B": "Rely on RFC 2918 Route Refresh and run `show bgp ipv4 unicast neighbors 203.0.113.2 received-routes`.",
+            "C": "Configure `neighbor 203.0.113.2 soft-reconfiguration inbound` and run `show bgp ipv4 unicast neighbors 203.0.113.2 routes`.",
+            "D": "Run `show bgp ipv4 unicast neighbors 203.0.113.2 advertised-routes`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "By default, IOS-XE discards routes rejected by inbound policy to save RAM. Only configuring `neighbor <ip> soft-reconfiguration inbound` retains an unmodified copy of `Adj-RIB-In`, enabling `show bgp ipv4 unicast neighbors <ip> received-routes`.",
+          "why_others_fail": {
+            "B": "Without `soft-reconfiguration inbound`, `show ... received-routes` returns an error (`% Inbound soft reconfiguration not enabled`), even when Route Refresh is active.",
+            "C": "`show ... routes` displays post-policy accepted routes in `Loc-RIB` from that peer, not raw pre-policy routes.",
+            "D": "`show ... advertised-routes` displays outbound post-policy routes sent *to* the peer."
+          }
+        },
+        {
+          "id": "12.4-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer updates an inbound `route-map` on an eBGP peer `203.0.113.2` and wants to verify both the raw routes received *before* the inbound `route-map` runs and the routes accepted *after* it runs, without resetting the TCP session. Which two commands are required? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`neighbor 203.0.113.2 soft-reconfiguration inbound` under `address-family ipv4 unicast`",
+            "B": "`clear bgp ipv4 unicast 203.0.113.2 soft in`",
+            "C": "`clear bgp ipv4 unicast 203.0.113.2`",
+            "D": "`neighbor 203.0.113.2 route-refresh`",
+            "E": "`show bgp ipv4 unicast neighbors 203.0.113.2 advertised-routes`"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "`neighbor 203.0.113.2 soft-reconfiguration inbound` (A) stores the raw pre-policy `Adj-RIB-In` in RAM so `show bgp ipv4 unicast neighbors 203.0.113.2 received-routes` works, and `clear bgp ipv4 unicast 203.0.113.2 soft in` (B) re-evaluates inbound policies without tearing down TCP port 179.",
+          "why_others_fail": {
+            "C": "`clear bgp ipv4 unicast 203.0.113.2` without `soft` performs a hard reset that drops the TCP session.",
+            "D": "There is no `neighbor ... route-refresh` configuration command; Route-Refresh is negotiated automatically in the `OPEN` message.",
+            "E": "`advertised-routes` displays outbound routes sent to the peer, not inbound pre-policy routes."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "12.4-lab-01",
+          "title": "Non-Transit Multihomed Filtering (`filter-list`, `prefix-list`) & Dynamic Route Refresh",
+          "difficulty": "Intermediate",
+          "scenario": "Enterprise router R1 (`AS 65100`, owning `192.0.2.0/24`) connects to ISP-A (`203.0.113.1`) and ISP-B (`198.51.100.1`). Prevent AS 65100 from becoming a transit AS using an outbound `filter-list` (`^$`), block incoming RFC 1918 and default-only bogons from ISP-A with an inbound `prefix-list` (`ISP_A_IN`), and trigger a non-disruptive inbound policy refresh using RFC 2918 Route Refresh.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (ISP-A: 203.0.113.1)\"] <-->|\"In: ISP_A_IN / Out: filter-list ^$\"| R1[\"R1 (AS 65100 / 192.0.2.0/24)\"]\n    R1 <-->|\"Out: filter-list ^$\"| R3[\"R3 (ISP-B: 198.51.100.1)\"]",
+          "task_requirements": [
+            "Create `ip as-path access-list 10 permit ^$` and apply `filter-list 10 out` to both `203.0.113.1` and `198.51.100.1`.",
+            "Create `ip prefix-list ISP_A_IN` denying `10.0.0.0/8 le 32`, `172.16.0.0/12 le 32`, `192.168.0.0/16 le 32`, and permitting `0.0.0.0/0 le 32`; apply it inbound to `203.0.113.1`.",
+            "Apply both inbound and outbound policy updates non-disruptively using `clear bgp ipv4 unicast ... soft` commands."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ip as-path access-list 10 permit ^$",
+              "R1(config)# ip prefix-list ISP_A_IN seq 5 deny 10.0.0.0/8 le 32",
+              "R1(config)# ip prefix-list ISP_A_IN seq 10 deny 172.16.0.0/12 le 32",
+              "R1(config)# ip prefix-list ISP_A_IN seq 15 deny 192.168.0.0/16 le 32",
+              "R1(config)# ip prefix-list ISP_A_IN seq 20 permit 0.0.0.0/0 le 32",
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# neighbor 203.0.113.1 prefix-list ISP_A_IN in",
+              "R1(config-router-af)# neighbor 203.0.113.1 filter-list 10 out",
+              "R1(config-router-af)# neighbor 198.51.100.1 filter-list 10 out",
+              "R1# clear bgp ipv4 unicast 203.0.113.1 soft in",
+              "R1# clear bgp ipv4 unicast * soft out"
+            ],
+            "required_syntax_elements": [
+              "ip as-path access-list 10 permit ^$",
+              "filter-list 10 out",
+              "prefix-list ISP_A_IN in",
+              "permit 0.0.0.0/0 le 32",
+              "soft in"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast neighbors 203.0.113.1",
+              "show bgp ipv4 unicast neighbors 203.0.113.1 advertised-routes",
+              "show bgp ipv4 unicast neighbors 198.51.100.1 advertised-routes"
+            ],
+            "common_mistakes_to_penalize": [
+              "Performing a hard reset (`clear bgp ipv4 unicast *`) instead of `soft in` / `soft out`.",
+              "Combining both `distribute-list` and `prefix-list` inbound on `203.0.113.1`.",
+              "Forgetting `permit 0.0.0.0/0 le 32` at the end of `ISP_A_IN`."
+            ],
+            "grading_instructions": "Confirm `filter-list 10 out` on both ISP peers, `prefix-list ISP_A_IN in` with trailing `permit 0.0.0.0/0 le 32`, and non-disruptive `soft in` / `soft out` refresh commands."
+          }
+        },
+        {
+          "id": "12.4-lab-02",
+          "title": "Diagnosing Pre-Policy vs. Post-Policy Routes via `soft-reconfiguration inbound`",
+          "difficulty": "Intermediate",
+          "scenario": "A partner peer (`203.0.113.6`) claims it is advertising `198.18.10.0/24` and `198.18.20.0/24` to R1 (`AS 65100`), yet `show bgp ipv4 unicast` on R1 only shows `198.18.10.0/24`. Enable temporary pre-policy inspection (`soft-reconfiguration inbound`) for `203.0.113.6`, compare `received-routes` vs `routes` vs `advertised-routes`, and refresh inbound policy.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (Partner 203.0.113.6)\"] -->|\"Advertises .10.0/24 & .20.0/24\"| R1[\"R1 (AS 65100: soft-reconfiguration inbound)\"]",
+          "task_requirements": [
+            "Enable `neighbor 203.0.113.6 soft-reconfiguration inbound` under `address-family ipv4 unicast` on R1.",
+            "Trigger an inbound soft refresh (`clear bgp ipv4 unicast 203.0.113.6 soft in`) so R1 populates the stored pre-policy `Adj-RIB-In`.",
+            "Use the three diagnostic `show` commands to compare pre-policy received routes, post-policy accepted routes, and outbound advertised routes."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# neighbor 203.0.113.6 soft-reconfiguration inbound",
+              "R1# clear bgp ipv4 unicast 203.0.113.6 soft in"
+            ],
+            "required_syntax_elements": [
+              "soft-reconfiguration inbound",
+              "clear bgp ipv4 unicast 203.0.113.6 soft in"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast neighbors 203.0.113.6 received-routes",
+              "show bgp ipv4 unicast neighbors 203.0.113.6 routes",
+              "show bgp ipv4 unicast neighbors 203.0.113.6 advertised-routes"
+            ],
+            "common_mistakes_to_penalize": [
+              "Running `show ... received-routes` without configuring `soft-reconfiguration inbound`.",
+              "Using a hard reset instead of `soft in`."
+            ],
+            "grading_instructions": "Verify `neighbor 203.0.113.6 soft-reconfiguration inbound` under `address-family ipv4 unicast`, `soft in` refresh, and all three `received-routes`/`routes`/`advertised-routes` checks."
+          }
+        }
+      ]
+    },
+    {
+      "id": "12.5",
+      "title": "BGP Communities",
+      "page_range": {
+        "book": "313-317",
+        "pdf": "366-370"
+      },
+      "exam_domain": "3.2.c BGP Path Attributes",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Well-Known Communities (NO_EXPORT, NO_ADVERTISE, LOCAL_AS, INTERNET)",
+        "Enabling send-community (standard/extended/both)",
+        "Matching & Setting Private BGP Communities"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Color-Coded Priority Luggage Tags Between Airlines",
+          "story": "Think of BGP Communities as standardized color-coded luggage tags attached to prefixes as they travel between routers. Instead of forcing every downstream router to write complex rules matching 500 individual flight numbers (`prefix-lists`), the border router simply slaps a tag like `65001:100` ('VIP Gold Customer') or a special universal sticker like `NO_EXPORT` ('Do not put on an international flight!') onto the bags. However, by default Cisco IOS-XE rips off all luggage tags at the door—unless you explicitly turn on `send-community`!"
+        },
+        "what_it_is": "The BGP `COMMUNITY` path attribute (Code 8, Optional Transitive) is a 32-bit administrative tag attached to prefixes to group routes for scalable policy enforcement across routers and Autonomous Systems. Communities include IANA-reserved well-known scopes (`NO_EXPORT`, `NO_ADVERTISE`, `LOCAL_AS`, `INTERNET`) as well as operator-defined private communities formatted as `ASN:VALUE`.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (AS 65001 / send-community both)\"] -->|\"NO_ADVERTISE (0xFFFFFF02)\"| R2[\"R2 (AS 65002 Edge / Stops Here - Local Only)\"]\n    R1 -->|\"NO_EXPORT (0xFFFFFF01) or 65001:200 (additive)\"| R2\n    R2 -->|\"iBGP Inside AS 65002 (Allowed)\"| R3[\"R3 (AS 65002 Core)\"]\n    R3 -.->|\"True eBGP to AS 65003 (Blocked by NO_EXPORT)\"| ISP[\"External Peer (AS 65003)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. BGP Communities: Concept & Well-Known Communities\nA **BGP Community** (RFC 1997) is a **32-bit Optional Transitive Path Attribute** attached to routes as administrative \"tags\" to group prefixes and trigger upstream/downstream policies (such as setting `LOCAL_PREF` or prepending `AS_PATH` at an ISP). Communities are written in **`AA:NN`** format (2-byte ASN : 16-bit value) when **`ip bgp-community new-format`** is enabled (otherwise IOS displays a raw 32-bit decimal integer!).\n\n* **Well-Known BGP Communities (Recognized Globally):**\n\n| Well-Known Community | Hex Value | Behavior |\n| :--- | :--- | :--- |\n| **`NO_EXPORT`** | `0xFFFFFF01` | Do **NOT** advertise outside the local AS (not sent to external eBGP peers; *is* sent to iBGP and confederation sub-AS peers). |\n| **`NO_ADVERTISE`** | `0xFFFFFF02` | Do **NOT** advertise to **any** BGP peer (neither eBGP nor iBGP). |\n| **`LOCAL_AS` (`NO_EXPORT_SUBCONFED`)** | `0xFFFFFF03` | Do **NOT** advertise outside the local confederation sub-AS (neither real eBGP nor confederation eBGP). |\n| **`INTERNET`** | `0x00000000` | Advertise freely to all peers (default behavior; used to match all routes). |\n| **`GRACEFUL_SHUTDOWN`** | `0xFFFF0000` | Signals peers to lower `LOCAL_PREF` to `0` prior to planned maintenance (RFC 8326). |\n\n---\n\n### 2. Enabling Community Propagation (`send-community`)\n**CRITICAL IOS-XE DEFAULT:** By default, Cisco IOS-XE **strips all BGP communities** when sending `UPDATE` messages to neighbors! You **must** explicitly enable community propagation per neighbor (or peer-group) inside `address-family`:\n* `neighbor <ip> send-community` *(or `standard`)* — Sends standard 32-bit communities.\n* `neighbor <ip> send-community extended` — Sends 64-bit Extended Communities (used in MPLS L3VPN / EVPN).\n* `neighbor <ip> send-community both` — Best practice; sends **both** Standard and Extended communities.\n\n---\n\n### 3. Setting & Matching Communities (`additive` & `ip community-list`)\n* **The `additive` Trap:** `set community 65001:100` **overwrites** all existing communities on the route! Always append **`additive`** (`set community 65001:100 additive`) if you want to preserve existing tags.\n* **Matching Communities (`ip community-list`):**\n  * **Standard (`1–99` or `standard <name>`):** Exact match of community values. Listing multiple communities on one line (`permit 65001:100 65001:200`) requires **ALL** listed communities to be present (**AND** logic); separate lines perform **OR** logic.\n  * **Expanded (`100–500` or `expanded <name>`):** Uses **Regular Expressions** (e.g., `permit _65001:[0-9]+_`).\n\n```ios\nR1(config)# ip bgp-community new-format\nR1(config)# ip community-list standard TAG_GOLD permit 65001:100\n!\nR1(config)# route-map SET_COMM permit 10\nR1(config-route-map)#  set community 65001:100 no-export additive\n!\nR1(config)# route-map MATCH_COMM permit 10\nR1(config-route-map)#  match community TAG_GOLD\nR1(config-route-map)#  set local-preference 250\n!\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   neighbor 10.0.0.2 send-community both\nR1(config-router-af)#   neighbor 10.0.0.2 route-map SET_COMM out\n```\n\n```text\nR2# show bgp ipv4 unicast 198.51.100.0/24\nBGP routing table entry for 198.51.100.0/24, version 9\nPaths: (1 available, best #1, table default, not advertised to EBGP peer)\n  65001\n    10.0.0.1 from 10.0.0.1 (1.1.1.1)\n      Origin IGP, metric 0, localpref 100, valid, internal, best\n      Community: 65001:100 no-export\n```\n\n**Output Interpretation:** `not advertised to EBGP peer` and `Community: 65001:100 no-export` confirm R2 received both communities in `AA:NN` format and automatically blocked eBGP advertisement.\n\n---\n\n### 4. ISP Traffic Engineering with Private Communities & Community-List Matching\nBeyond well-known communities (`NO_EXPORT`, `NO_ADVERTISE`, `LOCAL_AS`), BGP's true operational power comes from **ISP-published community tables**. Most Tier-1 and Tier-2 ISPs publish a list of private communities (`<ISP-ASN>:<action>`) that customers can attach to their outbound prefixes to control how the ISP treats them:\n\n| Example ISP Community | ISP Policy Action | Enterprise Use Case |\n| :--- | :--- | :--- |\n| **`65002:80`** | ISP sets `LOCAL_PREF = 80` (below ISP's default `100`) | Make ISP-A a **backup** inbound path without `AS_PATH` prepending. |\n| **`65002:120`** | ISP sets `LOCAL_PREF = 120` | Prefer ISP-A over ISP-A's peering/transit links. |\n| **`65002:65003`** | ISP prepends its own ASN `1x` when advertising to `AS 65003` | Selective inbound engineering toward specific downstream peers. |\n| **`65002:666`** | **RTBH (Remotely Triggered Black Hole)** | Drops DDoS traffic targeting a victim `/32` at the ISP's edge before it hits your WAN! |\n\n* **Deleting Specific Communities (`ip community-list` + `set comm-list delete`):**\n  * At an AS edge, you often want to **strip** internal operational communities (`65001:*`) before advertising routes to external ISPs:\n\n```ios\nR1(config)# ip community-list expanded INTERNAL_COMMS permit 65001:[0-9]+\nR1(config)# route-map STRIP_INTERNAL_OUT permit 10\nR1(config-route-map)#  set comm-list INTERNAL_COMMS delete\n```\n\n```text\nR1# show ip community-list\nCommunity list (expanded) INTERNAL_COMMS\n     permit 65001:[0-9]+\n```\n\n**Output Interpretation:** `set comm-list INTERNAL_COMMS delete` removes only communities matching `65001:<anything>`, leaving well-known or ISP-targeted communities intact.\n\n---\n\n### 5. Standard vs. Extended BGP Communities & New-Format Display\nWhile **Standard Communities** are 32-bit values (`AA:NN`, 4 bytes) used for general route tagging and ISP policy signaling, modern MPLS L3VPN, EVPN, and SoO (Site of Origin) deployments also use **Extended Communities** (64-bit / 8-byte values such as `RT:65001:100` for Route Targets).\n* **Configuring `send-community both`:** Because `neighbor <ip> send-community` (without keywords) sends **only Standard** 32-bit communities and `send-community extended` sends **only Extended** 64-bit communities, configuring **`neighbor <ip> send-community both`** ensures neither Standard nor Extended communities are stripped.\n* **Verifying `ip bgp-community new-format`:** Without `ip bgp-community new-format`, Cisco IOS renders `65001:100` as the 32-bit integer `(65001 * 65536) + 100 = 4259905636`. Enabling `ip bgp-community new-format` globally restores readable `AA:NN` display across all `show bgp` outputs and `ip community-list` matches.\n\n```text\nR1# show bgp ipv4 unicast community 65001:100\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 198.51.100.0/24  0.0.0.0                  0         32768 i\n```\n\n**Output Interpretation:** `show bgp ipv4 unicast community <val>` filters the BGP table instantly to display only routes carrying community `65001:100`.\n\n* **BGP Community Propagation Across iBGP & eBGP:** Remember that `COMMUNITY` is an Optional Transitive attribute, meaning routers that do not understand it would normally forward it with the Partial bit set—EXCEPT Cisco IOS-XE intentionally strips communities on outbound `UPDATE`s by default unless `send-community` is explicitly configured on every hop along the path (both iBGP and eBGP). Always verify `Community:` in `show bgp ipv4 unicast <prefix>` on the receiving router.",
+        "exam_traps": [
+          "Forgetting `neighbor <ip> send-community [both]` under `address-family`: Cisco IOS-XE strips ALL communities (even well-known ones like `NO_EXPORT`) by default before sending UPDATEs!",
+          "Configuring `set community 65001:200` without `additive`: without `additive`, IOS overwrites and erases all pre-existing communities on the route.",
+          "Forgetting `ip bgp-community new-format` globally: communities display as unreadable 32-bit integers (e.g., `4260003940`) instead of `AA:NN` (`65001:100`).",
+          "Expecting `NO_EXPORT` to block advertisement to an iBGP peer: `NO_EXPORT` blocks advertisement to **eBGP** peers outside the local AS, whereas **`NO_ADVERTISE`** blocks advertisement to ALL peers (both eBGP and iBGP).",
+          "Putting multiple communities on separate lines in a standard `ip community-list` thinking it requires both (AND): separate lines are OR; multiple communities on the **same line** are AND."
+        ],
+        "key_takeaways": [
+          "BGP Communities are 32-bit Optional Transitive attributes; enable `ip bgp-community new-format` for `AA:NN` display and `neighbor <ip> send-community both` so IOS does not strip them.",
+          "Well-known communities: `NO_EXPORT` (keep inside AS), `NO_ADVERTISE` (do not advertise to any peer), `LOCAL_AS` (keep inside confederation sub-AS), `INTERNET`, and `GRACEFUL_SHUTDOWN`.",
+          "Use `set community <val> additive` to append communities without overwriting existing tags, and match with `ip community-list`.",
+          "Remove internal communities at AS boundaries using `ip community-list` paired with `set comm-list <list> delete`.",
+          "In a standard `ip community-list`, communities on the same line use AND logic while separate lines use OR logic."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "12.5-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Which three options are well-known BGP community sets? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Internet",
+            "B": "Test_Only",
+            "C": "No_Export",
+            "D": "No_Transit",
+            "E": "Transit_Only",
+            "F": "No_Advertise"
+          },
+          "correct_options": [
+            "A",
+            "C",
+            "F"
+          ],
+          "why_correct": "`Internet` (A, advertise to all peers), `No_Export` (C, do not advertise outside the local AS/confederation to true eBGP peers), and `No_Advertise` (F, do not advertise to any iBGP or eBGP peer) are three of the four IANA well-known BGP communities.",
+          "why_others_fail": {
+            "B": "`Test_Only` is not a standardized well-known BGP community.",
+            "D": "`No_Transit` is not a well-known IANA BGP community (transit prevention uses `NO_EXPORT` or outbound `AS_PATH` filters).",
+            "E": "`Transit_Only` is not a standardized BGP community."
+          }
+        },
+        {
+          "id": "12.5-mcq-02",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is not a well-known BGP community?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "No_Advertise",
+            "B": "Internet",
+            "C": "No_Export",
+            "D": "Private_Route"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "`Private_Route` (D) is not a standardized well-known BGP community; the standard well-known communities are `INTERNET`, `NO_EXPORT`, `NO_ADVERTISE`, and `LOCAL_AS` (`NO_EXPORT_SUBCONFED`).",
+          "why_others_fail": {
+            "A": "`No_Advertise` (`0xFFFFFF02`) is a valid well-known community blocking all BGP advertisement.",
+            "B": "`Internet` (`0x00000000`) is a valid well-known community allowing global advertisement.",
+            "C": "`No_Export` (`0xFFFFFF01`) is a valid well-known community blocking advertisement across true eBGP boundaries."
+          }
+        },
+        {
+          "id": "12.5-mcq-03",
+          "source": "encor_v1_2_generated",
+          "question": "R1 tags outgoing prefixes to eBGP peer R2 (`10.1.12.2`) with `set community 65001:200 no-export`. However, `show bgp ipv4 unicast` on R2 shows zero communities on those prefixes. What is the most likely cause on R1?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 is missing `neighbor 10.1.12.2 send-community` (or `send-community both`) under `address-family ipv4 unicast`.",
+            "B": "R1 is missing `ip bgp-community new-format` globally.",
+            "C": "BGP communities are Optional Non-Transitive and are never transmitted over eBGP links.",
+            "D": "R2 must configure `neighbor 10.1.12.1 receive-community` before accepting community attributes."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "By default, Cisco IOS-XE strips all BGP communities on outbound `UPDATE`s to both iBGP and eBGP peers. You must explicitly configure `neighbor <ip> send-community [standard | extended | both]` under the address family on R1 for R2 to receive them.",
+          "why_others_fail": {
+            "B": "`ip bgp-community new-format` only changes display/CLI formatting from 32-bit decimal to `AA:NN`; it does not enable or block transmission.",
+            "C": "`COMMUNITY` is an Optional Transitive attribute (Code 8) and transmits across eBGP once `send-community` is enabled.",
+            "D": "There is no `receive-community` command on the receiving router; IOS-XE accepts incoming communities automatically."
+          }
+        },
+        {
+          "id": "12.5-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "R2 receives a prefix carrying existing community `65100:50` from a customer and applies an inbound route-map containing `set community 65001:200` (without `additive`). What happens to `65100:50`, and how should R2 preserve it?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`65100:50` is overwritten and lost; use `set community 65001:200 additive` to append it.",
+            "B": "`65100:50` is automatically preserved alongside `65001:200` by default.",
+            "C": "`65100:50` is replaced; use `set community 65001:200 retain` to preserve it.",
+            "D": "The prefix is rejected because a route can carry only one BGP community."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`set community <val>` without `additive` replaces all pre-existing communities on the prefix. Appending the `additive` keyword (`set community 65001:200 additive`) retains existing tags while adding the new value.",
+          "why_others_fail": {
+            "B": "IOS-XE overwrites communities by default unless `additive` is explicitly specified.",
+            "C": "`retain` is not valid IOS-XE `set community` syntax.",
+            "D": "A BGP prefix can carry a list of multiple 32-bit communities simultaneously."
+          }
+        },
+        {
+          "id": "12.5-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "Contrast the well-known communities `NO_EXPORT` and `LOCAL_AS` (`NO_EXPORT_SUBCONFED`), and evaluate `ip community-list standard MATCH_BOTH permit 65001:10 65001:20`. Which statement is correct?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`NO_EXPORT` blocks true eBGP peers (allowing Confederation-eBGP), `LOCAL_AS` blocks both Confederation-eBGP and true eBGP, and putting two communities on one `ip community-list` line requires BOTH (logical AND).",
+            "B": "`LOCAL_AS` blocks only true eBGP peers, `NO_EXPORT` blocks iBGP peers, and one line in `ip community-list` uses logical OR.",
+            "C": "`NO_EXPORT` and `LOCAL_AS` behave identically in all topologies, and one line in `ip community-list` uses logical OR.",
+            "D": "`NO_EXPORT` prevents advertisement to any peer including iBGP, whereas `LOCAL_AS` allows iBGP propagation."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`NO_EXPORT` (`0xFFFFFF01`) propagates within an AS and across Confederation sub-ASes while blocking true eBGP; `LOCAL_AS` (`0xFFFFFF03`) blocks advertisement even to Confederation-eBGP peers; and listing multiple communities on a single standard `ip community-list` line uses logical AND (requiring both `65001:10` and `65001:20`).",
+          "why_others_fail": {
+            "B": "That reverses `NO_EXPORT` and `LOCAL_AS` (`NO_ADVERTISE` blocks iBGP), and same-line standard `ip community-list` entries are ANDed, not ORed.",
+            "C": "`LOCAL_AS` restricts propagation inside a single Confederation sub-AS unlike `NO_EXPORT`, and same-line entries use AND.",
+            "D": "Blocking all peers including iBGP is `NO_ADVERTISE` (`0xFFFFFF02`), not `NO_EXPORT`."
+          }
+        },
+        {
+          "id": "12.5-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "R1 tags prefix `198.51.100.0/24` with `set community 65001:500` in an outbound `route-map` toward its iBGP peer R2. On R2, `show bgp ipv4 unicast 198.51.100.0/24` shows no community attached. What is the most likely cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 is missing `neighbor <R2-IP> send-community` (or `send-community both`) under `address-family ipv4 unicast`.",
+            "B": "R1 is missing `ip bgp-community new-format` globally.",
+            "C": "R1 forgot the `additive` keyword on `set community 65001:500`.",
+            "D": "BGP communities are Optional Non-Transitive and are stripped between peers."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "By default, Cisco IOS-XE strips all BGP communities before sending `UPDATE` messages to any neighbor. You must explicitly configure `neighbor <ip> send-community` (or `both`) under `address-family` on R1.",
+          "why_others_fail": {
+            "B": "`ip bgp-community new-format` only changes CLI display formatting (`AA:NN` vs 32-bit decimal); it does not prevent communities from being sent.",
+            "C": "Omitting `additive` overwrites prior communities with `65001:500`, rather than removing `65001:500` itself.",
+            "D": "BGP communities are Optional Transitive attributes, not Non-Transitive."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "12.5-lab-01",
+          "title": "BGP Community Tagging (`NO_EXPORT`, `additive`), `send-community both` & `ip community-list`",
+          "difficulty": "Intermediate",
+          "scenario": "Enable `AA:NN` BGP community formatting on R1 and R2 (`AS 65100`). On R1, configure an outbound `route-map TAG_PARTNER` toward iBGP peer R2 (`2.2.2.2`) that attaches `65100:200` and `no-export` (`additive` so any existing tags survive) to prefixes matching `PARTNER_NETS`, while enabling community transmission. On R2, create an `ip community-list` matching `65100:200` to set `local-preference 220`.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (AS 65100: send-community both + additive)\"] -->|\"iBGP (65100:200 + NO_EXPORT)\"| R2[\"R2 (AS 65100 Border: community-list -> LP 220)\"]\n    R2 -.->|\"eBGP (NO_EXPORT Blocked)\"| R3[\"R3 (External ISP AS 65200)\"]",
+          "task_requirements": [
+            "Enable `ip bgp-community new-format` globally on both R1 and R2.",
+            "On R1 under `address-family ipv4 unicast`, configure `neighbor 2.2.2.2 send-community both` and apply outbound `route-map TAG_PARTNER` setting `65100:200 no-export additive` for `PARTNER_NETS` (with trailing `permit 999`).",
+            "On R2, create `ip community-list standard MATCH_200 permit 65100:200` and `route-map COMM_LP permit 10` matching `MATCH_200` to set `local-preference 220` (with trailing `permit 999`), applied inbound from R1 (`1.1.1.1`)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ip bgp-community new-format",
+              "R1(config)# route-map TAG_PARTNER permit 10",
+              "R1(config-route-map)# match ip address prefix-list PARTNER_NETS",
+              "R1(config-route-map)# set community 65100:200 no-export additive",
+              "R1(config)# route-map TAG_PARTNER permit 999",
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# neighbor 2.2.2.2 send-community both",
+              "R1(config-router-af)# neighbor 2.2.2.2 route-map TAG_PARTNER out",
+              "R2(config)# ip bgp-community new-format",
+              "R2(config)# ip community-list standard MATCH_200 permit 65100:200",
+              "R2(config)# route-map COMM_LP permit 10",
+              "R2(config-route-map)# match community MATCH_200",
+              "R2(config-route-map)# set local-preference 220",
+              "R2(config)# route-map COMM_LP permit 999",
+              "R2(config)# router bgp 65100",
+              "R2(config-router)# address-family ipv4 unicast",
+              "R2(config-router-af)# neighbor 1.1.1.1 route-map COMM_LP in"
+            ],
+            "required_syntax_elements": [
+              "ip bgp-community new-format",
+              "send-community both",
+              "set community 65100:200 no-export additive",
+              "ip community-list standard MATCH_200 permit 65100:200",
+              "match community MATCH_200"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast community",
+              "show bgp ipv4 unicast community-list MATCH_200",
+              "show bgp ipv4 unicast neighbors 3.3.3.3 advertised-routes"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `send-community` on R1, causing communities to be stripped before reaching R2.",
+              "Omitting `additive`, overwriting pre-existing communities on matched prefixes.",
+              "Omitting `permit 999` on either `TAG_PARTNER` or `COMM_LP`."
+            ],
+            "grading_instructions": "Verify `ip bgp-community new-format`, `send-community both` on R1, `additive` with `65100:200 no-export`, `ip community-list standard MATCH_200` on R2, and trailing `permit 999` clauses."
+          }
+        }
+      ]
+    },
+    {
+      "id": "12.6",
+      "title": "BGP Best Path Selection Algorithm",
+      "page_range": {
+        "book": "318-331",
+        "pdf": "371-384"
+      },
+      "exam_domain": "3.2.c BGP best path selection algorithm",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Longest Match vs. BGP Best Path Overview (Next-Hop Reachability Gate)",
+        "Tie-Breakers 1-6: Weight, Local Preference, Locally Originated, AIGP, Shortest AS_PATH, Origin Type",
+        "Tie-Breakers 7-12: MED, eBGP over iBGP, Lowest IGP Metric, Oldest eBGP, Router ID, Minimum Cluster List, Lowest Neighbor IP"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "A 13-Step Olympic Judges' Scorecard After Passing Eligibility Screening",
+          "story": "Before BGP judges even look at a route's scorecard, every contender must pass one strict eligibility gate: can the router actually reach the route's `NEXT_HOP`? If the door to that next-hop is locked, the contender is disqualified before scoring begins. Qualified routes then face a 13-round sudden-death tie-breaker scorecard—starting with the local coach's favorite (`Weight`), then the whole team's preference (`LOCAL_PREF`), then whether we built it ourselves, then path length (`AS_PATH`), all the way down to a final coin flip based on the neighbor's IP address."
+        },
+        "what_it_is": "Unlike IGPs that compare a single cumulative path metric, BGP evaluates multiple candidate paths for the exact same prefix through a deterministic, sequential 13-step Best Path Selection Algorithm. Only after a route passes the mandatory `NEXT_HOP` reachability gate (and is not suppressed by AS_PATH loop detection or inbound policy) does BGP walk the tie-breakers top-to-bottom until a single best path (`*>`) emerges.",
+        "diagram_mermaid": "flowchart TD\n    G0{\"Step 0: NEXT_HOP Reachable & No AS_PATH Loop?\"} -->|\"No\"| DISQ[\"Disqualified (Not Valid *)\"]\n    G0 -->|\"Yes (Valid *)\"| S1[\"1. Highest Weight (Local)\"]\n    S1 --> S2[\"2. Highest LOCAL_PREF (AS-Wide)\"]\n    S2 --> S3[\"3. Locally Originated (network/agg > redist)\"]\n    S3 --> S4[\"4. Lowest AIGP -> 5. Shortest AS_PATH\"]\n    S4 --> S6[\"6. Lowest Origin (i < e < ?) -> 7. Lowest MED\"]\n    S6 --> S8[\"8. eBGP over iBGP -> 9. Lowest IGP Metric to NEXT_HOP\"]\n    S8 --> MP{\"Tie through Step 9 & maximum-paths?\"}\n    MP -->|\"Yes\"| CEF[\"Install Multiple Paths in RIB/CEF (Advertise 1 Best)\"]\n    MP -->|\"Single Best Needed\"| S10[\"10. Oldest eBGP -> 11. Lowest Router ID -> 12. Shortest Cluster List -> 13. Lowest Neighbor IP\"]\n    S10 --> BEST[\"Winner Installed in RIB & Advertised (*>)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Longest Prefix Match vs. BGP Best Path Selection\nBefore BGP's Best Path Selection Algorithm ever runs, remember two foundational routing rules:\n1. **Longest Prefix Match (LPM) Always Wins First:** If the RIB has `198.51.100.0/24` (via ISP-B) and `198.51.100.0/25` (via ISP-A), a packet to `198.51.100.10` **always** matches `/25` via ISP-A regardless of Weight, Local Preference, or AS_PATH! BGP Best Path Selection **only** compares competing paths for the **exact same prefix/mask**.\n2. **Eligibility Pre-Check:** BGP ignores any path whose **`NEXT_HOP` is unreachable** in the RIB, or that fails synchronization (if enabled), or contains its own ASN in `AS_PATH`.\n\n---\n\n### 2. All 13 BGP Best Path Tie-Breakers (Exact Cisco IOS-XE Order)\nMnemonic: **\"W L O A S O M E — I O R C N\"** (*We Love Oranges As Oranges Mean Pure Refreshment — In Our Real Cisco Networks*).\n\n| Step | Attribute / Criterion | Winning Rule | Scope / Notes |\n| :--- | :--- | :--- | :--- |\n| **1** | **Weight** | **Highest** wins | Cisco-proprietary, **local to the router** (never advertised). Default `32768` (local), `0` (learned). |\n| **2** | **Local Preference (`LOCAL_PREF`)** | **Highest** wins | **AS-wide** (shared across iBGP, never sent to eBGP). Default `100`. |\n| **3** | **Locally Originated** | **Local > Learned** | `network` / `aggregate-address` (`0.0.0.0`) beats `redistribute`, which beats peer-learned paths. |\n| **4** | **AIGP (Accumulated IGP Metric)** | **Lowest** wins | Optional attribute (RFC 7311) carrying end-to-end IGP metric across BGP domains. |\n| **5** | **Shortest `AS_PATH`** | **Fewest ASNs** wins | `AS_SET` counts as `1`; `AS_CONFED_SEQ` is ignored. Bypassed if `bgp bestpath as-path ignore`. |\n| **6** | **Origin Type** | **`i` (IGP) < `e` (EGP) < `?` (Incomplete)** | `network` sets `i`; `redistribute` sets `?`. |\n| **7** | **MED (`MULTI_EXIT_DISC`)** | **Lowest** wins | Default `0`. Compared **only** between paths from the **same neighbor AS** unless `bgp always-compare-med` is configured! |\n| **8** | **eBGP over iBGP** | **eBGP > Confed-eBGP > iBGP** | Prefers exiting the local AS immediately (hot-potato routing). |\n| **9** | **Lowest IGP Metric to `NEXT_HOP`** | **Lowest** IGP cost wins | Resolves IGP distance to the BGP `NEXT_HOP` IP. |\n| **10** | **Oldest eBGP Session** | **Oldest (most stable)** wins | Applies to eBGP paths only; minimizes route flapping. Skipped if `bgp bestpath compare-routerid` is set. |\n| **11** | **Lowest BGP Router ID** | **Lowest RID** wins | Or lowest **`ORIGINATOR_ID`** if the route was reflected by a Route Reflector. |\n| **12** | **Minimum `CLUSTER_LIST` Length** | **Shortest list** wins | Used in Route Reflector topologies when `ORIGINATOR_ID` ties. |\n| **13** | **Lowest Neighbor IP Address** | **Lowest peer IP** wins | Final deterministic tie-breaker (from `neighbor <ip>`). |\n\n---\n\n### 3. BGP Multipath (ECMP) & Path Engineering CLI\nBy default, BGP installs **only 1** best path into the RIB. To enable **BGP Multipath** (load balancing across multiple equal-cost paths), paths **must tie all the way through Step 9 (Lowest IGP Metric to `NEXT_HOP`)**, and you must configure `maximum-paths <n>` under `address-family` (or `maximum-paths ibgp <n>` for iBGP, `maximum-paths eibgp <n>` for both). Note that BGP still advertises only the single `>` best path (selected by Steps 10–13) to peers.\n\n```ios\nR1(config)# router bgp 65001\nR1(config-router)#  bgp always-compare-med\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   maximum-paths 2\n```\n\n```text\nR1# show bgp ipv4 unicast 198.51.100.0/24\nBGP routing table entry for 198.51.100.0/24, version 21\nPaths: (2 available, best #2, table default)\n  Multipath: eBGP\n  10.1.12.2 from 10.1.12.2 (2.2.2.2)\n      Origin IGP, metric 0, localpref 100, valid, external\n  10.1.13.2 from 10.1.13.2 (3.3.3.3)\n      Origin IGP, metric 0, localpref 100, valid, external, best\n```\n\n**Output Interpretation:** Both eBGP paths tie through Step 9 (`localpref 100`, `AS_PATH` length equal, `Origin IGP`, `metric 0`, `external`), so `Multipath: eBGP` installs both in the RIB, while `best #2` is chosen via Step 10 (Oldest eBGP session) or Step 11 (RID) for outbound advertisement.\n\n---\n\n### 4. Practical Outbound & Inbound Path Engineering Walkthrough\nTo apply all 13 BGP best-path tie-breakers in production, engineers map each business requirement to the **highest-ranking attribute** that matches the scope:\n\n1. **Per-Router Outbound Exit (`Weight`, Step 1):**\n   * Use `neighbor <ip> weight <val>` or `set weight <val>` in an inbound `route-map` when **only one edge router** should prefer a specific exit. Because `Weight` is Cisco-proprietary and never leaves the router, other iBGP routers are unaffected.\n2. **AS-Wide Outbound Exit (`LOCAL_PREF`, Step 2):**\n   * Use `set local-preference <val>` (higher than default `100`, e.g., `200`) in an inbound `route-map` on `R1` to make **every router in your AS** prefer `R1`'s ISP link for outbound traffic.\n3. **Inbound Traffic Preference (`AS_PATH` Prepend at Step 5, or `MED` at Step 7):**\n   * **`AS_PATH` Prepend:** Apply `set as-path prepend 65001 65001` in an **outbound `route-map`** toward your backup ISP to influence the entire Internet.\n   * **`MED` (`set metric <val>`):** Apply in an **outbound `route-map`** when you have **two links to the SAME neighbor AS** (Dual-Homed) and want to tell that ISP which link should carry inbound traffic (lower `MED` wins!).\n\n```ios\n! Outbound AS_PATH prepending toward Backup ISP-B (AS 65003)\nR2(config)# route-map PREPEND_OUT permit 10\nR2(config-route-map)#  set as-path prepend 65001 65001\nR2(config)# router bgp 65001\nR2(config-router)#  address-family ipv4 unicast\nR2(config-router-af)#   neighbor 203.0.113.6 route-map PREPEND_OUT out\n```\n\n```text\nISP_B# show bgp ipv4 unicast 198.51.100.0/24\nBGP routing table entry for 198.51.100.0/24, version 18\nPaths: (2 available, best #1, table default)\n  65002 65001\n    192.0.2.1 from 192.0.2.1 (10.2.2.2)\n      Origin IGP, localpref 100, valid, external, best\n  65001 65001 65001\n    203.0.113.5 from 203.0.113.5 (2.2.2.2)\n      Origin IGP, metric 0, localpref 100, valid, external\n```\n\n**Output Interpretation:** Even though `ISP_B` has a direct eBGP link to `AS 65001` (`203.0.113.5`), the prepended path `65001 65001 65001` (length `3`) loses at **Step 5 (Shortest `AS_PATH`)** to the 2-hop path `65002 65001`!",
+        "exam_traps": [
+          "Comparing BGP attributes across different prefix lengths (`10.1.0.0/24` vs `10.1.0.0/25`): Longest Prefix Match in the RIB ALWAYS wins before BGP Best Path Selection is ever invoked.",
+          "Expecting `MED` to break ties between routes received from **two different neighbor ASNs** (`AS 65002` vs `AS 65003`): BGP only compares `MED` from the **same neighbor AS** unless `bgp always-compare-med` is enabled.",
+          "Forgetting that **Weight** is local-only (never advertised) and **Local Preference** (`LOCAL_PREF`) stays inside the local AS (never sent to eBGP peers).",
+          "Assuming `maximum-paths 2` allows BGP Multipath when two paths differ in `MED`, `AS_PATH` length, or IGP metric to `NEXT_HOP`: paths MUST tie all the way through Step 9 (IGP metric to `NEXT_HOP`) to qualify for ECMP.",
+          "Confusing Step 3 (`network`/`aggregate-address` locally originated) with `Origin` (Step 6 `i < e < ?`): Step 3 prefers locally originated routes (`0.0.0.0` next-hop) long before Step 6 compares `i` vs `?`."
+        ],
+        "key_takeaways": [
+          "Longest Prefix Match in the RIB always takes precedence over BGP Best Path Selection.",
+          "BGP Best Path Selection evaluates 13 deterministic steps: Weight -> Local_Pref -> Locally Originated -> AIGP -> Shortest AS_PATH -> Origin (`i < e < ?`) -> MED -> eBGP > iBGP -> IGP Metric to Next-Hop -> Oldest eBGP -> Router ID -> Cluster List Length -> Neighbor IP.",
+          "MED compares paths from the same neighbor AS only unless `bgp always-compare-med` is enabled.",
+          "BGP Multipath (`maximum-paths <n>`) requires candidate paths to tie all the way through Step 9 (IGP metric to `NEXT_HOP`).",
+          "Use `Weight` (Step 1) for local-router exit, `LOCAL_PREF` (Step 2) for AS-wide exit, `AS_PATH` prepending (Step 5) for global inbound preference, and `MED` (Step 7) for dual-homed inbound preference to the same AS."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "12.6-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "What is the first attribute to be used in determining the best path when a BGP router has multiple paths for the same network prefix length?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Weight",
+            "B": "Lowest MED",
+            "C": "Local originated",
+            "D": "Local preference"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "After confirming `NEXT_HOP` reachability, the #1 tie-breaker in the Cisco BGP Best Path Selection Algorithm is highest `Weight` (A, Cisco-proprietary local router preference).",
+          "why_others_fail": {
+            "B": "`Lowest MED` is Step 7 in the best-path algorithm.",
+            "C": "`Locally originated` (`network`/`aggregate`/`redistribute`) is Step 3 in the best-path algorithm.",
+            "D": "`Highest Local preference` is Step 2 in the best-path algorithm, evaluated only if `Weight` ties."
+          }
+        },
+        {
+          "id": "12.6-mcq-02",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following techniques is the second selection criterion for the BGP best path?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Weight",
+            "B": "Local preference",
+            "C": "Origin",
+            "D": "MED"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`Local preference` (`LOCAL_PREF`) (B) is the second tie-breaker in the BGP best-path selection algorithm (immediately following Step 1 `Weight`), selecting the highest value AS-wide.",
+          "why_others_fail": {
+            "A": "`Weight` is the first selection criterion (Step 1), not the second.",
+            "C": "`Origin` (`i < e < ?`) is the sixth selection criterion (Step 6).",
+            "D": "`MED` is the seventh selection criterion (Step 7)."
+          }
+        },
+        {
+          "id": "12.6-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "True or false: For MED to be used as a selection criterion, the routes must come from different autonomous systems.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. By default on Cisco IOS/IOS-XE, BGP compares `MED` (Step 7) ONLY between competing paths received from the SAME neighboring Autonomous System—unless `bgp always-compare-med` is explicitly configured.",
+          "why_others_fail": {
+            "A": "True is incorrect because default BGP skips `MED` comparison when candidate paths originate from different neighboring ASes."
+          }
+        },
+        {
+          "id": "12.6-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "R3 learns `198.51.100.0/24` from two iBGP border routers:\n- Path 1 (from R1): `Weight = 60000`, `LOCAL_PREF = 500`, `AS_PATH = 65100`, `NEXT_HOP = 203.0.113.1` (not in R3's IGP/RIB)\n- Path 2 (from R2): `Weight = 0`, `LOCAL_PREF = 100`, `AS_PATH = 65200 65300 65400`, `NEXT_HOP = 2.2.2.2` (reachable via OSPF)\nWhich path does R3 install as best (`*>`)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Path 1 because Weight `60000` is the highest priority tie-breaker.",
+            "B": "Path 2 because Path 1 fails the Step 0 `NEXT_HOP` reachability gate and is ineligible for best-path selection.",
+            "C": "Path 1 because `LOCAL_PREF 500` overrides reachability checks.",
+            "D": "Neither path is installed because BGP multipath requires matching `AS_PATH` lengths."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Before BGP ever evaluates Step 1 (`Weight`) or Step 2 (`LOCAL_PREF`), every candidate path must pass the Step 0 `NEXT_HOP` reachability gate (`*` valid). Because `203.0.113.1` is unreachable in R3's RIB, Path 1 is disqualified and Path 2 wins `*>`. (Fixing R1 with `neighbor 3.3.3.3 next-hop-self` resolves this.)",
+          "why_others_fail": {
+            "A": "Highest `Weight` only applies to valid (`*`) paths whose `NEXT_HOP` is reachable in the RIB.",
+            "C": "`LOCAL_PREF` cannot override an unreachable `NEXT_HOP`.",
+            "D": "BGP falls back to installing the single valid (`*`) Path 2; multipath only activates when multiple paths tie through Step 9."
+          }
+        },
+        {
+          "id": "12.6-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "R1 receives two valid eBGP paths for `203.0.113.0/24` with identical `Weight`, `LOCAL_PREF`, `AS_PATH` (`65100`), `Origin` (`i`), `MED` (`0`), and IGP metric to `NEXT_HOP`. Path A from peer `10.1.1.2` (RID `2.2.2.2`) has been up for 4 hours; Path B from peer `10.1.2.2` (RID `1.1.1.1`) came up 5 minutes ago. By default, which path wins—and what changes if `bgp bestpath compare-routerid` is configured?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "By default Path A wins (Step 10: oldest eBGP path); with `bgp bestpath compare-routerid`, Step 10 is skipped and Path B wins (Step 11: lowest BGP Router ID `1.1.1.1`).",
+            "B": "By default Path B wins (lowest Router ID); with `bgp bestpath compare-routerid`, Path A wins (lowest Neighbor IP).",
+            "C": "By default both paths are installed via ECMP without needing `maximum-paths`.",
+            "D": "By default Path A wins (lowest Neighbor IP `10.1.1.2`); `bgp bestpath compare-routerid` prefers the highest Router ID `2.2.2.2`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When comparing two external eBGP paths that tie through Step 9, Step 10 prefers the oldest (most stable) eBGP path by default (Path A, up 4 hours). Enabling `bgp bestpath compare-routerid` skips Step 10 so BGP moves directly to Step 11 and picks the lowest BGP Router ID (`1.1.1.1`, Path B).",
+          "why_others_fail": {
+            "B": "Step 10 (oldest eBGP path) precedes Step 11 (lowest Router ID) unless `bgp bestpath compare-routerid` is configured.",
+            "C": "BGP defaults to `maximum-paths 1` (single best path only); ECMP requires configuring `maximum-paths <n>`.",
+            "D": "Lowest Neighbor IP is Step 13 (after Router ID and Cluster List), and BGP always prefers the *lowest* BGP Router ID, not the highest."
+          }
+        },
+        {
+          "id": "12.6-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "A BGP router learns two valid paths for `192.0.2.0/24`:\n- Path 1 (from eBGP peer `10.1.12.2` in AS 65002): `Weight 0`, `Local_Pref 100`, `AS_PATH 65002 65010`, `Origin i`, `MED 50`\n- Path 2 (from eBGP peer `10.1.13.2` in AS 65003): `Weight 0`, `Local_Pref 100`, `AS_PATH 65003 65010`, `Origin i`, `MED 10`\nAssuming default BGP configuration, which path is selected as best (`>`) and why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The router skips `MED` (different neighbor ASNs) and breaks the tie at Step 10 (Oldest eBGP session), Step 11 (Lowest RID), or Step 13 (Lowest Neighbor IP).",
+            "B": "Path 2 wins at Step 7 (`MED 10 < MED 50`).",
+            "C": "Path 1 wins immediately at Step 5 (`AS_PATH`).",
+            "D": "Both paths are installed as ECMP automatically without `maximum-paths`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Both paths tie on Weight (0), Local_Pref (100), not locally originated, no AIGP, AS_PATH length (2), Origin (`i`), and both are eBGP. Because Path 1 is from AS 65002 and Path 2 is from AS 65003 (different neighbor ASNs), Step 7 (`MED`) is SKIPPED under default BGP config (`bgp always-compare-med` is off), so the tie is resolved at Step 10+ (Oldest eBGP session, Router ID, or Neighbor IP).",
+          "why_others_fail": {
+            "B": "BGP does not compare `MED` across different neighbor ASNs unless `bgp always-compare-med` is explicitly configured.",
+            "C": "Both `AS_PATH`s have length `2` (`65002 65010` vs `65003 65010`), so Step 5 is a tie.",
+            "D": "BGP installs only 1 best path by default unless `maximum-paths <n>` is configured."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "12.6-lab-01",
+          "title": "Outbound & Inbound BGP Path Engineering (`Weight`, `LOCAL_PREF`, `as-path prepend`)",
+          "difficulty": "Advanced",
+          "scenario": "Enterprise AS 65100 has two edge routers: R1 (peering with ISP-A `203.0.113.1`) and R2 (peering with ISP-B `198.51.100.1`), connected via iBGP. Configure AS-wide outbound traffic toward `172.30.0.0/16` to prefer ISP-A via R1 (`LOCAL_PREF 250`), override R2 locally ONLY for `172.31.0.0/16` to exit directly via ISP-B (`Weight 500`), and steer external return traffic for our `192.0.2.0/24` block to enter via ISP-A by prepending AS 65100 twice outbound toward ISP-B.",
+          "topology_mermaid": "flowchart LR\n    R3[\"R3 (ISP-A: 203.0.113.1)\"] <-->|\"eBGP (Primary Ingress & Outbound LP 250)\"| R1[\"R1 (AS 65100 Edge 1)\"]\n    R1 <-->|\"iBGP\"| R2[\"R2 (AS 65100 Edge 2 / Weight 500 Local)\"]\n    R2 <-->|\"eBGP (Prepend 65100 65100 Out)\"| R4[\"R4 (ISP-B: 198.51.100.1)\"]",
+          "task_requirements": [
+            "On R1, configure inbound `route-map PREF_ISP_A` matching `NET_30` (`172.30.0.0/16`) and setting `local-preference 250` (with trailing `permit 999`).",
+            "On R2, configure inbound `route-map WEIGHT_ISP_B` matching `NET_31` (`172.31.0.0/16`) and setting `weight 500` (with trailing `permit 999`).",
+            "On R2, configure outbound `route-map PREPEND_ISP_B` matching `OWN_NET` (`192.0.2.0/24`) and setting `as-path prepend 65100 65100` (with trailing `permit 999`), applied outbound to `198.51.100.1`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# route-map PREF_ISP_A permit 10",
+              "R1(config-route-map)# match ip address prefix-list NET_30",
+              "R1(config-route-map)# set local-preference 250",
+              "R1(config)# route-map PREF_ISP_A permit 999",
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# neighbor 203.0.113.1 route-map PREF_ISP_A in",
+              "R2(config)# route-map WEIGHT_ISP_B permit 10",
+              "R2(config-route-map)# match ip address prefix-list NET_31",
+              "R2(config-route-map)# set weight 500",
+              "R2(config)# route-map WEIGHT_ISP_B permit 999",
+              "R2(config)# route-map PREPEND_ISP_B permit 10",
+              "R2(config-route-map)# match ip address prefix-list OWN_NET",
+              "R2(config-route-map)# set as-path prepend 65100 65100",
+              "R2(config)# route-map PREPEND_ISP_B permit 999",
+              "R2(config)# router bgp 65100",
+              "R2(config-router)# address-family ipv4 unicast",
+              "R2(config-router-af)# neighbor 198.51.100.1 route-map WEIGHT_ISP_B in",
+              "R2(config-router-af)# neighbor 198.51.100.1 route-map PREPEND_ISP_B out"
+            ],
+            "required_syntax_elements": [
+              "set local-preference 250",
+              "set weight 500",
+              "set as-path prepend 65100 65100",
+              "route-map PREPEND_ISP_B out"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast 172.30.0.0/16",
+              "show bgp ipv4 unicast 172.31.0.0/16",
+              "show bgp ipv4 unicast neighbors 198.51.100.1 advertised-routes"
+            ],
+            "common_mistakes_to_penalize": [
+              "Setting `Weight` instead of `LOCAL_PREF` when AS-wide path preference across R1 and R2 is required.",
+              "Applying `set as-path prepend` inbound using a foreign ASN instead of prepending own ASN `65100` outbound.",
+              "Omitting trailing `permit 999` clauses."
+            ],
+            "grading_instructions": "Confirm `local-preference 250` inbound on R1, `weight 500` inbound on R2, `as-path prepend 65100 65100` outbound on R2, and trailing `permit 999` clauses."
+          }
+        },
+        {
+          "id": "12.6-lab-02",
+          "title": "Multi-AS `MED` Engineering (`always-compare-med`) & BGP Multipath ECMP",
+          "difficulty": "Advanced",
+          "scenario": "R1 (`AS 65100`) receives `10.99.0.0/24` over two dual-provider links: ISP-A (`AS 65200`, `203.0.113.1`) sending `MED 50`, and ISP-B (`AS 65300`, `198.51.100.1`) sending `MED 20` (equal `AS_PATH` length of 2 hops). First, force R1 to compare `MED` across different neighboring ASes so ISP-B wins. Second, on a dual-link peering to the same ISP (`AS 65200`) with identical attributes through Step 9, enable BGP ECMP for up to 2 eBGP paths.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (ISP-A AS 65200: MED 50)\"] <-->|\"eBGP\"| R1[\"R1 (AS 65100: always-compare-med + maximum-paths 2)\"]\n    R3[\"R3 (ISP-B AS 65300: MED 20)\"] <-->|\"eBGP\"| R1",
+          "task_requirements": [
+            "Under `router bgp 65100` on R1, enable `bgp always-compare-med` so `MED 20` from AS 65300 is compared against `MED 50` from AS 65200.",
+            "Under `address-family ipv4 unicast` on R1, enable `maximum-paths 2` so equal-cost ties through Step 9 install 2 paths into the RIB/CEF FIB.",
+            "Verify `show bgp ipv4 unicast 10.99.0.0/24` to confirm why the non-best path lost (`metric` comparison) and check `show ip route 10.99.0.0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router bgp 65100",
+              "R1(config-router)# bgp always-compare-med",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# maximum-paths 2"
+            ],
+            "required_syntax_elements": [
+              "bgp always-compare-med",
+              "maximum-paths 2"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast 10.99.0.0/24",
+              "show ip route bgp",
+              "show ip cef 10.99.0.0/24"
+            ],
+            "common_mistakes_to_penalize": [
+              "Expecting `MED 20` vs `MED 50` from different ASes to compare without `bgp always-compare-med`.",
+              "Forgetting `maximum-paths 2` under `address-family ipv4 unicast`, leaving only 1 path installed in the RIB."
+            ],
+            "grading_instructions": "Verify `bgp always-compare-med` under `router bgp 65100` and `maximum-paths 2` under `address-family ipv4 unicast`."
+          }
+        }
+      ]
+    }
+  ]
+}

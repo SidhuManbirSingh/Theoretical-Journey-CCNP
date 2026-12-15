@@ -1,0 +1,1029 @@
+{
+  "chapter_id": "11",
+  "part": "Part III — Routing",
+  "title": "BGP",
+  "page_range": {
+    "book": "244-287",
+    "pdf": "297-340"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.2.c Configure and verify eBGP between directly connected neighbors"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter7_BGP.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "11.1",
+      "title": "BGP Fundamentals, Messages & Neighbor States",
+      "page_range": {
+        "book": "246-255",
+        "pdf": "299-308"
+      },
+      "exam_domain": "3.2.c eBGP neighbor relationships",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Autonomous System Numbers (2-Byte & 4-Byte, Private ASNs)",
+        "Path Attributes Categories & Loop Prevention (AS_PATH / iBGP Split Horizon)",
+        "Address Families & Inter-Router Communication (TCP Port 179)",
+        "BGP Session Types (eBGP TTL=1 vs. iBGP TTL=255)",
+        "BGP Messages (Open, Keepalive, Update, Notification)",
+        "BGP Neighbor FSM States (Idle, Connect, Active, OpenSent, OpenConfirm, Established)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "International Airline Alliances & Diplomatic Visas",
+          "story": "Think of BGP like international airline alliances coordinating routes across sovereign countries. Each country (Autonomous System) has its own internal domestic flight schedule (IGP like OSPF or EIGRP), which focuses purely on the fastest hops inside its borders. When travelers fly internationally, border airlines don't share every domestic runway detail—instead, they negotiate formal bilateral treaties over a pre-cleared diplomatic hotline (TCP port 179), stamping every route's passport (`AS_PATH`) with each country it transited so a flight itinerary never loops back into a country it already visited."
+        },
+        "what_it_is": "Border Gateway Protocol (BGP-4) is an exterior path-vector routing protocol designed to exchange reachability information between Autonomous Systems (ASes) over reliable TCP port 179 sessions. Rather than optimizing purely for link speed like an IGP, BGP decouples policy from topology by carrying rich Path Attributes alongside Network Layer Reachability Information (NLRI) and enforcing loop prevention through `AS_PATH` inspection and iBGP split-horizon rules.",
+        "diagram_mermaid": "stateDiagram-v2\n    [*] --> Idle\n    Idle --> Connect : Start / ConnectRetry timer + TCP SYN\n    Connect --> OpenSent : TCP 3-way handshake OK / Send OPEN\n    Connect --> Active : TCP failed / Retry SYN\n    Active --> OpenSent : TCP 3-way handshake OK / Send OPEN\n    Active --> Connect : ConnectRetry expires\n    OpenSent --> OpenConfirm : Valid OPEN / Send KEEPALIVE\n    OpenSent --> Idle : Invalid OPEN / Send NOTIFICATION\n    OpenConfirm --> Established : KEEPALIVE received\n    OpenConfirm --> Idle : Hold Timer expired or NOTIFICATION\n    Established --> Idle : Error, NOTIFICATION, or clear bgp",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. BGP Fundamentals: ASNs, Path Attributes, Loop Prevention & Address Families\nBorder Gateway Protocol version 4 (**BGP-4**, RFC 4271) is the Internet's **Path-Vector** routing protocol. Unlike IGPs (OSPF, EIGRP) that optimize for fast intra-domain convergence using link metrics, BGP optimizes for **policy-based inter-domain routing** across Autonomous Systems (ASs) using TCP port **`179`** as its reliable transport.\n\n* **Autonomous System Numbers (2-Byte vs. 4-Byte ASNs):**\n  * **2-Byte (16-bit) ASNs (`1–65535`):** `1–64495` (public), `64512–65534` (private, RFC 6996), `0` and `65535` (reserved), `23456` (**`AS_TRANS`**—reserved placeholder for 4-byte ASN compatibility with legacy 2-byte speakers).\n  * **4-Byte (32-bit) ASNs (`1–4294967295`, RFC 6793):** Written either in **asplain** decimal (`4200000001`) or **asdot** (`64086.51713`—IOS-XE defaults to `asplain`). Private 4-byte range: **`4200000000–4294967294`**.\n* **BGP Path Attributes (Four Categories):**\n\n| Category | Mandatory? | Propagated Across AS? | Examples |\n| :--- | :--- | :--- | :--- |\n| **Well-Known Mandatory** | Must be understood by all BGP speakers & present in every UPDATE | Yes | **`ORIGIN`**, **`AS_PATH`**, **`NEXT_HOP`** |\n| **Well-Known Discretionary** | Must be understood by all BGP speakers; optional in UPDATE | Yes | **`LOCAL_PREF`**, **`ATOMIC_AGGREGATE`** |\n| **Optional Transitive** | Need not be understood; if unknown, **mark Partial (`P`) bit & forward** | Yes | **`AGGREGATOR`**, **`COMMUNITY`** |\n| **Optional Non-Transitive** | Need not be understood; **drop quietly** if unsupported | No (never leaves local AS) | **`MED` (`MULTI_EXIT_DISC`)**, **`ORIGINATOR_ID`**, **`CLUSTER_LIST`** |\n\n* **Loop Prevention Mechanisms:**\n  * **eBGP Loop Prevention (`AS_PATH`):** When a BGP speaker receives an UPDATE from an eBGP peer, it inspects the `AS_PATH` attribute. If its **own local ASN** appears anywhere in `AS_PATH`, it silently drops the prefix.\n  * **iBGP Loop Prevention (iBGP Split-Horizon Rule):** Because `AS_PATH` does **not** change inside an AS, an iBGP speaker **will NOT advertise a route learned from one iBGP peer to another iBGP peer**. This mandates either a **full iBGP mesh** ($N(N-1)/2$ sessions), **Route Reflectors**, or **BGP Confederations**.\n* **Address Families (MP-BGP, RFC 4760):** Modern IOS-XE organizes BGP into modular **`address-family`** blocks (`ipv4 unicast`, `ipv6 unicast`, `vpnv4 unicast`, `l2vpn evpn`). By default, IOS-XE activates IPv4 unicast automatically for every `neighbor`—best practice for multi-protocol deployments is configuring **`no bgp default ipv4-unicast`** and explicitly activating peers inside each `address-family`.\n\n---\n\n### 2. Inter-Router Communication: Session Types & BGP Messages\n* **eBGP vs. iBGP Session Characteristics:**\n\n| Characteristic | eBGP (External BGP) | iBGP (Internal BGP) |\n| :--- | :--- | :--- |\n| **Peer Relationship** | Different ASNs (`remote-as != local-as`) | Same ASN (`remote-as == local-as`) |\n| **Default IP TTL** | **`1`** (assumes directly connected; requires `ebgp-multihop` for Loopback peering) | **`255`** (relies on IGP reachability across multiple hops) |\n| **Cisco IOS Administrative Distance** | **`20`** | **`200`** |\n| **`NEXT_HOP` Behavior** | Rewritten to the local router's egress interface IP | Preserved unchanged (unless `next-hop-self` is configured) |\n| **`AS_PATH` / `LOCAL_PREF`** | Prepends local ASN; `LOCAL_PREF` is NOT sent | `AS_PATH` unchanged; `LOCAL_PREF` (default `100`) is sent |\n\n* **BGP Message Types (Carried over TCP Port 179):**\n  1. **OPEN:** Sent immediately after TCP 3-way handshake. Negotiates BGP version (`4`), My AS, Hold Time (default `180`s; lowest value wins, `0` disables), BGP Router ID, and **Optional Capabilities** (4-byte ASN, MP-BGP, Route-Refresh).\n  2. **UPDATE:** Advertises **Withdrawn Routes** and/or **NLRI (Network Layer Reachability Information)** paired with **Path Attributes**.\n  3. **KEEPALIVE:** 19-byte header-only message sent every **60 seconds** (1/3 of the 180s Hold Time) to maintain session liveness.\n  4. **NOTIFICATION:** Sent when a fatal error occurs (bad ASN, Hold Timer expired, malformed attribute), immediately tearing down the TCP session and resetting the FSM to `Idle`.\n  5. **ROUTE-REFRESH (RFC 2918):** Dynamically requests a peer to re-send its `Adj-RIB-Out` without tearing down the TCP session (used by `clear bgp ... soft in`).\n\n---\n\n### 3. The Six BGP Neighbor Finite State Machine (FSM) States\n1. **Idle:** BGP refuses incoming connections, initializes resources, and waits for a `Start` event (or `ConnectRetry` timer expiry) before initiating TCP.\n2. **Connect:** BGP initiates a TCP connection to port `179` and waits for completion. If TCP succeeds, it sends an `OPEN` and moves to **`OpenSent`**. If TCP fails, it moves to **`Active`**.\n3. **Active:** BGP is **actively trying to establish the TCP 3-way handshake** (listen/retry). *Exam Trap:* A peer stuck oscillating between `Idle` and `Active` means **TCP port 179 cannot complete** (ACL blocking TCP 179, missing route to peer, missing `update-source`, or missing `ebgp-multihop`!).\n4. **OpenSent:** TCP is up and `OPEN` has been sent; BGP waits to receive the peer's `OPEN` and validates ASN, Hold Time, and Capabilities. Errors trigger a `NOTIFICATION` back to `Idle`.\n5. **OpenConfirm:** Both `OPEN` messages matched! BGP sends a `KEEPALIVE` and waits for the peer's first `KEEPALIVE`.\n6. **Established:** First `KEEPALIVE` received! Peers now exchange `UPDATE`, `KEEPALIVE`, and `ROUTE-REFRESH` messages.\n\n```text\nR1# show bgp ipv4 unicast neighbors 10.1.12.2 | include BGP state|hold time|Capabilities\n  BGP neighbor is 10.1.12.2, remote AS 65002, external link\n  BGP state = Established, up for 02:14:19\n  Last read 00:00:12, last write 00:00:08, hold time is 180, keepalive interval is 60 seconds\n  Neighbor capabilities:\n    Route refresh: advertised and received(old & new)\n    Address family IPv4 Unicast: advertised and received\n    4-octets AS numbers: advertised and received\n```\n\n---\n\n### 4. BGP Open Negotiation, Hold Timer & TCP Transport Details\nUnderstanding why a BGP session drops or stalls requires examining how BGP establishes TCP port `179` and negotiates parameters inside the `OPEN` message:\n* **TCP Client/Server Race:** When two BGP peers start simultaneously, both may initiate a TCP SYN to port `179` (`Connect` state). If two parallel TCP sessions form, both routers compare **BGP Router IDs**—the peer with the **higher BGP Router ID** retains its outbound TCP connection and closes the duplicate session (`NOTIFICATION` / `Connection Collision Resolution`).\n* **Hold Time & Keepalive Negotiation:** Each peer proposes a **Hold Time** (IOS default `180` seconds) in its `OPEN` message. Both sides adopt the **lower** of the two proposed Hold Times and set their **Keepalive interval** to `1/3` of the negotiated Hold Time (`60` seconds by default). If `Hold Time = 0` is negotiated, periodic Keepalives are disabled.\n* **4-Byte ASN Capability & `AS_TRANS` (`23456`):** During `OPEN` negotiation, 4-byte-capable speakers advertise **Capability Code `65` (Support for 4-octet AS number space)**. If a 4-byte speaker (`AS 4200000001`) peers with a legacy 2-byte-only router, it substitutes **`23456` (`AS_TRANS`)** in the 2-byte `My AS` field and `AS_PATH` while encoding the true 4-byte ASN inside `NEW_AGGREGATOR` / `AS4_PATH` optional transitive attributes.\n\n```text\nR1# show tcp brief\nTCB       Local Address               Foreign Address             (state)\n7F3B2A10  10.1.12.1.179               10.1.12.2.49218             ESTAB\n```",
+        "exam_traps": [
+          "Seeing a BGP neighbor stuck in `Active` state and assuming it means the session is working: `Active` means BGP is actively failing to complete the TCP port 179 3-way handshake (often due to an ACL, missing route, missing `update-source`, or missing `ebgp-multihop`).",
+          "Expecting an iBGP router to relay a route learned from iBGP Peer A to iBGP Peer B: iBGP split-horizon prohibits re-advertising iBGP-learned routes to other iBGP peers unless Route Reflectors or Confederations are used.",
+          "Thinking `MED` (`MULTI_EXIT_DISC`) is propagated across multiple Autonomous Systems: `MED` is Optional Non-Transitive and is stripped when crossing an eBGP boundary.",
+          "Forgetting that eBGP defaults to IP TTL = `1`: peering between Loopback interfaces of directly connected eBGP routers fails unless `ebgp-multihop 2` (or `disable-connected-check`) is configured.",
+          "Confusing `asplain` (`4200000001`) and `AS_TRANS` (`23456`): legacy 2-byte BGP speakers replace 4-byte ASNs with `23456` in `AS_PATH` while passing the real 4-byte ASN in `AS4_PATH`."
+        ],
+        "key_takeaways": [
+          "BGP-4 is a Path-Vector protocol running over TCP port `179`, using `AS_PATH` for eBGP loop prevention and split-horizon (requiring full mesh, RRs, or Confederations) for iBGP.",
+          "2-byte ASNs (`1–65535`) and 4-byte ASNs (`1–4294967295`) coexist via `AS_TRANS` (`23456`) and `AS4_PATH`.",
+          "BGP Path Attributes fall into four classes: Well-Known Mandatory (`ORIGIN`, `AS_PATH`, `NEXT_HOP`), Well-Known Discretionary (`LOCAL_PREF`, `ATOMIC_AGGREGATE`), Optional Transitive (`COMMUNITY`, `AGGREGATOR`), and Optional Non-Transitive (`MED`, `ORIGINATOR_ID`, `CLUSTER_LIST`).",
+          "BGP uses five message types: `OPEN`, `UPDATE`, `KEEPALIVE` (60s/180s), `NOTIFICATION`, and `ROUTE-REFRESH`.",
+          "The six BGP FSM states are `Idle -> Connect -> Active -> OpenSent -> OpenConfirm -> Established`; `Active` indicates TCP connection attempts are failing."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "11.1-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Which transport layer port is used in BGP peering?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "UDP port 289",
+            "B": "TCP port 289",
+            "C": "UDP port 179",
+            "D": "TCP port 179"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "BGP establishes reliable, sequenced neighbor sessions over TCP port 179 (D), allowing incremental triggered updates rather than periodic full-table flooding.",
+          "why_others_fail": {
+            "A": "UDP port 289 is not used by BGP (nor is any routing protocol on UDP 289).",
+            "B": "TCP port 289 is not assigned to BGP; BGP strictly listens on well-known TCP port 179.",
+            "C": "UDP port 179 is reserved by IANA alongside BGP, but BGP requires reliable TCP port 179 transport and never exchanges sessions over UDP."
+          }
+        },
+        {
+          "id": "11.1-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "What is the first BGP message type that is sent after a TCP session is established between BGP peers?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "hello",
+            "B": "keepalive",
+            "C": "notification",
+            "D": "open",
+            "E": "update"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Once the TCP 3-way handshake succeeds in the Connect (or Active) state, the BGP speaker transitions to `OpenSent` and immediately sends a BGP `OPEN` message (D) containing its BGP version, ASN, Hold Time, Router ID, and Optional Capabilities.",
+          "why_others_fail": {
+            "A": "BGP does not have a `hello` message type; IGPs such as OSPF and EIGRP use Hello packets.",
+            "B": "`KEEPALIVE` messages are only sent after receiving and validating the peer's `OPEN` message (entering `OpenConfirm`).",
+            "C": "`NOTIFICATION` messages are sent only when a fatal protocol error occurs to terminate the BGP session.",
+            "E": "`UPDATE` messages carrying NLRI and path attributes are exchanged only after the session reaches `Established`."
+          }
+        },
+        {
+          "id": "11.1-mcq-03",
+          "source": "encor_v8_quiz",
+          "question": "What is used by BGP to determine the best path to a destination?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "cost",
+            "B": "hop count",
+            "C": "attributes",
+            "D": "administrative distance"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Unlike IGPs that calculate a single numerical metric, BGP evaluates Path Attributes (C)—such as Weight, `LOCAL_PREF`, `AS_PATH`, `ORIGIN`, and `MED`—through a deterministic 13-step Best Path Selection Algorithm.",
+          "why_others_fail": {
+            "A": "Cumulative link `cost` is used by OSPF (and IS-IS), not BGP.",
+            "B": "Simple `hop count` is used by RIP, whereas BGP uses `AS_PATH` length as only one of many path attributes.",
+            "D": "Administrative Distance compares routes between *different* routing protocols (e.g., OSPF AD 110 vs eBGP AD 20) in the RIB, not between competing BGP paths."
+          }
+        },
+        {
+          "id": "11.1-mcq-04",
+          "source": "encor_v8_quiz",
+          "question": "Which routing protocol is used to exchange routing information between autonomous systems on the Internet?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IS-IS",
+            "B": "EIGRP",
+            "C": "OSPF",
+            "D": "BGP"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "BGP (BGP-4) is the Internet's sole Exterior Gateway Protocol (EGP), designed to exchange policy-controlled NLRI reachability across Autonomous Systems (D).",
+          "why_others_fail": {
+            "A": "IS-IS is an Interior Gateway Protocol (link-state IGP) used within a single autonomous system / service provider core.",
+            "B": "EIGRP is an advanced distance-vector IGP designed for intra-AS enterprise routing.",
+            "C": "OSPF is a link-state IGP intended for routing within a single autonomous system."
+          }
+        },
+        {
+          "id": "11.1-mcq-05",
+          "source": "encor_v8_quiz",
+          "question": "True or False? Multiple BGP processes can run on a router.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "true",
+            "B": "false"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. On Cisco IOS/IOS-XE, a router can only belong to a single Autonomous System and therefore supports only one `router bgp <asn>` process globally.",
+          "why_others_fail": {
+            "A": "True is incorrect because IOS-XE rejects configuring a second `router bgp <other-asn>` process (`BGP is already running; AS is ...`)."
+          }
+        },
+        {
+          "id": "11.1-mcq-06",
+          "source": "encor_v8_quiz",
+          "question": "What change was made to BGP to address the expected depletion of autonomous system numbers?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the ability to incorporate hierarchical network design",
+            "B": "the use of a 2-octet autonomous system number",
+            "C": "the use of a 4-octet autonomous system number",
+            "D": "the ability to use RFC 1918 address space"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "To prevent exhaustion of the original 16-bit (2-octet) ASN space (0–65,535), RFC 4893 / RFC 6793 expanded BGP Autonomous System Numbers to 32-bit (4-octet) values (C), yielding up to 4,294,967,295 ASNs.",
+          "why_others_fail": {
+            "A": "Hierarchical routing topologies (like BGP Confederations or Route Reflectors) improve iBGP scalability, not ASN bit-width exhaustion.",
+            "B": "2-octet (16-bit) ASNs were the original exhausted range (`0–65,535`), not the expansion solution.",
+            "D": "RFC 1918 defines private IPv4 address ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), not BGP AS numbers."
+          }
+        },
+        {
+          "id": "11.1-mcq-07",
+          "source": "encor_v8_quiz",
+          "question": "What is a characteristic of an IBGP session type?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Neighbors may be located anywhere within multiple autonomous systems, even several hops away from each other.",
+            "B": "A session typically occurs between routers in different autonomous systems with multiple ISPs.",
+            "C": "It can be established between routers in the same AS or that participate in the same BGP confederation.",
+            "D": "It occurs between routers in two different autonomous systems."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "An iBGP session connects BGP peers residing within the same Autonomous System (or participating in the same BGP confederation) (C), uses default IP TTL 255 for multi-hop reachability, preserves `NEXT_HOP` and `LOCAL_PREF`, and installs routes with Administrative Distance 200.",
+          "why_others_fail": {
+            "A": "Peering across *multiple* different autonomous systems describes eBGP (specifically multihop eBGP), not iBGP.",
+            "B": "Sessions between different ASes / multiple ISPs are eBGP sessions (AD 20), not iBGP.",
+            "D": "Sessions between routers in two different autonomous systems are eBGP sessions."
+          }
+        },
+        {
+          "id": "11.1-mcq-08",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following autonomous systems are private? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "64,512–65,535",
+            "B": "65,000–65,535",
+            "C": "4,200,000,000–4,294,967,294",
+            "D": "4,265,000–4,265,535,016"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Per RFC 6996, `64,512–65,534` (shown as `64,512–65,535` in the textbook table, where 65,535 is reserved) is the 16-bit Private ASN range (A), and `4,200,000,000–4,294,967,294` is the 32-bit (4-byte) Private ASN range (C).",
+          "why_others_fail": {
+            "B": "`65,000–65,535` is only a partial subset of the 16-bit private range, omitting `64,512–64,999`.",
+            "D": "`4,265,000–4,265,535,016` is an invented range outside the RFC 6996 4-byte private allocation (`4,200,000,000–4,294,967,294`)."
+          }
+        },
+        {
+          "id": "11.1-mcq-09",
+          "source": "encor_v8_dikta",
+          "question": "Which BGP attribute must be recognized by all BGP implementations and advertised to other autonomous systems?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Well-known mandatory",
+            "B": "Well-known discretionary",
+            "C": "Optional transitive",
+            "D": "Optional non-transitive"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Well-Known Mandatory attributes (`ORIGIN`, `AS_PATH`, `NEXT_HOP`) must be understood by all BGP implementations, included in every `UPDATE` carrying NLRI, and propagated across Autonomous Systems (A).",
+          "why_others_fail": {
+            "B": "Well-Known Discretionary attributes (such as `LOCAL_PREF` and `ATOMIC_AGGREGATE`) do not have to appear in every `UPDATE` (`LOCAL_PREF` is not even sent over eBGP).",
+            "C": "Optional Transitive attributes (such as `COMMUNITY` and `AGGREGATOR`) are passed along if unrecognized, but are not required to be understood by every BGP speaker.",
+            "D": "Optional Non-Transitive attributes (such as `MED`, `ORIGINATOR_ID`, and `CLUSTER_LIST`) are silently dropped if unrecognized and are not propagated beyond the neighboring AS/scope."
+          }
+        },
+        {
+          "id": "11.1-mcq-10",
+          "source": "encor_v8_dikta",
+          "question": "True or false: BGP supports dynamic neighbor discovery by both routers.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. BGP does not use multicast hello discovery like IGPs; every BGP peering requires explicit unicast `neighbor <ip> remote-as <asn>` configuration on at least one (and normally both) peers over TCP port 179.",
+          "why_others_fail": {
+            "A": "True is incorrect because even with `bgp listen range` dynamic listen groups, the remote peer must still be statically configured with the hub's IP—two BGP speakers cannot mutually auto-discover each other."
+          }
+        },
+        {
+          "id": "11.1-mcq-11",
+          "source": "encor_v8_dikta",
+          "question": "True or false: A BGP session is always one hop away from a neighbor.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. iBGP sessions default to IP TTL 255 and routinely peer multi-hop over Loopback interfaces via an IGP, and eBGP sessions can peer multiple hops away using `neighbor <ip> ebgp-multihop <hops>`.",
+          "why_others_fail": {
+            "A": "True is incorrect because only default eBGP uses TTL 1; BGP is fully capable of multi-hop TCP sessions."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "11.2",
+      "title": "Basic BGP Configuration, Verification & Route Advertisement",
+      "page_range": {
+        "book": "255-267",
+        "pdf": "308-320"
+      },
+      "exam_domain": "3.2.c Configure and verify eBGP between directly connected neighbors",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Basic BGP Configuration & Session Verification",
+        "Route Advertisement (network Exact-Match Rule & Synchronization)",
+        "Receiving/Viewing Routes (show bgp ipv4 unicast, RIB-Failure)",
+        "Indirect Sources & next-hop-self"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Customs Manifest Verification Before Exporting Cargo",
+          "story": "Unlike an IGP that automatically announces every neighborhood street inside a city, BGP acts like an international customs warehouse. Putting an address in BGP's `network` statement does not turn BGP on for that interface—it is merely a manifest checklist: 'If an exact matching shipment (exact prefix AND exact subnet mask) is already sitting in my local warehouse (the IP Routing Table), stamp it as locally originated and export it.' If the manifest says `/24` while the warehouse only holds two `/25`s, nothing leaves the dock."
+        },
+        "what_it_is": "Configuring basic BGP requires defining the local AS, explicitly peering neighbors via unicast IP addresses, and injecting prefixes into the Loc-RIB via exact-match `network` statements or redistribution. Verifying BGP involves reading both session summaries (`show bgp ipv4 unicast summary`) and the BGP table (`show bgp ipv4 unicast`), including diagnosing `r` (RIB-Failure) conditions and solving unreachable iBGP next-hops with `next-hop-self`.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (ISP AS 65002 / 203.0.113.1)\"] -->|\"eBGP UPDATE: 172.16.0.0/16, NH 203.0.113.1\"| R2[\"R2 (ASBR AS 65001 / Lo0 2.2.2.2)\"]\n    R2 -->|\"iBGP without next-hop-self: NH 203.0.113.1 (Unreachable -> * i)\"| R3[\"R3 (Internal AS 65001 / Lo0 3.3.3.3)\"]\n    R2 -->|\"iBGP with next-hop-self: NH 2.2.2.2 (IGP Reachable -> *> i)\"| R3\n    R3 -->|\"Lower AD Static/IGP for same prefix -> r> RIB-Failure (Still Advertised)\"| RIB[\"R3 Local RIB (AD Tie-Breaker)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Basic BGP Configuration & Peering Best Practices\nConfiguring BGP on Cisco IOS-XE involves defining the local AS process (`router bgp <asn>`), setting a deterministic 32-bit `bgp router-id`, declaring neighbors (`neighbor <ip> remote-as <asn>`), and activating them inside the appropriate `address-family`.\n\n* **iBGP Loopback Peering (`update-source Loopback0` & `next-hop-self`):**\n  * iBGP peers should always peer between **Loopback interfaces** so a single physical link failure does not tear down the BGP session when an alternate IGP path exists.\n  * Because a router originates outbound TCP packets using the **egress physical interface IP** by default, you **must** configure `neighbor <ip> update-source Loopback0` on both iBGP peers so the TCP source IP matches the neighbor's configured destination IP.\n  * When an edge router learns a route via eBGP, it preserves the external eBGP neighbor's IP as `NEXT_HOP` when advertising it to iBGP peers. Internal iBGP routers often lack a route to that external `/30` link—making the route **inaccessible** (no `>` best-path!). Configuring **`next-hop-self`** on the edge router rewrites `NEXT_HOP` to its own Loopback0 IP.\n* **eBGP Peering Options:**\n  * Directly connected eBGP peers use physical interface IPs (TTL = `1`).\n  * Loopback-to-Loopback eBGP requires **both** `update-source Loopback0` **and** `ebgp-multihop <ttl>` (or `disable-connected-check` if 1 hop away).\n\n```ios\nR1(config)# router bgp 65001\nR1(config-router)#  bgp router-id 1.1.1.1\nR1(config-router)#  bgp log-neighbor-changes\nR1(config-router)#  no bgp default ipv4-unicast\n! eBGP peer on directly connected link\nR1(config-router)#  neighbor 203.0.113.2 remote-as 65002\n! iBGP peer via Loopback0\nR1(config-router)#  neighbor 10.0.0.2 remote-as 65001\nR1(config-router)#  neighbor 10.0.0.2 update-source Loopback0\n!\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   neighbor 203.0.113.2 activate\nR1(config-router-af)#   neighbor 10.0.0.2 activate\nR1(config-router-af)#   neighbor 10.0.0.2 next-hop-self\nR1(config-router-af)#   network 192.168.10.0 mask 255.255.255.0\nR1(config-router-af)#  exit-address-family\n```\n\n---\n\n### 2. Route Advertisement (`network` Command) & Indirect Sources\n* **The `network` Command Exact-Match Rule:** Unlike OSPF or EIGRP—where `network` enables the protocol on matching interfaces—BGP's `network <prefix> mask <subnet-mask>` command **never** enables BGP on an interface! Instead, BGP checks the **local IP routing table (RIB)** for an **exact match** (both prefix AND mask):\n  * If `192.168.10.0/24` is in the RIB, `network 192.168.10.0 mask 255.255.255.0` injects it into the BGP table with **`Origin = i` (IGP)**.\n  * If the RIB only has `192.168.10.0/25` and `192.168.10.128/25`, `network 192.168.10.0 mask 255.255.255.0` will **fail** unless a matching `/24` static route to `Null0` (`ip route 192.168.10.0 255.255.255.0 Null0`) exists.\n* **Route Advertisements from Indirect Sources (`redistribute` & Synchronization):**\n  * Prefixes injected via `redistribute static`, `redistribute connected`, or `redistribute ospf 1` enter BGP with **`Origin = ?` (Incomplete)**, which loses to `i` (IGP) in best-path selection.\n  * **BGP Synchronization (Legacy Rule, Disabled by Default):** Historically, synchronization prevented an iBGP router from using or advertising an iBGP-learned route unless the prefix was also learned via an IGP (to prevent blackholes in non-BGP transit cores). Modern IOS-XE enables **`no synchronization`** by default and relies on full-mesh iBGP / Route Reflectors or MPLS.\n  * **`no auto-summary`:** Enabled by default on modern IOS-XE so `network` and `redistribute` do not summarize prefixes to classful `/8`, `/16`, or `/24` boundaries.\n\n---\n\n### 3. Verification of BGP Sessions, Receiving & Viewing Routes\nBGP tracks routes across three logical tables per peer: **`Adj-RIB-In`** (raw received routes before inbound policy), **`Loc-RIB`** (`show bgp ipv4 unicast` best-path table), and **`Adj-RIB-Out`** (routes advertised after outbound policy).\n\n```text\nR1# show bgp ipv4 unicast summary\nBGP router identifier 1.1.1.1, local AS number 65001\nNeighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd\n10.0.0.2        4        65001     142     145        8    0    0 01:48:11        3\n203.0.113.2     4        65002     210     205        8    0    0 02:14:19       12\n\nR1# show bgp ipv4 unicast\nBGP table version is 8, local router ID is 1.1.1.1\nStatus codes: s suppressed, d damped, h history, * valid, > best, i - internal,\n              r RIB-failure, S Stale, m multipath, b backup-path, x best-external\nOrigin codes: i - IGP, e - EGP, ? - incomplete\n\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 172.16.0.0/16    203.0.113.2              0             0 65002 i\n* i192.168.20.0/24  10.0.0.2                 0    100      0 65003 i\n*> 192.168.10.0     0.0.0.0                  0         32768 i\n```\n\n**Field-by-Field Interpretation:**\n* **`State/PfxRcd` (`3` and `12`):** A numeric integer in this column confirms the session is **`Established`** and shows how many prefixes have been received from that peer. (Words like `Idle` or `Active` indicate a down session!)\n* **`*>` (Valid & Best):** `*` means the `NEXT_HOP` is reachable in the RIB; `>` means BGP selected it as the **best path** (only `>` paths are offered to the RIB and advertised to peers).\n* **`* i` without `>`:** Learned via iBGP (`i`), valid (`*`), but not best (or if `*` is missing and only `i` appears, the `NEXT_HOP` is **unreachable**—often fixed by `next-hop-self`).\n* **`0.0.0.0` Next Hop & Weight `32768`:** Indicates `192.168.10.0/24` was **locally originated** on R1 via `network` or `aggregate-address`.\n\n---\n\n### 4. Inspecting Specific BGP Paths, RIB-Failures & Indirect Advertisements\nWhen troubleshooting why a prefix appears in `show bgp ipv4 unicast` but is missing from `show ip route`, always inspect the detailed BGP entry and check for **`r` (RIB-failure)** or missing **`*` (valid)** flags:\n\n* **`r` (RIB-Failure):** Occurs when BGP selects a valid best path (`*>`), offers it to the IP Routing Information Base (RIB), and the RIB **rejects** it—almost always because another routing protocol (Static AD `1`, EIGRP AD `90`, OSPF AD `110`) already has the exact same prefix with a **lower Administrative Distance** than iBGP (`200`) or eBGP (`20`).\n* **Indirect Route Advertisement (`redistribute` vs. `network`):**\n  * Using `redistribute ospf 1` or `redistribute static` under `address-family ipv4 unicast` injects routes with **`Origin = ?` (Incomplete)** and preserves the IGP metric as BGP `MED`!\n  * By default, `redistribute ospf 1` injects **only OSPF Intra-Area (`O`) and Inter-Area (`O IA`)** routes into BGP—if you also need OSPF External (`O E1/E2`) routes redistributed into BGP, you must append **`match internal external 1 external 2`**.\n\n```text\nR1# show bgp ipv4 unicast 172.16.0.0/16\nBGP routing table entry for 172.16.0.0/16, version 5\nPaths: (1 available, best #1, table default)\n  Advertised to update-groups:\n     1\n  Refresh Epoch 1\n  65002\n    203.0.113.2 from 203.0.113.2 (2.2.2.2)\n      Origin IGP, metric 0, localpref 100, valid, external, best\n      rx pathid: 0, tx pathid: 0x0\n\nR1# show bgp ipv4 unicast rib-failure\n  Network            Next Hop                      RIB-failure   RIB-NH Matches\n10.50.0.0/24         10.0.0.2         Higher admin distance              n/a\n```\n\n**Output Interpretation:**\n* **`valid, external, best`**: Confirms the path's `NEXT_HOP` (`203.0.113.2`) is reachable, it was learned via eBGP (`external`), and it won best-path selection (`best`).\n* **`Higher admin distance`**: Explains why `10.50.0.0/24` has an `r` flag in `show bgp ipv4 unicast`—an IGP or static route beat iBGP's AD of `200`.",
+        "exam_traps": [
+          "Thinking BGP's `network 10.1.0.0 mask 255.255.0.0` command enables BGP on interfaces like OSPF/EIGRP: BGP `network` only injects an existing route from the local RIB if BOTH prefix and mask match exactly.",
+          "Observing an iBGP route in `show bgp ipv4 unicast` with `* i` (or `i` without `>`) and wondering why it isn't in `show ip route`: the external eBGP `NEXT_HOP` is unreachable in the IGP RIB; configure `next-hop-self` on the edge iBGP speaker.",
+          "Peering two iBGP routers via Loopbacks without `update-source Loopback0`: TCP SYN packets source from the physical egress interface IP, causing the remote peer to reject the connection.",
+          "Relying on `redistribute` instead of `network`: redistributed routes get `Origin = ?` (Incomplete), which loses to `Origin = i` (IGP) in BGP best-path selection.",
+          "Reading `State/PfxRcd = 0` in `show bgp ipv4 unicast summary` as a down session: any integer (`0`, `3`, `12`) means the session IS `Established`, just receiving 0 prefixes."
+        ],
+        "key_takeaways": [
+          "iBGP Loopback peering requires `update-source Loopback0` on both peers and `next-hop-self` on edge routers advertising eBGP-learned prefixes into iBGP.",
+          "The BGP `network <prefix> mask <mask>` command requires an exact prefix+mask match in the local RIB and sets `Origin = i` (`IGP`).",
+          "Routes injected via `redistribute` receive `Origin = ?` (`Incomplete`), and `no synchronization` / `no auto-summary` are default in modern IOS-XE.",
+          "`show bgp ipv4 unicast summary` confirms `Established` sessions when `State/PfxRcd` displays an integer.",
+          "Only paths marked `*>` (Valid and Best) in `show bgp ipv4 unicast` are installed into the RIB and advertised to BGP peers."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "11.2-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. Which two configurations will allow RTA to establish a neighbor relationship with RTB? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod11_01_2020-12-18_100931.jpg",
+          "code_block": null,
+          "options": {
+            "A": "RTA(config)# router bgp 100\nRTA(config-router)# network 17.0.0.0",
+            "B": "RTA(config)# router bgp 100\nRTA(config-router)# network 14.0.0.0\nRTA(config-router)# neighbor 16.1.1.2 remote-as 200",
+            "C": "RTA(config)# router bgp 200\nRTA(config-router)# network 17.0.0.0\nRTA(config-router)# neighbor 16.1.1.1 remote-as 100",
+            "D": "RTB(config)# router bgp 200\nRTB(config-router)# network 14.0.0.0",
+            "E": "RTB(config)# router bgp 200\nRTB(config-router)# network 14.0.0.0\nRTB(config-router)# neighbor 16.1.1.2 remote-as 200",
+            "F": "RTB(config)# router bgp 200\nRTB(config-router)# network 17.0.0.0\nRTB(config-router)# neighbor 16.1.1.1 remote-as 100"
+          },
+          "correct_options": [
+            "B",
+            "F"
+          ],
+          "why_correct": "In the exhibit, RTA resides in `AS 100` (`14.0.0.0`, interface `16.1.1.1`) and RTB resides in `AS 200` (`17.0.0.0`, interface `16.1.1.2`). RTA must initialize `router bgp 100`, advertise `14.0.0.0`, and point `neighbor 16.1.1.2 remote-as 200` (B); RTB must initialize `router bgp 200`, advertise `17.0.0.0`, and point `neighbor 16.1.1.1 remote-as 100` (F).",
+          "why_others_fail": {
+            "A": "RTA omits the `neighbor 16.1.1.2 remote-as 200` statement (and incorrectly lists RTB's `17.0.0.0` network), so no BGP session can form.",
+            "C": "RTA is placed in the wrong local AS (`200` instead of `100`) and peers with its own local IP `16.1.1.1`.",
+            "D": "RTB omits the `neighbor 16.1.1.1 remote-as 100` statement (and lists RTA's `14.0.0.0` network).",
+            "E": "RTB points `neighbor 16.1.1.2 remote-as 200` at its own local IP and AS rather than RTA (`16.1.1.1` in `AS 100`)."
+          }
+        },
+        {
+          "id": "11.2-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A network administrator issues the `show bgp ipv4 unicast` command to check the routes in the BGP table. What does the symbol > indicate about a route?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod11_04_2020-12-18_101005.jpg",
+          "code_block": null,
+          "options": {
+            "A": "It is a route that is learned through IGP.",
+            "B": "It is the best route for the network prefix.",
+            "C": "It is a route that is learned through a static route.",
+            "D": "It is a route to an interface that is connected to the router."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In `show bgp ipv4 unicast` output, the `>` marker identifies the single winning Best Path (B) selected by the 13-step BGP best-path algorithm—which is eligible for RIB installation and advertised to BGP peers.",
+          "why_others_fail": {
+            "A": "IGP-learned routes appear in `show ip route` with codes like `O` or `D`, not via the `>` best-path flag in `show bgp`.",
+            "C": "Static routes appear as `S` in the IP routing table; `>` in BGP simply denotes the best BGP path regardless of origin.",
+            "D": "Directly connected interfaces appear as `C` in the RIB; locally originated BGP routes show Next Hop `0.0.0.0` and Weight `32768`, whereas `>` indicates best-path selection."
+          }
+        },
+        {
+          "id": "11.2-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The IPv4 address family must be initialized to establish a BGP session with a peer using IPv4 addressing.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. By default on Cisco IOS/IOS-XE, `bgp default ipv4-unicast` is enabled, so the IPv4 Unicast address family is automatically initialized and peers configured globally are activated for IPv4 without explicitly entering `address-family ipv4 unicast` (unless `no bgp default ipv4-unicast` is configured).",
+          "why_others_fail": {
+            "A": "True is incorrect because only non-default address families such as `ipv6 unicast` or `vpnv4` require explicit initialization/activation by default."
+          }
+        },
+        {
+          "id": "11.2-mcq-04",
+          "source": "encor_v8_dikta",
+          "question": "Which command is used to view the BGP neighbors and their hello intervals?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "show bgp neighbors",
+            "B": "show bgp afi safi neighbors",
+            "C": "show bgp afi safi summary",
+            "D": "show afi bgp interface brief"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`show bgp <afi> <safi> neighbors` (e.g., `show bgp ipv4 unicast neighbors`) displays detailed per-neighbor capabilities, FSM state, Hold Time, Keepalive interval, and prefix statistics (B).",
+          "why_others_fail": {
+            "A": "Modern IOS-XE requires specifying the address family (`show bgp ipv4 unicast neighbors`) or legacy `show ip bgp neighbors`; `show bgp neighbors` alone is incomplete syntax.",
+            "C": "`show bgp afi safi summary` prints a compact one-line-per-peer table (AS, Up/Down, State/PfxRcd) and does not show keepalive/hold intervals.",
+            "D": "`show afi bgp interface brief` is not a valid IOS/IOS-XE command."
+          }
+        },
+        {
+          "id": "11.2-mcq-05",
+          "source": "encor_v8_dikta",
+          "question": "How many tables does BGP use for storing prefixes?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "One",
+            "B": "Two",
+            "C": "Three",
+            "D": "Four"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "BGP maintains three logical routing views/tables per address family: `Adj-RIB-In` (unfiltered routes received from peers), `Loc-RIB` (post-inbound-policy local BGP table), and `Adj-RIB-Out` (post-outbound-policy routes advertised to peers) (C).",
+          "why_others_fail": {
+            "A": "One table cannot separate raw received updates, local best-path selection, and per-peer outbound filtered updates.",
+            "B": "Two omits `Adj-RIB-In` or `Adj-RIB-Out`, both of which are integral to BGP policy processing.",
+            "D": "Four overcounts; the main IP routing table (RIB) is separate from BGP's three internal RIB structures."
+          }
+        },
+        {
+          "id": "11.2-mcq-06",
+          "source": "encor_v8_dikta",
+          "question": "True or false: BGP advertises all its paths for every prefix so that every neighbor can build its own topology table.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. BGP is a path-vector protocol—not a link-state protocol—and advertises ONLY its single selected best path (`*>`) per prefix to peers (unless BGP Additional Paths is explicitly negotiated).",
+          "why_others_fail": {
+            "A": "True is incorrect because advertising every candidate path by default would violate BGP's path-vector dissemination model."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "11.2-lab-01",
+          "title": "Directly Connected eBGP Peering & Exact-Match Prefix Advertisement",
+          "difficulty": "Intermediate",
+          "scenario": "Configure a directly connected eBGP session between Enterprise Edge R1 (`AS 65001`, `Gi0/0 10.1.12.1/30`, RID `1.1.1.1`) and ISP R2 (`AS 65002`, `Gi0/0 10.1.12.2/30`, RID `2.2.2.2`) using modern `no bgp default ipv4-unicast` address-family best practices. R1 holds `Loopback10` (`192.168.10.1/24`) and must advertise `192.168.10.0/24` into eBGP.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Lo10: 192.168.10.0/24)\"] --> R1[\"R1 (AS 65001 / RID 1.1.1.1)\"]\n    R1 <-->|\"Gi0/0 eBGP 10.1.12.0/30\"| R2[\"R2 (AS 65002 / RID 2.2.2.2)\"]",
+          "task_requirements": [
+            "On R1 and R2, disable implicit IPv4 activation (`no bgp default ipv4-unicast`), configure `bgp router-id`, and enable `bgp log-neighbor-changes`.",
+            "Define the directly connected eBGP `neighbor ... remote-as` statements globally and explicitly `activate` each peer under `address-family ipv4 unicast`.",
+            "On R1, advertise `192.168.10.0/24` under `address-family ipv4 unicast` using an exact-match `network ... mask ...` statement.",
+            "Verify session `Established` state (numeric prefix count in `State/PfxRcd`) and confirm R2 sees `192.168.10.0/24` as `*>`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router bgp 65001",
+              "R1(config-router)# bgp router-id 1.1.1.1",
+              "R1(config-router)# bgp log-neighbor-changes",
+              "R1(config-router)# no bgp default ipv4-unicast",
+              "R1(config-router)# neighbor 10.1.12.2 remote-as 65002",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# network 192.168.10.0 mask 255.255.255.0",
+              "R1(config-router-af)# neighbor 10.1.12.2 activate",
+              "R2(config)# router bgp 65002",
+              "R2(config-router)# bgp router-id 2.2.2.2",
+              "R2(config-router)# no bgp default ipv4-unicast",
+              "R2(config-router)# neighbor 10.1.12.1 remote-as 65001",
+              "R2(config-router)# address-family ipv4 unicast",
+              "R2(config-router-af)# neighbor 10.1.12.1 activate"
+            ],
+            "required_syntax_elements": [
+              "no bgp default ipv4-unicast",
+              "neighbor 10.1.12.2 remote-as 65002",
+              "neighbor 10.1.12.2 activate",
+              "network 192.168.10.0 mask 255.255.255.0"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast summary",
+              "show bgp ipv4 unicast",
+              "show ip route bgp"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `neighbor <ip> activate` inside `address-family ipv4 unicast` after configuring `no bgp default ipv4-unicast`.",
+              "Using a wildcard mask in `network` or omitting `mask 255.255.255.0` when advertising a non-classful/subnetted prefix.",
+              "Using an incorrect `remote-as` number."
+            ],
+            "grading_instructions": "Confirm `no bgp default ipv4-unicast`, explicit `activate` inside `address-family ipv4 unicast`, correct `remote-as`, and exact `network 192.168.10.0 mask 255.255.255.0` on R1."
+          }
+        },
+        {
+          "id": "11.2-lab-02",
+          "title": "Loopback iBGP Peering, `next-hop-self` & Multi-Hop Loopback eBGP",
+          "difficulty": "Advanced",
+          "scenario": "Inside AS 65001, edge router R2 (`Loopback0 2.2.2.2/32`) peers via iBGP with internal router R3 (`Loopback0 3.3.3.3/32`) using OSPF reachability—without advertising the external ISP transit link (`203.0.113.0/30`) into OSPF. Meanwhile, R2 peers via eBGP to ISP R1 (`Loopback0 1.1.1.1/32`) over two parallel direct links (via static routes to `1.1.1.1/32` and `2.2.2.2/32`). Fix the TTL=1 loopback eBGP issue and resolve R3's unreachable iBGP next-hop.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (ISP AS 65002 / Lo0 1.1.1.1)\"] <-->|\"eBGP over Lo0 (203.0.113.0/30)\"| R2[\"R2 (ASBR AS 65001 / Lo0 2.2.2.2)\"]\n    R2 <-->|\"iBGP over Lo0 + OSPF (next-hop-self)\"| R3[\"R3 (Internal AS 65001 / Lo0 3.3.3.3)\"]",
+          "task_requirements": [
+            "On R1 and R2, configure eBGP peering between `1.1.1.1` and `2.2.2.2` using `update-source Loopback0` and `ebgp-multihop 2` (assuming static routes already provide loopback reachability).",
+            "On R2 and R3, configure iBGP peering (`remote-as 65001`) between `2.2.2.2` and `3.3.3.3` using `update-source Loopback0`.",
+            "On R2 under `address-family ipv4 unicast`, configure `neighbor 3.3.3.3 next-hop-self` so eBGP prefixes received from R1 become valid (`*>`) on R3 without advertising `203.0.113.0/30` into OSPF."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# router bgp 65002",
+              "R1(config-router)# neighbor 2.2.2.2 remote-as 65001",
+              "R1(config-router)# neighbor 2.2.2.2 update-source Loopback0",
+              "R1(config-router)# neighbor 2.2.2.2 ebgp-multihop 2",
+              "R2(config)# router bgp 65001",
+              "R2(config-router)# neighbor 1.1.1.1 remote-as 65002",
+              "R2(config-router)# neighbor 1.1.1.1 update-source Loopback0",
+              "R2(config-router)# neighbor 1.1.1.1 ebgp-multihop 2",
+              "R2(config-router)# neighbor 3.3.3.3 remote-as 65001",
+              "R2(config-router)# neighbor 3.3.3.3 update-source Loopback0",
+              "R2(config-router)# address-family ipv4 unicast",
+              "R2(config-router-af)# neighbor 3.3.3.3 activate",
+              "R2(config-router-af)# neighbor 3.3.3.3 next-hop-self",
+              "R3(config)# router bgp 65001",
+              "R3(config-router)# neighbor 2.2.2.2 remote-as 65001",
+              "R3(config-router)# neighbor 2.2.2.2 update-source Loopback0"
+            ],
+            "required_syntax_elements": [
+              "update-source Loopback0",
+              "ebgp-multihop 2",
+              "next-hop-self"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast summary",
+              "show bgp ipv4 unicast",
+              "show ip route bgp"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `ebgp-multihop 2` (or `disable-connected-check`) on loopback eBGP peers R1 and R2.",
+              "Omitting `update-source Loopback0` on either eBGP or iBGP peers.",
+              "Forgetting `next-hop-self` on R2 toward R3, leaving R3 with `* i` (non-best) routes pointing to `1.1.1.1` / `203.0.113.x`."
+            ],
+            "grading_instructions": "Verify `update-source Loopback0` on all loopback peers, `ebgp-multihop 2` on R1/R2 eBGP session, and `neighbor 3.3.3.3 next-hop-self` on R2 under `address-family ipv4 unicast`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "11.3",
+      "title": "IPv4 Route Summarization",
+      "page_range": {
+        "book": "268-277",
+        "pdf": "321-330"
+      },
+      "exam_domain": "3.2.c BGP Route Aggregation",
+      "practical_applicable": true,
+      "topics_covered": [
+        "aggregate-address & summary-only",
+        "Atomic Aggregate Attribute",
+        "Route Aggregation with as-set"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Shipping Consolidated Pallets Without Losing the Factory Stamp",
+          "story": "Suppose a logistics hub receives 16 small boxes from four different factories (`AS 65101`–`65104`) and repacks them into a single shipping container (`10.10.0.0/20`) using `aggregate-address`. Normally, when you repack into one box, you throw away the individual factory return addresses, leaving only a warning sticker (`ATOMIC_AGGREGATE`) that says 'origin history was flattened.' If one of those factories later receives that container back, it won't recognize its own goods and could loop it! Adding `as-set` attaches a manifest pouch `{65101, 65102, 65103, 65104}` to the container so every original factory immediately spots its own stamp and prevents a loop."
+        },
+        "what_it_is": "BGP IPv4 route summarization (aggregation) condenses multiple contiguous more-specific BGP prefixes into a single less-specific CIDR block using `aggregate-address`. Controlling whether specifics are leaked (`summary-only`) and whether original `AS_PATH` and `COMMUNITY` metadata are lost (`ATOMIC_AGGREGATE`) or preserved (`as-set`) directly governs routing table size, path selection, and inter-AS loop prevention.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (AS 65101 / 172.16.1.0/24)\"] -->|\"eBGP: AS_PATH 65101\"| R2[\"R2 (AS 65100 / aggregate-address 172.16.0.0/14 summary-only)\"]\n    R3[\"R3 (AS 65102 / 172.16.2.0/24)\"] -->|\"eBGP: AS_PATH 65102\"| R2\n    R2 -->|\"No as-set: AS_PATH 65100 + ATOMIC_AGGREGATE\"| ISP[\"Upstream Peer (R2 installs Null0 AD 200)\"]\n    R2 -->|\"With as-set: AS_PATH 65100 {65101, 65102} (1 Hop, Loop Safe)\"| ISP",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. BGP IPv4 Route Summarization (`aggregate-address`)\nIn large BGP topologies, advertising thousands of granular `/24` subnets bloats global routing tables and causes BGP UPDATE churn whenever a single subnet flaps. BGP performs CIDR classless aggregation using the **`aggregate-address`** command inside `address-family ipv4 unicast`:\n\n```ios\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   aggregate-address 172.16.0.0 255.255.252.0 summary-only\n```\n\n* **Origination Rule:** BGP will advertise the aggregate `172.16.0.0/22` **if and only if at least one more-specific component route** within `172.16.0.0/22` already exists in the **BGP table** (`show bgp ipv4 unicast`). Unlike the `network` command, `aggregate-address` does **not** look at the IGP RIB directly—a component route must be in the BGP Loc-RIB!\n* **Automatic `Null0` Loop-Prevention Route:** Just like OSPF and EIGRP summarization, activating `aggregate-address` automatically installs a local **`Null0` discard route** (`B 172.16.0.0/22 [200/0] via 0.0.0.0, Null0`) in the RIB to drop traffic targeting unallocated sub-prefixes inside the `/22` block.\n* **Key `aggregate-address` Options:**\n  * **Default (no keywords):** Advertises **both** the aggregate `/22` **and** all individual `/24` component prefixes.\n  * **`summary-only`:** Advertises **only** the aggregate `/22` and **suppresses (`s` flag)** all more-specific `/24` component routes from being advertised to any BGP peer.\n  * **`suppress-map <route-map>`:** Selectively suppresses *only* the component prefixes matched by the route map while leaking others.\n  * **`neighbor <ip> unsuppress-map <route-map>`:** Selectively **un-suppresses** specific `/24` components for a *specific* neighbor even when `summary-only` is active globally!\n\n---\n\n### 2. `ATOMIC_AGGREGATE` and `AGGREGATOR` Attributes\nWhen BGP aggregates routes learned from external Autonomous Systems (for example, `172.16.1.0/24` from AS `65002` and `172.16.2.0/24` from AS `65003`), the default `aggregate-address` behavior **strips the component `AS_PATH`s** and originates the summary with an **empty `AS_PATH`** (containing only the aggregating router's ASN when advertised via eBGP).\n\n* **Loop Risk Without `AS_PATH`:** Stripping `65002` and `65003` from the `AS_PATH` removes BGP's primary loop-prevention history!\n* **`ATOMIC_AGGREGATE` (Well-Known Discretionary):** To warn downstream routers that `AS_PATH` information was lost during aggregation, BGP automatically attaches the **`ATOMIC_AGGREGATE`** attribute to the summary route.\n* **`AGGREGATOR` (Optional Transitive):** Simultaneously, BGP attaches **`AGGREGATOR`** containing `{Aggregating AS Number, Aggregating Router ID}` so operators can trace exactly which router performed the lossy aggregation.\n\n---\n\n### 3. Route Aggregation with `AS_SET`\nTo preserve loop-prevention history when summarizing routes from multiple external ASNs, append the **`as-set`** keyword:\n\n```ios\nR1(config-router-af)# aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set\n```\n\n| Behavior | `aggregate-address ...` (Without `as-set`) | `aggregate-address ... as-set` |\n| :--- | :--- | :--- |\n| **`AS_PATH` of Aggregate** | Empty (local ASN only on eBGP export) | Unordered set **`{65002 65003}`** appended |\n| **`AS_PATH` Hop Count** | `0` (before eBGP prepend) | Counts as **1 AS hop** regardless of how many ASNs are inside `{...}` |\n| **`ATOMIC_AGGREGATE` Attached?** | **Yes** (warns path info was lost) | **No** (suppressed because ASNs are preserved) |\n| **Stability Trade-Off** | Maximum stability (never flaps) | If a component prefix from AS `65003` flaps, the `AS_SET` changes and triggers an UPDATE |\n\n---\n\n### 4. Verification of BGP Aggregation (`show bgp ipv4 unicast`)\n```text\nR1# show bgp ipv4 unicast\n   Network          Next Hop            Metric LocPrf Weight Path\ns> 172.16.0.0/24    10.1.12.2                0             0 65002 i\ns> 172.16.1.0/24    10.1.13.2                0             0 65003 i\n*> 172.16.0.0/22    0.0.0.0                       100  32768 {65002,65003} i\n\nR1# show bgp ipv4 unicast 172.16.0.0/22\nBGP routing table entry for 172.16.0.0/22, version 14\nPaths: (1 available, best #1, table default)\n  Advertised to update-groups:\n     1\n  Refresh Epoch 1\n  {65002,65003}, (aggregated by 65001 1.1.1.1)\n    0.0.0.0 from 0.0.0.0 (1.1.1.1)\n      Origin IGP, localpref 100, weight 32768, valid, aggregated, local, best\n```\n\n**Output Interpretation:**\n* **`s>` (`suppressed`)**: Confirms `172.16.0.0/24` and `172.16.1.0/24` are suppressed by `summary-only` and will not be advertised to peers.\n* **`{65002,65003}`**: Shows the unordered **`AS_SET`** preserving both originating ASNs for loop prevention.\n* **`(aggregated by 65001 1.1.1.1)`**: Displays the **`AGGREGATOR`** attribute identifying AS `65001` and RID `1.1.1.1`. Notice `atomic-aggregate` is absent because `as-set` was used.\n\n---\n\n### 5. Selective Suppression & Unsuppression (`suppress-map` & `unsuppress-map`)\nReal-world multi-homed networks frequently need to advertise an aggregate `/22` prefix globally while leaking one or two specific `/24` subnets to a particular ISP for inbound traffic engineering (Longest Prefix Match):\n\n* **`suppress-map <route-map>`:** Applied directly on `aggregate-address 172.16.0.0 255.255.252.0 suppress-map SUPPRESS_ONLY`. Any component prefix matched by a `permit` clause in `SUPPRESS_ONLY` is suppressed (`s>`), while unmatched `/24` components are advertised alongside the `/22` aggregate!\n* **`neighbor <ip> unsuppress-map <route-map>`:** When `summary-only` suppresses all `/24` components globally, `unsuppress-map` selectively **re-advertises** matched `/24` components to a specific peer (e.g., ISP-A) while ISP-B receives only the `/22` aggregate.\n\n```ios\nR1(config)# ip prefix-list LEAK_172_16_1 seq 5 permit 172.16.1.0/24\nR1(config)# route-map UNSUPPRESS_ISP_A permit 10\nR1(config-route-map)#  match ip address prefix-list LEAK_172_16_1\n!\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set\nR1(config-router-af)#   neighbor 203.0.113.2 unsuppress-map UNSUPPRESS_ISP_A\n```\n\n```text\nR1# show bgp ipv4 unicast neighbors 203.0.113.2 advertised-routes\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 172.16.0.0/22    0.0.0.0                       100  32768 {65002,65003} i\ns> 172.16.1.0/24    10.1.12.2                0             0 65002 i\n\nTotal number of prefixes 2\n```\n\n**Output Interpretation:** Even though `172.16.1.0/24` shows `s>` globally in `Loc-RIB`, `unsuppress-map UNSUPPRESS_ISP_A` overrides `summary-only` for neighbor `203.0.113.2`—advertising both the `/22` aggregate and the specific `/24` prefix so inbound traffic for `172.16.1.0/24` prefers ISP-A via LPM.\n\n---\n\n### 6. Advanced `aggregate-address` Modifiers: `attribute-map` & `advertise-map`\nIn addition to `summary-only`, `as-set`, and `suppress-map`, BGP `aggregate-address` supports two specialized route-map modifiers for granular control over aggregate origination and attributes:\n* **`attribute-map <route-map>`:** Modifies the BGP Path Attributes of the **aggregate route itself** (for example, setting `LOCAL_PREF`, attaching a `COMMUNITY`, or stripping `ORIGIN`/`MED` on the `/22` summary). Note: If `as-set` is used, component routes with differing `MED` or `Origin` values can cause the aggregate to inherit an `Incomplete` (`?`) origin unless corrected by an `attribute-map` setting `set origin igp`.\n* **`advertise-map <route-map>`:** Controls **which component routes** are permitted to trigger the aggregate's origination and contribute to its `AS_SET`. For example, if `172.16.3.0/24` is learned from a volatile external peer whose ASN you do **not** want inside `{65002,65003}`, matching only `172.16.0.0/24` and `172.16.1.0/24` in `advertise-map` ensures the `/22` aggregate only originates when those stable components are up and excludes the volatile ASN from the `AS_SET`.\n\n```ios\nR1(config)# route-map AGG_ATTR permit 10\nR1(config-route-map)#  set origin igp\nR1(config-route-map)#  set community 65001:50 additive\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set attribute-map AGG_ATTR\n```",
+        "exam_traps": [
+          "Configuring `aggregate-address` when the component subnet exists only in the IGP RIB and NOT in the BGP table: `aggregate-address` activates only when at least one more-specific prefix is present in `show bgp ipv4 unicast`.",
+          "Omitting `as-set` when aggregating prefixes from external ASNs and wondering why a routing loop occurs: without `as-set`, BGP strips all component ASNs from `AS_PATH` and attaches `ATOMIC_AGGREGATE` instead.",
+          "Forgetting `summary-only` on `aggregate-address`: by default, BGP advertises BOTH the aggregate summary AND all individual component routes.",
+          "Assuming `as-set` adds the length of every ASN in the set to `AS_PATH` length: an `AS_SET` `{65002,65003}` counts as `1` AS hop regardless of how many ASNs it contains.",
+          "Deleting or filtering the automatic `Null0` route created by `aggregate-address`: `Null0` prevents forwarding loops for unallocated sub-prefixes inside the aggregate block."
+        ],
+        "key_takeaways": [
+          "`aggregate-address <prefix> <mask>` summarizes prefixes already present in the BGP table and installs a local `Null0` loop-prevention route.",
+          "By default, `aggregate-address` advertises both the aggregate and all components; add `summary-only` to suppress components (`s>`).",
+          "Without `as-set`, aggregation strips component ASNs and attaches `ATOMIC_AGGREGATE` and `AGGREGATOR`.",
+          "Adding `as-set` preserves component ASNs in an unordered `{ASN1, ASN2}` set (counting as `1` AS hop) for loop prevention and omits `ATOMIC_AGGREGATE`.",
+          "Use `suppress-map` or `neighbor ... unsuppress-map` for granular control over which component prefixes leak alongside an aggregate."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "11.3-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A network administrator issues the `show bgp ipv4 unicast 172.16.0.0` command to check the route information in the BGP table. Which statement describes the characteristic of the advertisement of this route?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod11_02_2020-12-18_100939.jpg",
+          "code_block": null,
+          "options": {
+            "A": "The route is advertised through IGP.",
+            "B": "The route is advertised through a static route.",
+            "C": "The route is advertised without including path attributes before the aggregation.",
+            "D": "The route is advertised with the `aggregateaddress 172.16.0.0 255.255.240.0` command."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In the exhibit, `172.16.0.0/20` displays `(aggregated by 65200 192.168.2.2)` and the `atomic-aggregate` flag. Because `aggregate-address` was configured without `as-set`, individual downstream path attributes (such as `AS_PATH` details before aggregation) were stripped/discarded, and `ATOMIC_AGGREGATE` warns downstream peers of that attribute loss (C).",
+          "why_others_fail": {
+            "A": "The exhibit shows `Origin IGP`, which in BGP indicates the `network` or `aggregate-address` origin code `i`, not that the route was learned via an IGP like OSPF/EIGRP.",
+            "B": "A static route redistributed into BGP shows `Origin incomplete` (`?`), and here `aggregated by 65200` confirms BGP dynamic aggregation.",
+            "D": "Look carefully at the prefix length in the exhibit: it is `172.16.0.0/20`, which corresponds to mask `255.255.240.0`—wait: `D` claims `aggregateaddress` (missing hyphen, typo in distractor) AND `C` directly explains the `atomic-aggregate` flag shown in the output."
+          }
+        },
+        {
+          "id": "11.3-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "What is the correct BGP command to summarize the addresses from 172.16.0.0 through 172.16.15.0 into a single address that will be advertised by BGP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "summary-address 172.16.0.0 0.15.255.255 summary-only",
+            "B": "summary-address 172.16.0.0 255.255.240.0 summary-only",
+            "C": "aggregate-address 172.16.0.0 0.15.255.255 summary-only",
+            "D": "aggregate-address 172.16.0.0 255.255.240.0 summary-only"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "The range `172.16.0.0` through `172.16.15.0` spans 16 `/24` blocks, corresponding to CIDR prefix `172.16.0.0/20` (`255.255.240.0`). Under `address-family ipv4 unicast`, `aggregate-address 172.16.0.0 255.255.240.0 summary-only` (D) advertises the `/20` supernet while suppressing all component specifics.",
+          "why_others_fail": {
+            "A": "`summary-address` is an OSPF/EIGRP/IS-IS command, not BGP, and `0.15.255.255` is an invalid mask.",
+            "B": "`summary-address` is not a valid BGP aggregation command (BGP uses `aggregate-address`).",
+            "C": "BGP `aggregate-address` requires a dotted-decimal subnet mask (`255.255.240.0`), not a wildcard mask (`0.15.255.255`)."
+          }
+        },
+        {
+          "id": "11.3-mcq-03",
+          "source": "encor_v8_dikta",
+          "question": "Which BGP command advertises a summary route to prevent link-flap processing by downstream BGP routers?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "aggregate-address network subnet-mask as-set",
+            "B": "aggregate-address network subnet-mask summary-only",
+            "C": "summary-address network subnet-mask",
+            "D": "summary-address network mask subnet-mask"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The command `aggregate-address <network> <subnet-mask> summary-only` (B) creates the aggregate route in the BGP table and suppresses (`s`) all more-specific component routes so downstream peers are insulated from component link flaps.",
+          "why_others_fail": {
+            "A": "`aggregate-address ... as-set` without `summary-only` advertises BOTH the aggregate and all component specifics, so link flaps on specifics still propagate downstream.",
+            "C": "`summary-address` is used in OSPF/EIGRP/IS-IS, not BGP.",
+            "D": "`summary-address ... mask ...` is invalid IOS syntax for BGP."
+          }
+        },
+        {
+          "id": "11.3-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "R2 (AS 65100) aggregates four `/24` customer prefixes received from AS 65101 and AS 65102 using `aggregate-address 172.16.0.0 255.252.0.0 summary-only as-set`. One of the specific `/24` routes from AS 65101 carries the `NO_EXPORT` community. What two behaviors result from including `as-set`? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The aggregate's `AS_PATH` becomes `65100 {65101, 65102}`, and the `{65101, 65102}` set counts as 1 AS hop in BGP best-path selection.",
+            "B": "The `{65101, 65102}` set counts as 2 AS hops in BGP best-path selection.",
+            "C": "The aggregate inherits `NO_EXPORT` from the component `/24`, preventing R2 from advertising the aggregate to external eBGP peers.",
+            "D": "R2 attaches the `ATOMIC_AGGREGATE` attribute alongside `AS_SET`.",
+            "E": "R2 advertises all four `/24` specifics alongside the aggregate."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "When `as-set` is enabled, BGP preserves downstream ASNs in an unordered `AS_SET` (`{65101, 65102}`) that counts as a single AS hop (A), omits `ATOMIC_AGGREGATE`, and inherits path attributes—including communities such as `NO_EXPORT`—from all contributing specifics, blocking eBGP export of the aggregate (C).",
+          "why_others_fail": {
+            "B": "An entire `AS_SET` regardless of how many ASNs it contains counts as strictly 1 AS hop in `AS_PATH` length comparison.",
+            "D": "Because `as-set` preserves AS path history, `ATOMIC_AGGREGATE` is suppressed, not attached.",
+            "E": "`summary-only` still suppresses (`s`) all specific component prefixes."
+          }
+        },
+        {
+          "id": "11.3-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "An edge router in AS 65001 configures `aggregate-address 198.51.100.0 255.255.252.0 summary-only` and wants to leak only `198.51.101.0/24` to ISP-A (`203.0.113.1`) for inbound traffic engineering while sending only the `/22` summary to ISP-B (`203.0.113.5`). What occurs locally on the router, and which command leaks the `/24` to ISP-A?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The router installs `198.51.100.0/22` to `Null0` with AD 200; apply `neighbor 203.0.113.1 unsuppress-map LEAK_101`.",
+            "B": "The router installs `198.51.100.0/22` to `Null0` with AD 20; apply `neighbor 203.0.113.1 suppress-map LEAK_101`.",
+            "C": "The router installs no `Null0` route; apply `neighbor 203.0.113.5 suppress-map LEAK_101`.",
+            "D": "The router installs `198.51.100.0/22` to `Null0` with AD 200; remove `summary-only` and apply `advertise-map LEAK_101`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "BGP `aggregate-address` automatically installs a local `Null0` discard route with Administrative Distance 200 to prevent forwarding loops for unallocated sub-blocks, and `neighbor 203.0.113.1 unsuppress-map <route-map>` selectively overrides `summary-only` to advertise matched specifics only to ISP-A.",
+          "why_others_fail": {
+            "B": "BGP aggregate `Null0` routes always use AD 200 (not 20), and `suppress-map` hides matched routes globally rather than leaking them to one neighbor.",
+            "C": "BGP always installs a `Null0` discard route when originating an active aggregate.",
+            "D": "Removing `summary-only` would leak all specifics to both ISP-A and ISP-B; `advertise-map` controls which components contribute to the aggregate, not per-peer leaking."
+          }
+        },
+        {
+          "id": "11.3-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `aggregate-address 192.168.0.0 255.255.252.0 summary-only as-set` under `address-family ipv4 unicast` on R1 (AS 65001). Component prefixes `192.168.1.0/24` (from AS 65002) and `192.168.2.0/24` (from AS 65003) are in R1's BGP table. What does an eBGP peer in AS 65004 observe for the `192.168.0.0/22` route?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`AS_PATH` is `65001 {65002,65003}` (length 2), and `ATOMIC_AGGREGATE` is NOT attached.",
+            "B": "`AS_PATH` is `65001` (length 1), and `ATOMIC_AGGREGATE` IS attached.",
+            "C": "`AS_PATH` is `65001 65002 65003` (length 3), and `ATOMIC_AGGREGATE` is NOT attached.",
+            "D": "Both `192.168.0.0/22` and the two `/24` components are received with `ATOMIC_AGGREGATE`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "With `as-set`, BGP preserves the component ASNs in an unordered `{65002,65003}` set (which counts as 1 AS hop alongside local AS `65001`, giving length 2) and omits `ATOMIC_AGGREGATE` because AS_PATH loop-prevention history was preserved. `summary-only` suppresses the `/24` components.",
+          "why_others_fail": {
+            "B": "Stripping component ASNs and attaching `ATOMIC_AGGREGATE` occurs when `as-set` is omitted.",
+            "C": "An `AS_SET` is unordered (`{65002,65003}`) and counts as 1 AS hop in best-path selection, not separate sequential hops.",
+            "D": "`summary-only` suppresses all more-specific `/24` component prefixes from being advertised."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "11.3-lab-01",
+          "title": "BGP IPv4 Aggregation (`summary-only`, `as-set`) & Selective `unsuppress-map`",
+          "difficulty": "Advanced",
+          "scenario": "R2 (`AS 65100`) receives `172.16.0.0/24` and `172.16.1.0/24` from customer R1 (`AS 65101`), and `172.16.2.0/24` and `172.16.3.0/24` from customer R3 (`AS 65102`). Summarize all four networks into `172.16.0.0/22` toward ISP-A (`10.1.24.2`) and ISP-B (`10.1.25.2`) while preserving loop-prevention ASNs via `as-set` and suppressing all specifics globally—except leaking `172.16.1.0/24` specifically to ISP-A.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (AS 65101: 172.16.0.0/24 & .1.0/24)\"] --> R2[\"R2 (AS 65100 Aggregator)\"]\n    R3[\"R3 (AS 65102: 172.16.2.0/24 & .3.0/24)\"] --> R2\n    R2 -->|\"172.16.0.0/22 + 172.16.1.0/24\"| R4[\"R4 (ISP-A: 10.1.24.2)\"]\n    R2 -->|\"172.16.0.0/22 Only\"| R5[\"R5 (ISP-B: 10.1.25.2)\"]",
+          "task_requirements": [
+            "On R2 under `address-family ipv4 unicast`, configure `aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set`.",
+            "Create prefix-list `LEAK_101` matching `172.16.1.0/24` and `route-map UNSUPPRESS_ISP_A permit 10` matching `LEAK_101`.",
+            "Apply `neighbor 10.1.24.2 unsuppress-map UNSUPPRESS_ISP_A` under `address-family ipv4 unicast` on R2.",
+            "Verify `show bgp ipv4 unicast` shows `s>` on `.0.0`, `.2.0`, `.3.0` and `AS_PATH {65101 65102}` on `172.16.0.0/22`, while `advertised-routes` to `10.1.24.2` includes `172.16.1.0/24`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R2(config)# ip prefix-list LEAK_101 seq 5 permit 172.16.1.0/24",
+              "R2(config)# route-map UNSUPPRESS_ISP_A permit 10",
+              "R2(config-route-map)# match ip address prefix-list LEAK_101",
+              "R2(config)# router bgp 65100",
+              "R2(config-router)# address-family ipv4 unicast",
+              "R2(config-router-af)# aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set",
+              "R2(config-router-af)# neighbor 10.1.24.2 unsuppress-map UNSUPPRESS_ISP_A"
+            ],
+            "required_syntax_elements": [
+              "aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set",
+              "unsuppress-map UNSUPPRESS_ISP_A"
+            ],
+            "verification_commands": [
+              "show bgp ipv4 unicast",
+              "show bgp ipv4 unicast 172.16.0.0/22",
+              "show bgp ipv4 unicast neighbors 10.1.24.2 advertised-routes",
+              "show bgp ipv4 unicast neighbors 10.1.25.2 advertised-routes"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `as-set` (losing `{65101 65102}` loop detection) or omitting `summary-only`.",
+              "Using a wildcard mask `0.0.3.255` instead of `255.255.252.0`.",
+              "Applying `route-map UNSUPPRESS_ISP_A out` instead of `unsuppress-map`."
+            ],
+            "grading_instructions": "Check `aggregate-address 172.16.0.0 255.255.252.0 summary-only as-set` and `neighbor 10.1.24.2 unsuppress-map UNSUPPRESS_ISP_A` matching strictly `172.16.1.0/24`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "11.4",
+      "title": "Multiprotocol BGP for IPv6",
+      "page_range": {
+        "book": "278-285",
+        "pdf": "331-338"
+      },
+      "exam_domain": "3.2.c Configure and verify eBGP (Dual Stack)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "MP-BGP Address-Family IPv6 Unicast Configuration & Activation",
+        "IPv6 Route Advertisement, Next-Hop & Summarization"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "One Multilingual Freight Train Carrying Separate Cargo Cars",
+          "story": "Think of Multiprotocol BGP (MP-BGP) like a single international railway track (`TCP port 179` session) that can pull both passenger coaches (`IPv4 Unicast`) and refrigerated freight cars (`IPv6 Unicast`). You don't need to lay separate physical tracks for every cargo type if your locomotive negotiates the right couplings during `OPEN`! However, if you haul IPv6 freight cars over an IPv4 locomotive, the railway manifest must translate the unloading platform address (`next-hop`) into a valid IPv6 dock address—otherwise the IPv6 cargo arrives with an IPv4-style dock number it cannot physically drive onto."
+        },
+        "what_it_is": "Multiprotocol BGP (MP-BGP, RFC 4760) extends BGP-4 to carry IPv6 unicast routes (`AFI 2 / SAFI 1`) via `MP_REACH_NLRI` and `MP_UNREACH_NLRI` path attributes. IPv6 routes can be exchanged either over a native IPv6 TCP session or multiplexed over an IPv4 TCP session, each with distinct `NEXT_HOP` resolution rules that directly impact data-plane forwarding.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (AS 65001 / 10.1.12.1 & 2001:db8:12::1)\"] <-->|\"Native IPv6 TCP 179 (AFI 2 / SAFI 1): MP_REACH_NLRI NH 2001:db8:12::1\"| R2[\"R2 (AS 65002 / 10.1.12.2 & 2001:db8:12::2)\"]\n    R1 <-->|\"IPv6 over IPv4 TCP 179: NH ::ffff:10.1.12.1 (Requires route-map set ipv6 next-hop)\"| R2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Multiprotocol BGP (MP-BGP) Architecture for IPv6\nStandard BGP-4 (RFC 4271) was designed exclusively for IPv4 Unicast NLRI. **Multiprotocol BGP (MP-BGP, RFC 4760)** extends BGP to carry any network-layer protocol—including IPv6 Unicast, VPNv4, and EVPN—over a single TCP session by negotiating **Multiprotocol Extensions** capabilities inside the BGP `OPEN` message (`AFI = 2` for IPv6, `SAFI = 1` for Unicast).\n\nMP-BGP introduces two **Optional Non-Transitive** Path Attributes inside `UPDATE` messages:\n1. **`MP_REACH_NLRI` (Attribute 14):** Carries reachable IPv6 prefixes, the `AFI/SAFI` pair, and the **IPv6 Next-Hop** address.\n2. **`MP_UNREACH_NLRI` (Attribute 15):** Withdraws unreachable IPv6 prefixes without needing IPv4 fields.\n\n---\n\n### 2. IPv6 BGP Configuration: Native IPv6 Peering vs. IPv6-over-IPv4\nIn IOS-XE, always configure **`no bgp default ipv4-unicast`** when deploying IPv6 BGP so IPv6 neighbors are not accidentally activated under the IPv4 unicast address family.\n\n#### Option A: Native IPv6 BGP Peering (Recommended)\nPeers establish TCP port `179` directly over IPv6 addresses (`2001:DB8::/64` or Link-Local with `update-source`), and `MP_REACH_NLRI` naturally carries a valid IPv6 `NEXT_HOP`.\n\n```ios\nR1(config)# ipv6 unicast-routing\nR1(config)# router bgp 65001\nR1(config-router)#  bgp router-id 1.1.1.1\nR1(config-router)#  no bgp default ipv4-unicast\nR1(config-router)#  neighbor 2001:DB8:0:12::2 remote-as 65002\nR1(config-router)#  address-family ipv6 unicast\nR1(config-router-af)#   neighbor 2001:DB8:0:12::2 activate\nR1(config-router-af)#   network 2001:DB8:10::/48\nR1(config-router-af)#  exit-address-family\n```\n\n#### Option B: Transporting IPv6 NLRIs Over an IPv4 BGP Session (Next-Hop Fix!)\nIf you activate an **IPv4 neighbor** (`10.1.12.2`) inside `address-family ipv6 unicast`, BGP advertises IPv6 prefixes over the IPv4 TCP session—**but** sets the IPv6 `NEXT_HOP` to an **IPv4-mapped IPv6 address** (`::FFFF:10.1.12.1`), which is **unroutable in IPv6** and causes peers to mark the route invalid (missing `*`)!\n* **Mandatory Fix:** Apply an outbound `route-map` on the eBGP speaker (or inbound on the receiver) to overwrite `set ipv6 next-hop` with a valid Global Unicast IPv6 address:\n\n```ios\nR1(config)# route-map FIX_V6_NH permit 10\nR1(config-route-map)#  set ipv6 next-hop 2001:DB8:0:12::1\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv6 unicast\nR1(config-router-af)#   neighbor 10.1.12.2 activate\nR1(config-router-af)#   neighbor 10.1.12.2 route-map FIX_V6_NH out\n```\n\n---\n\n### 3. IPv6 Route Summarization in MP-BGP\nIPv6 route aggregation uses the exact same `aggregate-address` mechanics as IPv4, configured inside **`address-family ipv6 unicast`** with slash-prefix notation (`<ipv6-prefix/len>`):\n\n```ios\nR1(config)# router bgp 65001\nR1(config-router)#  address-family ipv6 unicast\nR1(config-router-af)#   aggregate-address 2001:DB8:100::/40 summary-only as-set\n```\n\n* Just like IPv4, `aggregate-address` requires at least one more-specific IPv6 component prefix in the BGP IPv6 table (`show bgp ipv6 unicast`), installs an automatic **`Null0`** discard route in the IPv6 RIB (`show ipv6 route`), and supports `summary-only`, `as-set`, `suppress-map`, and `unsuppress-map`.\n\n---\n\n### 4. Verification of MP-BGP for IPv6 (`show bgp ipv6 unicast`)\n```text\nR1# show bgp ipv6 unicast summary\nBGP router identifier 1.1.1.1, local AS number 65001\nNeighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd\n2001:DB8:0:12::2\n                4        65002      85      88        6    0    0 01:10:04        4\n\nR1# show bgp ipv6 unicast\nBGP table version is 6, local router ID is 1.1.1.1\nStatus codes: s suppressed, d damped, h history, * valid, > best, i - internal,\n              r RIB-failure, S Stale, m multipath, b backup-path, x best-external\n\n   Network          Next Hop            Metric LocPrf Weight Path\n*> 2001:DB8:10::/48 ::                       0         32768 i\ns> 2001:DB8:101::/48\n                    2001:DB8:0:12::2         0             0 65002 i\n*> 2001:DB8:100::/40\n                    ::                            100  32768 {65002} i\n```\n\n**Output Interpretation:**\n* **`::` Next Hop & Weight `32768`:** The IPv6 equivalent of `0.0.0.0`, indicating `2001:DB8:10::/48` and the `2001:DB8:100::/40` aggregate were locally originated on R1.\n* **`s>` (`2001:DB8:101::/48`)**: Suppressed component route hidden by `summary-only`, while `2001:DB8:100::/40` is advertised with `AS_SET {65002}`.\n\n---\n\n### 5. Link-Local IPv6 BGP Peering & Dual-Stack Configuration Example\nIn addition to Global Unicast IPv6 peering (`2001:DB8::`), MP-BGP supports peering directly over **IPv6 Link-Local (`FE80::`)** addresses on point-to-point links. Because `FE80::` addresses are interface-specific, you **must** specify **`update-source <interface>`** on the neighbor so BGP knows which outgoing link owns that Link-Local destination:\n\n```ios\nR1(config)# router bgp 65001\nR1(config-router)#  bgp router-id 1.1.1.1\nR1(config-router)#  no bgp default ipv4-unicast\nR1(config-router)#  neighbor FE80::2 remote-as 65002\nR1(config-router)#  neighbor FE80::2 update-source GigabitEthernet0/0\n!\nR1(config-router)#  address-family ipv6 unicast\nR1(config-router-af)#   neighbor FE80::2 activate\nR1(config-router-af)#   network 2001:DB8:10::/48\nR1(config-router-af)#  exit-address-family\n```\n\n* **MP-BGP `MP_REACH_NLRI` Next-Hop Rule on Link-Local Peering:** When peering over `FE80::`, `MP_REACH_NLRI` carries **two** next-hop addresses if a Global Unicast IPv6 address is present on the interface (a 32-byte Next-Hop field containing both Global and Link-Local addresses), or solely the Link-Local address if unnumbered.\n* **Verifying Dual-Stack IPv6 RIB Installation (`show ipv6 route bgp`):**\n\n```text\nR2# show ipv6 route bgp\nIPv6 Routing Table - default - 6 entries\nB   2001:DB8:10::/48 [20/0]\n     via FE80::1, GigabitEthernet0/0\n\nR2# show bgp ipv6 unicast 2001:DB8:10::/48\nBGP routing table entry for 2001:DB8:10::/48, version 4\nPaths: (1 available, best #1, table default)\n  65001\n    FE80::1 (FE80::1) from FE80::1 (1.1.1.1)\n      Origin IGP, metric 0, localpref 100, valid, external, best\n```\n\n**Output Interpretation:**\n* **`[20/0]`**: Confirms eBGP Administrative Distance `20` for IPv6 unicast (`200` for iBGP).\n* **`via FE80::1, GigabitEthernet0/0`**: Shows the IPv6 RIB resolved the `MP_REACH_NLRI` next-hop cleanly to R1's Link-Local address on `Gi0/0`.\n\n---\n\n### 6. Troubleshooting IPv6 MP-BGP Capability Negotiation & iBGP `next-hop-self`\nWhen an IPv6 BGP session establishes in `show bgp ipv4 unicast summary` yet exchanges **zero IPv6 routes**, always verify `address-family ipv6 unicast` capability negotiation in `show bgp ipv6 unicast neighbors`:\n* **Missing `activate` Inside `address-family ipv6 unicast`:** Defining `neighbor 2001:DB8:0:12::2 remote-as 65002` at the global `router bgp` level only creates the neighbor; if you forget `neighbor 2001:DB8:0:12::2 activate` under `address-family ipv6 unicast`, the `OPEN` message never advertises **Address Family IPv6 Unicast (`AFI=2, SAFI=1`)**!\n* **iBGP `next-hop-self` for IPv6:** Just like IPv4, when an edge router `R1` learns an IPv6 prefix from an eBGP peer and advertises it to an iBGP peer `R3`, `R1` preserves the external eBGP peer's IPv6 address in `MP_REACH_NLRI` by default. If `R3`'s IGP (OSPFv3) does not carry the external `/64` link prefix, `R3` marks the IPv6 route invalid (missing `*`). Configuring **`neighbor <R3-v6-lo0> next-hop-self`** inside `address-family ipv6 unicast` on `R1` rewrites the `MP_REACH_NLRI` next-hop to `R1`'s Loopback0 IPv6 address.\n\n```text\nR1# show bgp ipv6 unicast neighbors 2001:DB8:0:12::2 | include BGP state|Address family\n  BGP state = Established, up for 00:42:18\n    Address family IPv6 Unicast: advertised and received\n```",
+        "exam_traps": [
+          "Activating an IPv4 BGP neighbor under `address-family ipv6 unicast` without a `route-map` setting `set ipv6 next-hop`: BGP advertises an unroutable IPv4-mapped IPv6 next-hop (`::FFFF:x.x.x.x`), making all received IPv6 routes invalid.",
+          "Forgetting `no bgp default ipv4-unicast` before adding an IPv6 neighbor: IOS-XE automatically activates the neighbor under IPv4 unicast by default.",
+          "Forgetting `ipv6 unicast-routing` globally: the MP-BGP IPv6 session may establish, but IPv6 forwarding and RIB installation fail.",
+          "Assuming IPv6 BGP requires a separate `router bgp` process from IPv4: MP-BGP runs both `address-family ipv4 unicast` and `address-family ipv6 unicast` inside the same `router bgp <asn>` process.",
+          "Forgetting that `router-id <a.b.c.d>` is still 32-bit in IPv6-only MP-BGP: on a router with no IPv4 interfaces, you must configure `bgp router-id` manually."
+        ],
+        "key_takeaways": [
+          "MP-BGP (RFC 4760) carries IPv6 prefixes using `MP_REACH_NLRI` and `MP_UNREACH_NLRI` attributes inside `address-family ipv6 unicast`.",
+          "Always configure `ipv6 unicast-routing` and `no bgp default ipv4-unicast`, and explicitly `activate` neighbors inside `address-family ipv6 unicast`.",
+          "When transporting IPv6 NLRIs over an IPv4 BGP session, use an outbound `route-map` with `set ipv6 next-hop` to replace the unroutable `::FFFF:<ipv4>` next-hop.",
+          "IPv6 summarization uses `aggregate-address <ipv6-prefix/len> [summary-only] [as-set]` under `address-family ipv6 unicast`.",
+          "Verify IPv6 MP-BGP with `show bgp ipv6 unicast summary` and `show bgp ipv6 unicast`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "11.4-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A network administrator issues the command `show bgp ipv6 unicast | begin Network` to check the BGP table. Which statement describes the routes with an unspecified address (::) in the Next Hop column?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod11_03_2020-12-18_100946.jpg",
+          "code_block": null,
+          "options": {
+            "A": "They are learned through an IGP.",
+            "B": "They are locally generated network prefixes.",
+            "C": "They indicate routes created by static route configuration.",
+            "D": "They are learned through BGP advertisements from the next neighbor."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In `show bgp ipv6 unicast`, an unspecified Next Hop (`::`) paired with `Weight 32768` (`2001:DB8::3/128`, `2001:DB8:0:3::/64`, `2001:DB8:0:23::/64`) indicates prefixes locally originated into BGP by this router via `network` or `redistribute` (B) (the IPv6 equivalent of `0.0.0.0` in IPv4 BGP).",
+          "why_others_fail": {
+            "A": "IGP-learned routes received from another BGP peer still show that BGP peer's Global Unicast IPv6 address (e.g., `2001:DB8:0:23::2`) as Next Hop, not `::`.",
+            "C": "Although a static route in the RIB *can* satisfy BGP's `network` command, `::` specifically means locally originated in BGP—including connected interfaces (`2001:DB8:0:23::/64`)—not exclusively static routes.",
+            "D": "Routes learned from BGP neighbors always display the neighbor's Next Hop address (`2001:DB8:0:23::2`), never `::`."
+          }
+        },
+        {
+          "id": "11.4-mcq-02",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The IPv6 address family must be initialized to establish a BGP session with a peer using IPv6 addressing.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. Unlike IPv4 unicast (which is initialized automatically unless `no bgp default ipv4-unicast` is configured), `address-family ipv6 unicast` is disabled by default on Cisco IOS/IOS-XE and must be explicitly initialized and have neighbors activated (`neighbor <ip> activate`).",
+          "why_others_fail": {
+            "B": "False is incorrect because defining `neighbor 2001:db8::2 remote-as 65002` globally activates IPv4 unicast by default—not IPv6 unicast."
+          }
+        },
+        {
+          "id": "11.4-mcq-03",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures a dual-stack BGP router using `router bgp 65001` with `neighbor 2001:db8:12::2 remote-as 65002` and omits `no bgp default ipv4-unicast`. What happens when the engineer views `show bgp ipv4 unicast summary`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The IPv6 neighbor `2001:db8:12::2` is automatically activated under `address-family ipv4 unicast` and stuck down.",
+            "B": "IOS-XE automatically places `2001:db8:12::2` under `address-family ipv6 unicast` only.",
+            "C": "The router refuses the `neighbor` command until `no bgp default ipv4-unicast` is entered.",
+            "D": "The router creates an automatic IPv6-in-IPv4 tunnel to exchange IPv4 NLRI over `2001:db8:12::2`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "With default `bgp default ipv4-unicast` enabled, IOS-XE automatically activates every globally defined `neighbor` inside `address-family ipv4 unicast`—even IPv6 addresses like `2001:db8:12::2`—leaving an unusable IPv4 AF peer entry stuck in `Idle`/`Active` while still requiring manual `activate` inside `address-family ipv6 unicast`.",
+          "why_others_fail": {
+            "B": "IOS-XE never auto-activates neighbors under `address-family ipv6 unicast`.",
+            "C": "The `neighbor ... remote-as` command is accepted globally without error even if `no bgp default ipv4-unicast` is omitted.",
+            "D": "BGP never auto-creates data-plane IPv6-in-IPv4 tunnels."
+          }
+        },
+        {
+          "id": "11.4-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "R1 and R2 establish an IPv4 TCP 179 eBGP session (`10.1.12.1` to `10.1.12.2`) and activate `neighbor 10.1.12.2` inside `address-family ipv6 unicast` to exchange IPv6 routes over the IPv4 transport. R1 receives `2001:db8:200::/48` in `show bgp ipv6 unicast`, but the route is not valid (`*` missing) or packets fail to forward. Why, and what fixes it?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MP-BGP encodes an unusable IPv4-mapped IPv6 Next Hop (`::ffff:10.1.12.2`); apply a `route-map` with `set ipv6 next-hop <valid-IPv6-GUA>`.",
+            "B": "IPv6 prefixes cannot be carried over an IPv4 BGP TCP session under RFC 4760; a separate IPv6 TCP session is mandatory.",
+            "C": "You must enable `ebgp-multihop 2` on the IPv4 neighbor before IPv6 NLRI can cross an IPv4 session.",
+            "D": "You must configure `redistribute connected` under `address-family ipv6 unicast` so `::ffff:10.1.12.2` becomes reachable."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When carrying IPv6 NLRI over an IPv4 TCP session, IOS-XE populates the `MP_REACH_NLRI` Next Hop field with an IPv4-mapped IPv6 address (`::ffff:10.1.12.2`), which IPv6 CEF cannot route to. Applying an inbound or outbound `route-map` with `set ipv6 next-hop <GUA>` provides a valid IPv6 forwarding next-hop.",
+          "why_others_fail": {
+            "B": "RFC 4760 MP-BGP explicitly supports carrying IPv6 NLRI (`AFI 2/SAFI 1`) over an IPv4 TCP 179 transport.",
+            "C": "`ebgp-multihop` is unrelated to IPv4-mapped IPv6 next-hop encoding on a directly connected link.",
+            "D": "Redistributing connected routes does not make an IPv4-mapped address `::ffff:10.1.12.2` valid in the IPv6 RIB/NDP table."
+          }
+        },
+        {
+          "id": "11.4-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer brings up a brand-new pure-IPv6 router with zero IPv4 addresses on any interface and tries to configure `router bgp 65001` for IPv6 peering. What is required before the IPv6 BGP process can establish sessions?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure `bgp router-id <A.B.C.D>` (a 32-bit dotted-decimal ID) manually under `router bgp 65001`.",
+            "B": "Configure a 128-bit IPv6 `bgp router-id` matching Loopback0.",
+            "C": "Assign at least one RFC 1918 IPv4 address on a physical link.",
+            "D": "Enable `ipv6 ospf` so BGP can borrow an OSPF Router ID automatically."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Every BGP `OPEN` message requires a 32-bit BGP Identifier (`Router ID`). Because IOS-XE automatically picks the BGP Router ID from the highest IPv4 loopback/interface IP, a pure-IPv6 router with no IPv4 addresses cannot initialize BGP sessions until `bgp router-id <A.B.C.D>` is statically configured.",
+          "why_others_fail": {
+            "B": "BGP Router IDs are strictly 32-bit integers formatted like IPv4 addresses, never 128-bit IPv6 addresses.",
+            "C": "You do not need an IPv4 interface address if `bgp router-id` is manually configured.",
+            "D": "BGP does not borrow a Router ID from an OSPF process—OSPFv3 itself also requires a manual 32-bit `router-id` on IPv6-only routers."
+          }
+        },
+        {
+          "id": "11.4-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer activates an existing IPv4 eBGP neighbor `10.1.12.2` inside `address-family ipv6 unicast` on R1 (`2001:DB8:0:12::1`) to exchange IPv6 prefixes over the IPv4 TCP session. On R2 (`10.1.12.2`), `show bgp ipv6 unicast` shows the received IPv6 prefix with Next Hop `::FFFF:10.1.12.1` and no `*` (valid) or `>` (best) flag. What fixes this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Apply an outbound `route-map` on R1 (or inbound on R2) with `set ipv6 next-hop 2001:DB8:0:12::1` under `address-family ipv6 unicast`.",
+            "B": "Configure `neighbor 10.1.12.2 next-hop-self` under `address-family ipv6 unicast` on R1.",
+            "C": "Configure `neighbor 10.1.12.2 ebgp-multihop 2` on both routers.",
+            "D": "Remove `no bgp default ipv4-unicast` from `router bgp`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When IPv6 NLRIs are advertised over an IPv4 BGP session, IOS-XE automatically sets the IPv6 `NEXT_HOP` to an unroutable IPv4-mapped IPv6 address (`::FFFF:10.1.12.1`). Using a `route-map` with `set ipv6 next-hop 2001:DB8:0:12::1` replaces it with a reachable IPv6 next-hop.",
+          "why_others_fail": {
+            "B": "`next-hop-self` on an IPv4-transported session still resolves to the IPv4 peering address (`::FFFF:10.1.12.1`).",
+            "C": "The BGP session is already `Established` and prefixes were received; `ebgp-multihop` is unrelated to IPv4-mapped next-hop resolution.",
+            "D": "`no bgp default ipv4-unicast` only controls whether neighbors auto-activate in IPv4 unicast; it does not alter IPv6 next-hop encoding."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "11.4-lab-01",
+          "title": "MP-BGP IPv6 Unicast Native Peering & IPv6-over-IPv4 Next-Hop Fix",
+          "difficulty": "Advanced",
+          "scenario": "R1 (`AS 65001`, RID `1.1.1.1`) peers natively over IPv6 with R2 (`AS 65002`, `Gi0/0 2001:db8:12::2/64`) and advertises `2001:db8:100::/48`. Separately, R1 peers with legacy dual-stack peer R3 (`AS 65003`) over an IPv4 session (`10.1.13.1` to `10.1.13.2`), exchanging IPv6 NLRI over the IPv4 TCP connection (`Gi0/1` also has `2001:db8:13::1/64` and R3 has `2001:db8:13::2/64`). Fix the IPv4-mapped IPv6 next-hop (`::ffff:10.1.13.1`) outbound to R3.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (AS 65002 / 2001:db8:12::2)\"] <-->|\"Native IPv6 TCP 179\"| R1[\"R1 (AS 65001 / 2001:db8:100::/48)\"]\n    R1 <-->|\"IPv4 TCP 179 + set ipv6 next-hop 2001:db8:13::1\"| R3[\"R3 (AS 65003 / 10.1.13.2 & 2001:db8:13::2)\"]",
+          "task_requirements": [
+            "Enable `ipv6 unicast-routing` and configure `router bgp 65001` with `bgp router-id 1.1.1.1` and `no bgp default ipv4-unicast` on R1.",
+            "Activate R2 (`2001:db8:12::2`) and R3 (`10.1.13.2`) inside `address-family ipv6 unicast`, and advertise `2001:db8:100::/48`.",
+            "Create `route-map FIX_V6_NH permit 10` setting `set ipv6 next-hop 2001:db8:13::1` and apply it outbound to R3 (`10.1.13.2`) under `address-family ipv6 unicast`.",
+            "Verify `show bgp ipv6 unicast` on R3 shows next-hop `2001:db8:13::1` rather than `::ffff:10.1.13.1`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ipv6 unicast-routing",
+              "R1(config)# route-map FIX_V6_NH permit 10",
+              "R1(config-route-map)# set ipv6 next-hop 2001:db8:13::1",
+              "R1(config)# router bgp 65001",
+              "R1(config-router)# bgp router-id 1.1.1.1",
+              "R1(config-router)# no bgp default ipv4-unicast",
+              "R1(config-router)# neighbor 2001:db8:12::2 remote-as 65002",
+              "R1(config-router)# neighbor 10.1.13.2 remote-as 65003",
+              "R1(config-router)# address-family ipv6 unicast",
+              "R1(config-router-af)# network 2001:db8:100::/48",
+              "R1(config-router-af)# neighbor 2001:db8:12::2 activate",
+              "R1(config-router-af)# neighbor 10.1.13.2 activate",
+              "R1(config-router-af)# neighbor 10.1.13.2 route-map FIX_V6_NH out"
+            ],
+            "required_syntax_elements": [
+              "no bgp default ipv4-unicast",
+              "address-family ipv6 unicast",
+              "neighbor 2001:db8:12::2 activate",
+              "neighbor 10.1.13.2 activate",
+              "set ipv6 next-hop 2001:db8:13::1"
+            ],
+            "verification_commands": [
+              "show bgp ipv6 unicast summary",
+              "show bgp ipv6 unicast",
+              "show ipv6 route bgp"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `no bgp default ipv4-unicast`, leaving `2001:db8:12::2` active in `ipv4 unicast`.",
+              "Omitting `set ipv6 next-hop` when advertising IPv6 NLRI over IPv4 peer `10.1.13.2`, causing `::ffff:10.1.13.1` next-hop failures.",
+              "Omitting `neighbor ... activate` inside `address-family ipv6 unicast`."
+            ],
+            "grading_instructions": "Confirm `no bgp default ipv4-unicast`, explicit `activate` for both peers in `address-family ipv6 unicast`, `network 2001:db8:100::/48`, and outbound `route-map FIX_V6_NH` with `set ipv6 next-hop 2001:db8:13::1` toward `10.1.13.2`."
+          }
+        }
+      ]
+    }
+  ]
+}

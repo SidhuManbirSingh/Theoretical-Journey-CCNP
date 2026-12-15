@@ -1,0 +1,1272 @@
+{
+  "chapter_id": "25",
+  "part": "Part VIII — Security",
+  "title": "Secure Network Access Control",
+  "page_range": {
+    "book": "736-777",
+    "pdf": "789-830"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "5.4 Describe the components of network security design (20% Security)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter15_Network_Security.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "25.1",
+      "title": "Threat Defense & Cisco Security Portfolio",
+      "page_range": {
+        "book": "738-757",
+        "pdf": "791-810"
+      },
+      "exam_domain": "5.4.a Threat defense, 5.4.b Endpoint security, 5.4.c NGFW",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Cisco Talos Threat Intelligence & Attack Continuum (Before/During/After)",
+        "Endpoint Security (AMP for Endpoints, Secure Client/AnyConnect, Umbrella)",
+        "Content & Network Security (WSA, ESA, NGIPS, NGFW/FMC, Stealthwatch/SNA, ISE)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "International Airport Layered Defense & Interpol Intelligence",
+          "story": "Think of an enterprise network like a major international airport. Before a passenger even arrives at the gate, global intelligence agencies (Cisco Talos) update no-fly lists and threat profiles across every checkpoint simultaneously. At the perimeter, baggage scanners and customs officers inspect travelers entering and leaving (NGFW/NGIPS, WSA, and ESA), while individual passengers carry verified boarding passes and health clearances on their devices (Secure Client/AnyConnect, Cisco Umbrella DNS screening, and AMP for Endpoints).\n\nEven after a traveler clears security and enters the terminal, airport surveillance cameras track suspicious behavior in real time—such as someone trying to open restricted staff doors or loitering near baggage claim (Cisco Stealthwatch / Secure Network Analytics analyzing NetFlow). Security is never a single locked front door; it operates Before, During, and After an incident across every terminal, gate, and badge reader (Cisco ISE)."
+        },
+        "what_it_is": "Enterprise threat defense relies on an integrated defense-in-depth architecture rather than isolated point appliances. Cisco organizes its security portfolio around the Attack Continuum—Before, During, and After an attack—powered continuously by Cisco Talos threat intelligence. This architecture spans endpoint protection, DNS-layer security, email/web content inspection, next-generation firewalls, network behavioral analytics, and centralized identity policy.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Secure Endpoint AMP / Secure Client)\"] -->|\"1. DNS Lookup & Posture\"| S1[\"S1 (Access Switch / 802.1X & NetFlow)\"]\n    S1 -->|\"2. Stateful Inspection & Snort NGIPS\"| NGFW[\"NGFW (Firepower Managed by FMC)\"]\n    NGFW -->|\"3. Web/Email & DNS Filtering\"| Umbrella[\"Cisco Umbrella / WSA / ESA (Cloud & Content Edge)\"]\n    Talos[\"Cisco Talos (Global Threat Intelligence: Before / During / After)\"] -.->|\"Real-Time Signatures & IoCs\"| PC1\n    Talos -.->|\"Real-Time Signatures & IoCs\"| NGFW\n    Talos -.->|\"Real-Time Signatures & IoCs\"| Umbrella\n    S1 -->|\"NetFlow / IPFIX & ETA\"| SNA[\"Stealthwatch / SNA (Behavioral Analytics)\"]\n    SNA -->|\"pxGrid Threat Alert\"| ISE[\"Cisco ISE (Policy & pxGrid Broker)\"]\n    ISE -->|\"RADIUS CoA Quarantine\"| S1",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Network Security Design for Threat Defense\nModern enterprise security cannot rely solely on a perimeter firewall. Attackers routinely bypass perimeters via phishing, compromised SaaS credentials, or infected laptops carried inside the campus. Cisco structures defense-in-depth across the **Attack Continuum**:\n- **Before an Attack:** Reduce the attack surface via NAC (ISE), DNS-layer blocking (Umbrella), URL/email filtering (WSA/ESA), and vulnerability posture checks.\n- **During an Attack:** Detect and block exploits in real time using NGFW, NGIPS, AMP/Secure Endpoint, and behavioral NetFlow analytics (Stealthwatch).\n- **After an Attack:** Continuously track file trajectories (**AMP Retrospective Security**), scope blast radius, and automate quarantine/CoA remediation via **ISE + pxGrid**.\n\n### Next-Generation Endpoint Security & Cisco Security Portfolio\nEvery Cisco security technology maps to a distinct visibility or enforcement plane, all fed by **Cisco Talos** threat intelligence:\n\n- **Cisco Talos:** Cisco's elite threat intelligence research organization that continuously analyzes global telemetry to push real-time Snort signatures, DNS/IP blocklists, and malware hashes across every Cisco security product.\n- **Cisco Secure Malware Analytics (Threat Grid):** Cloud or on-premises **dynamic malware sandboxing** and static analysis engine that detonates suspicious files in isolated VMs and scores malicious behaviors.\n- **Cisco Advanced Malware Protection (AMP / Secure Endpoint):** Next-generation endpoint protection (EPP/EDR) providing point-in-time file reputation, **continuous file trajectory**, and **Retrospective Security**—automatically alerting and quarantining a file if a previously \"clean\" hash is later reclassified as malicious by Talos.\n- **Cisco Secure Client (formerly AnyConnect):** Unified endpoint agent delivering IPsec/SSL VPN, **802.1X Network Access Manager (NAM)**, **ISE Posture** compliance checks, **Umbrella** off-VPN roaming DNS protection, and **AMP** integration.\n- **Cisco Umbrella:** Cloud-delivered **DNS-layer security** (first line of defense blocking C2/phishing/malware domains before TCP/IP connections even form), Secure Web Gateway (SWG), Cloud-Delivered Firewall (CDFW), and CASB.\n- **Cisco Secure Web Appliance (WSA):** On-premises/virtual web proxy enforcing security across the Attack Continuum:\n  - *Before:* Acceptable Use Policy (AUP), URL category filtering, HTTPS decryption.\n  - *During:* Application Visibility and Control (AVC), Layer 4 traffic monitor, Talos web reputation, **AMP** & **Threat Grid** file scanning.\n  - *After:* AMP retrospective alerts and web transaction logging.\n- **Cisco Secure Email Appliance (ESA):** Email security gateway protecting against phishing, BEC, spam, graymail, Outbreak Filters, DLP, and malicious attachments (via AMP + Threat Grid).\n- **Cisco Secure IPS (FirePOWER NGIPS):** Dedicated inline Snort-based deep packet inspection engine detecting exploits, lateral movement, and policy violations with contextual awareness.\n- **Cisco Secure Firewall (NGFW / FTD) & Firewall Management Center (FMC):** Combines stateful firewalling, AVC, NGIPS, URL filtering, and AMP into a unified appliance, centrally managed by **FMC** (or cloud-delivered cdFMC).\n- **Cisco Secure Network Analytics (SNA — formerly Stealthwatch Enterprise):** Consumes **Flexible NetFlow**, proxy logs, and ISE pxGrid context to detect **encrypted-traffic malware (ETA)**, DDoS, data exfiltration, and east-west lateral movement inside the campus without decrypting packets.\n- **Cisco Secure Cloud Analytics (formerly Stealthwatch Cloud):** Provides **Public Cloud Monitoring** (ingesting AWS VPC Flow Logs, Azure NSG Flow Logs, GCP flow logs) and **SNA SaaS** behavioral threat detection across multi-cloud workloads.\n- **Cisco Identity Services Engine (ISE):** Centralized policy engine for **AAA (RADIUS/TACACS+)**, **NAC (802.1X/MAB/WebAuth)**, **posture**, **TrustSec SGTs**, and **pxGrid** ecosystem integration (sharing threat/quarantine actions with FMC, SNA, and Catalyst Center).\n\n```ios\n! Example IOS-XE Device Integration with Cisco ISE (RADIUS/pxGrid) & SNA (NetFlow)\naaa new-model\naaa authentication dot1x default group ISE_SERVERS\naaa authorization network default group ISE_SERVERS\naaa accounting dot1x default start-stop group ISE_SERVERS\n\nflow exporter SNA_EXPORTER\n destination 10.50.10.45\n source Loopback0\n transport udp 2055\n export-protocol netflow-v9\n```\n\n```text\nSwitch# show aaa servers\nRADIUS: id 1, priority 1, host 10.50.10.15, auth-port 1812, acct-port 1813\n     State: current UP, duration 14d02h, previous duration 00:00:00\n     Dead: total time 0s, count 0\n```\n\n### Cisco Security Portfolio Mapping\n\n| Product | Primary Plane / Layer | Key Capabilities |\n| :--- | :--- | :--- |\n| **Talos** | Threat Intelligence | Global signatures, blocklists, IOC feeds across all Cisco tools |\n| **Threat Grid** | Dynamic Sandboxing | Detonates unknown files in isolated VMs; behavioral scoring |\n| **AMP (Secure Endpoint)** | Endpoint (EPP/EDR) | File reputation, file trajectory, **Retrospective Security** |\n| **Secure Client (AnyConnect)** | Endpoint Agent | VPN, 802.1X NAM, ISE Posture, Umbrella Roaming |\n| **Umbrella** | Cloud DNS / SWG / CASB | Blocks malicious domains at DNS resolution before connection |\n| **WSA / ESA** | Web / Email Gateways | URL/AVC/HTTPS proxy (WSA); anti-phishing/outbreak/DLP (ESA) |\n| **NGFW / NGIPS + FMC** | Network Perimeter / Inline | Stateful FW + Snort IPS + AVC + AMP managed by FMC |\n| **SNA / Cloud Analytics** | Behavioral NetFlow | Detects lateral movement & encrypted threats via NetFlow/VPC logs |\n| **Cisco ISE** | Identity & Access Policy | 802.1X/MAB/WebAuth, TrustSec SGTs, **pxGrid** quarantine |\n\n### Coordinated Threat Defense via Cisco pxGrid\nThe true power of Cisco's security portfolio lies in **automated cross-product orchestration** over **pxGrid (Platform Exchange Grid)**—an open, scalable publish/subscribe framework hosted by **Cisco ISE**:\n- **Visibility Sharing:** ISE publishes live user identity, device type, posture status, and SGTs over pxGrid to **FMC (FirePOWER)**, **Stealthwatch (SNA)**, and **Catalyst Center**, allowing firewall rules and NetFlow alerts to display real usernames (`CORP\\jdoe`) instead of anonymous IP addresses.\n- **Rapid Threat Containment (RTC):** When **Stealthwatch (SNA)** detects a host scanning internal subnets or **AMP (Secure Endpoint)** detects malware execution, SNA/AMP/FMC can trigger an automated **ANC (Adaptive Network Control)** quarantine action through **ISE pxGrid**. ISE immediately sends a **RADIUS CoA** to the Catalyst access switch or WLC, moving the infected endpoint into a **Quarantine SGT** or **Quarantine dACL** within seconds—stopping lateral movement without manual ticket escalation.\n\n### WSA Before / During / After Attack Summary\n- **Before:** Enforces Acceptable Use Policy (AUP), URL filtering, and HTTPS decryption policies.\n- **During:** Inspects live web objects with **AVC**, **Talos Web Reputation**, **AMP**, and **Threat Grid** sandboxing.\n- **After:** Receives **AMP Retrospective** alerts and correlates web transaction logs for incident response.",
+        "exam_traps": [
+          "Confusing **Cisco Umbrella** with **Cisco WSA**: **Umbrella** operates at the **DNS layer in the cloud** (blocking C2/phishing before a socket opens), whereas **WSA** is an on-prem/virtual **HTTP/HTTPS web proxy** performing deep URL/AVC/AMP inspection.",
+          "Confusing **Cisco Secure Network Analytics (Stealthwatch)** with **NGIPS**: **SNA** is a **passive behavioral NetFlow/flow-log analyzer** (detecting east-west lateral movement and encrypted threats), whereas **NGIPS** performs **inline Snort deep-packet inspection**.",
+          "Forgetting what **AMP Retrospective Security** means: if a file is initially allowed as unknown/clean and **Talos/Threat Grid** later discovers it is malware, AMP retrospectively alerts and quarantines it across all endpoints.",
+          "Reversing **FMC** and **ISE**: **FMC** manages **NGFW/NGIPS (FirePOWER)** policies, whereas **ISE** manages **NAC (802.1X/MAB/WebAuth), AAA, Posture, and TrustSec SGTs**.",
+          "Assuming **Cisco Secure Cloud Analytics** requires hardware sensors in AWS/Azure: it ingests native **cloud flow logs** (VPC Flow Logs, NSG Flow Logs) agentlessly."
+        ],
+        "key_takeaways": [
+          "Cisco's security architecture spans the **Before, During, and After** Attack Continuum, powered by **Cisco Talos** threat intelligence.",
+          "**AMP (Secure Endpoint)** + **Threat Grid** deliver dynamic sandboxing, file trajectory, and **Retrospective Security**.",
+          "**Cisco Umbrella** stops threats at the **DNS layer** before connections are established; **WSA** and **ESA** secure web proxy and email traffic.",
+          "**Cisco Secure Firewall (NGFW)** and **Secure IPS (NGIPS)** are centrally managed by **FMC**.",
+          "**Cisco Secure Network Analytics (Stealthwatch)** and **Secure Cloud Analytics** use **Flexible NetFlow** and cloud flow logs to detect lateral movement and encrypted threats.",
+          "**Cisco ISE** acts as the identity brain—authenticating endpoints and sharing context/quarantine actions via **pxGrid**."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "25.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which Cisco security architectural framework helps design secure solutions for the various places in the network (PINs)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco SAFE",
+            "B": "Cisco DNA",
+            "C": "Cisco ENFV",
+            "D": "Cisco NGFW"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco SAFE is Cisco's security architectural framework designed to build integrated security solutions across specific Places in the Network (PINs) such as campus, branch, data center, edge, cloud, and WAN.",
+          "why_others_fail": {
+            "B": "Cisco DNA (Digital Network Architecture) is Cisco's intent-based networking architecture for campus/branch automation and assurance, not the security PIN framework.",
+            "C": "Cisco ENFV (Enterprise Network Functions Virtualization) is a branch virtualization platform for running VNFs, not a security architecture.",
+            "D": "Cisco NGFW (Next-Generation Firewall) is a firewall product category rather than an end-to-end architectural framework."
+          }
+        },
+        {
+          "id": "25.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which Cisco SAFE secure domain is concerned with the technologies involving access control, VPNs, and encryption?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "secure services",
+            "B": "security intelligence",
+            "C": "threat defense",
+            "D": "compliance"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In the Cisco SAFE framework, the `secure services` domain encompasses technologies that enforce access control, VPNs, and encryption across the network.",
+          "why_others_fail": {
+            "B": "`security intelligence` focuses on threat visibility, telemetry correlation, and Talos intelligence rather than VPNs and encryption enforcement.",
+            "C": "`threat defense` focuses on active detection and blocking of malware, intrusions, and attacks (such as NGIPS/AMP).",
+            "D": "`compliance` addresses regulatory standards, auditing, and policy governance rather than access control and VPNs."
+          }
+        },
+        {
+          "id": "25.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "Which component in the AMP architecture makes the intelligent decisions on whether a file is clean, malicious, or unknown?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AMP Cloud",
+            "B": "Cisco Talos",
+            "C": "AMP Connector",
+            "D": "Cisco Threat Grid"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In the AMP (Advanced Malware Protection) architecture, the AMP Cloud performs real-time file reputation lookups and behavioral analysis to convict files as clean, malicious, or unknown.",
+          "why_others_fail": {
+            "B": "Cisco Talos is the threat-intelligence research organization that feeds signatures and IoCs into the AMP Cloud rather than the per-file cloud verdict engine itself.",
+            "C": "The AMP Connector is the lightweight endpoint/network agent that queries the AMP Cloud and enforces verdicts locally.",
+            "D": "Cisco Threat Grid is the malware sandboxing solution that performs deep dynamic file analysis and feeds results back to AMP."
+          }
+        },
+        {
+          "id": "25.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "According to Gartner, Inc., what are three IPS functions that should be included in a next-generation IPS? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "real-time contextual awareness",
+            "B": "advanced threat protection",
+            "C": "intelligent security automation",
+            "D": "application-level inspection",
+            "E": "stateful firewall protection",
+            "F": "advanced malware protection"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "Gartner defines a next-generation IPS (NGIPS) as adding real-time contextual awareness, advanced threat protection, and intelligent security automation alongside high performance and AVC/URL filtering.",
+          "why_others_fail": {
+            "D": "Application-level inspection (AVC) is part of the broader NGFW/NGIPS capability set, whereas Gartner's three core differentiators listed here are contextual awareness, advanced threat protection, and intelligent security automation.",
+            "E": "Stateful firewall protection is a foundational firewall function, not one of Gartner's three defining NGIPS additions.",
+            "F": "Advanced malware protection is a specific Cisco product/feature name rather than one of Gartner's three generic NGIPS criteria."
+          }
+        },
+        {
+          "id": "25.1-q05",
+          "source": "encor_v8_quiz",
+          "question": "Which three security concepts in the Cisco SAFE framework are used to evaluate each PIN? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "compliance",
+            "B": "threat defense",
+            "C": "segmentation",
+            "D": "threat grid",
+            "E": "malware protection",
+            "F": "intrusion prevention"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "Cisco SAFE evaluates each Place in the Network (PIN) using six security concepts, which include compliance, threat defense, and segmentation (alongside management, security intelligence, and secure services).",
+          "why_others_fail": {
+            "D": "Threat Grid is a specific Cisco sandboxing product, not a Cisco SAFE evaluation concept.",
+            "E": "Malware protection is a security capability/product area rather than one of the six named Cisco SAFE concepts.",
+            "F": "Intrusion prevention is a specific control technology rather than one of the six Cisco SAFE concepts."
+          }
+        },
+        {
+          "id": "25.1-q06",
+          "source": "encor_v8_quiz",
+          "question": "Which component of the Cisco SAFE framework consists of a team of security experts who develop threat intelligence that protects against threats for Cisco products?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco Talos",
+            "B": "Cisco Umbrella",
+            "C": "Cisco Stealthwatch",
+            "D": "Cisco ISE"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco Talos is Cisco's dedicated threat-intelligence team of researchers and analysts who continuously develop signatures, reputation feeds, and IoCs across all Cisco security products.",
+          "why_others_fail": {
+            "B": "Cisco Umbrella is a cloud-delivered DNS-layer security and Secure Internet Gateway platform, not the threat-research team.",
+            "C": "Cisco Stealthwatch (Secure Network Analytics) is an agentless NetFlow/IPFIX behavioral analytics platform.",
+            "D": "Cisco ISE (Identity Services Engine) is a centralized NAC and policy enforcement platform."
+          }
+        },
+        {
+          "id": "25.1-q07",
+          "source": "encor_v8_quiz",
+          "question": "What is a solution for identifying malware through file analysis performed in a controlled and monitored sandbox environment?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco Threat Grid",
+            "B": "Cisco Umbrella",
+            "C": "Cisco Stealthwatch",
+            "D": "Cisco ISE"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco Threat Grid provides a controlled, monitored sandbox environment to detonate and analyze suspicious files statically and dynamically against millions of malware samples.",
+          "why_others_fail": {
+            "B": "Cisco Umbrella inspects DNS queries and web requests at the cloud edge rather than sandboxing files.",
+            "C": "Cisco Stealthwatch analyzes NetFlow/IPFIX telemetry for behavioral anomalies rather than executing files in a sandbox.",
+            "D": "Cisco ISE handles identity authentication, profiling, and NAC policy enforcement."
+          }
+        },
+        {
+          "id": "25.1-q08",
+          "source": "encor_v8_quiz",
+          "question": "Which security function is provided by a firewall?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "allows or blocks trafic by performing packet filtering and stateful inspection",
+            "B": "passively monitors network traffic and logs intrusion attacks for security analysis",
+            "C": "passively monitors network traffic and automatically blocks intrusion attacks",
+            "D": "aggregates and correlates threat events, contextual information, and network device performance data"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "A firewall sits inline to inspect network traffic and permit or block packets using filtering rules and stateful connection tracking.",
+          "why_others_fail": {
+            "B": "Passively monitoring traffic and logging intrusion alerts describes an Intrusion Detection System (IDS), not a firewall.",
+            "C": "Passively monitoring and blocking intrusion attacks describes an IPS/IDS hybrid rather than stateful firewall packet filtering.",
+            "D": "Aggregating and correlating threat events and device telemetry describes a SIEM or security analytics platform."
+          }
+        },
+        {
+          "id": "25.1-q09",
+          "source": "encor_v8_quiz",
+          "question": "Which two Cisco solutions are used by Cisco Web Security Appliance for real-time threat intelligence to protect against the latest threats? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco Talos",
+            "B": "Cisco AMP",
+            "C": "Cisco Umbrella",
+            "D": "Cisco ISE",
+            "E": "Cisco Threat Grid"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Cisco Web Security Appliance (WSA) integrates Cisco Talos for real-time web reputation/threat intelligence and Cisco AMP for malware scanning and retrospective file protection.",
+          "why_others_fail": {
+            "C": "Cisco Umbrella is a separate cloud-delivered DNS/SIG service rather than an embedded engine inside WSA.",
+            "D": "Cisco ISE provides NAC and pxGrid identity context, not real-time web malware/reputation feeds inside WSA.",
+            "E": "Threat Grid integrates via AMP for sandboxing, while WSA's two primary real-time intelligence engines are Talos and AMP."
+          }
+        },
+        {
+          "id": "25.1-q10",
+          "source": "encor_v8_quiz",
+          "question": "Which place in the network (PIN) typically contains the critical information assets and intellectual property of an organization?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "data center",
+            "B": "edge",
+            "C": "branch",
+            "D": "WAN"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In Cisco SAFE, the data center PIN houses the organization's core application servers, databases, critical information assets, and intellectual property.",
+          "why_others_fail": {
+            "B": "The edge PIN connects the enterprise to external networks and the Internet rather than storing core intellectual property.",
+            "C": "The branch PIN serves remote office users and local access rather than housing central enterprise data assets.",
+            "D": "The WAN PIN provides transport connectivity between sites rather than hosting application servers."
+          }
+        },
+        {
+          "id": "25.1-q11",
+          "source": "encor_v8_quiz",
+          "question": "Which three threat protection capabilities are provided by Cisco ESA? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "spam protection",
+            "B": "forged email detection",
+            "C": "phishing protection",
+            "D": "cloud access security",
+            "E": "Layer 4 traffic monitoring",
+            "F": "web filtering"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "Cisco Email Security Appliance (ESA) protects the SMTP gateway against spam, forged/spoofed email headers, and advanced phishing attacks.",
+          "why_others_fail": {
+            "D": "Cloud access security (CASB) is provided by cloud security brokers such as Cisco Cloudlock/Umbrella SIG, not ESA.",
+            "E": "Layer 4 stateful traffic monitoring is performed by firewalls and NetFlow collectors, not an email security gateway.",
+            "F": "Web filtering is performed by Cisco WSA or Umbrella, whereas ESA specializes in email (SMTP) security."
+          }
+        },
+        {
+          "id": "25.1-q12",
+          "source": "encor_v8_dikta",
+          "question": "The Cisco security architectural framework is known as ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco SEAF",
+            "B": "Cisco Threat Grid",
+            "C": "Cisco SAFE",
+            "D": "Cisco Validated Designs"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco SAFE is Cisco's comprehensive security architectural framework for designing defense-in-depth across enterprise Places in the Network (PINs).",
+          "why_others_fail": {
+            "A": "`Cisco SEAF` is not a valid Cisco security framework name.",
+            "B": "Cisco Threat Grid is a malware sandboxing platform, not the overarching architectural framework.",
+            "D": "Cisco Validated Designs (CVDs) are tested reference deployment guides across technologies, not the specific security framework name."
+          }
+        },
+        {
+          "id": "25.1-q13",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are Cisco SAFE’s PINs in the network? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Internet",
+            "B": "Data center",
+            "C": "Branch office",
+            "D": "Edge",
+            "E": "Campus",
+            "F": "Cloud",
+            "G": "WAN"
+          },
+          "correct_options": [
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G"
+          ],
+          "why_correct": "Cisco SAFE defines six enterprise Places in the Network (PINs): Data center, Branch office, Edge, Campus, Cloud, and WAN.",
+          "why_others_fail": {
+            "A": "The public Internet is an external untrusted network outside enterprise control rather than one of Cisco SAFE's six internal PINs."
+          }
+        },
+        {
+          "id": "25.1-q14",
+          "source": "encor_v8_dikta",
+          "question": "Cisco SAFE includes which of the following secure domains? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Threat defense",
+            "B": "Segmentation",
+            "C": "Segregation",
+            "D": "Compliance"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "D"
+          ],
+          "why_correct": "Cisco SAFE defines six secure domains: management, security intelligence, compliance, segmentation, threat defense, and secure services.",
+          "why_others_fail": {
+            "C": "`Segregation` is not a named Cisco SAFE secure domain (the framework uses `Segmentation`)."
+          }
+        },
+        {
+          "id": "25.1-q15",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is the Cisco threat intelligence organization?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco Stealthwatch",
+            "B": "Cisco Threat Grid",
+            "C": "Cisco Talos",
+            "D": "Cisco Threat Research, Analysis, and Communications (TRAC) team"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco Talos is Cisco's global threat-intelligence organization that researches vulnerabilities, botnets, and malware to protect Cisco security platforms.",
+          "why_others_fail": {
+            "A": "Cisco Stealthwatch is a NetFlow-based network behavioral analytics platform, not the research organization.",
+            "B": "Cisco Threat Grid is an automated malware sandboxing and analysis tool.",
+            "D": "TRAC was a legacy Cisco security team that was merged into Cisco Talos."
+          }
+        },
+        {
+          "id": "25.1-q16",
+          "source": "encor_v8_dikta",
+          "question": "What is the Threat Grid?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The Cisco threat intelligence organization",
+            "B": "The Cisco sandbox malware analysis solution",
+            "C": "The Cisco security framework",
+            "D": "An aggregator of network telemetry data"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco Threat Grid is Cisco's automated malware analysis and sandboxing solution that performs static and dynamic inspection of suspicious files.",
+          "why_others_fail": {
+            "A": "The Cisco threat intelligence organization is Cisco Talos, not Threat Grid.",
+            "C": "The Cisco security architectural framework is Cisco SAFE, not Threat Grid.",
+            "D": "Aggregating network telemetry data is the role of Cisco Stealthwatch (Secure Network Analytics)."
+          }
+        },
+        {
+          "id": "25.1-q17",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following relies on NetFlow data for security analysis?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco WSA",
+            "B": "Cisco Stealthwatch",
+            "C": "Cisco Talos",
+            "D": "Cisco Threat Grid"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco Stealthwatch (Secure Network Analytics) ingests NetFlow, IPFIX, and proxy telemetry to baseline network behavior and detect east-west threats and data exfiltration.",
+          "why_others_fail": {
+            "A": "Cisco WSA is an inline/explicit HTTP/HTTPS web proxy, not a NetFlow behavioral analytics engine.",
+            "C": "Cisco Talos is the global threat-intelligence organization.",
+            "D": "Cisco Threat Grid analyzes uploaded files in a sandbox rather than ingesting NetFlow records."
+          }
+        },
+        {
+          "id": "25.1-q18",
+          "source": "encor_v8_dikta",
+          "question": "True or false: Without Cisco ISE, it would not be possible to implement pxGrid.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. pxGrid requires a pxGrid controller/broker to exchange contextual security telemetry between ecosystem partners, and Cisco ISE is the only platform that acts as the pxGrid controller.",
+          "why_others_fail": {
+            "B": "The statement is true because Cisco ISE is required to host the pxGrid controller role."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "25.2",
+      "title": "Network Access Control (NAC)",
+      "page_range": {
+        "book": "758-766",
+        "pdf": "811-819"
+      },
+      "exam_domain": "5.4.b Endpoint & Access Control Architecture",
+      "practical_applicable": true,
+      "topics_covered": [
+        "IEEE 802.1X Roles (Supplicant, Authenticator, Authentication Server)",
+        "EAP Methods & EAP Chaining",
+        "MAC Authentication Bypass (MAB) & WebAuth (Local vs. Central with ISE)",
+        "Enhanced FlexAuth & Cisco IBNS 2.0 (C3PL Policy Syntax)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Corporate Building Lobby Security Desk & Smart Badge Reader",
+          "story": "Imagine entering a high-security corporate headquarters. You are the Supplicant carrying a smart employee badge or digital certificate. The turnstile and lobby guard represent the Switch (Authenticator)—the guard does not personally know every employee worldwide, so they block the turnstile in an unauthorized state (allowing only badge-scan traffic) and relay your credentials over an encrypted intercom to the central HR/Security database (Authentication Server / Cisco ISE).\n\nIf a delivery robot or network printer walks up without a smart badge, the guard falls back to checking the device's serial number engraved on its chassis (MAC Authentication Bypass - MAB). If a visiting contractor has no badge at all, the turnstile opens just enough to direct them to a kiosk tablet where they sign in on a web portal (Central WebAuth). Instead of rigid turnstile rules that try one check after another in a slow fixed order, modern IBNS 2.0 acts like a smart concierge rulebook (C3PL) that runs checks concurrently and decides exact floor access based on both who the user is and which company laptop they hold (EAP Chaining)."
+        },
+        "what_it_is": "Network Access Control (NAC) verifies the identity and security posture of users and endpoints before granting full Layer 2/Layer 3 network connectivity. Built around IEEE 802.1X, MAB, and WebAuth, modern Cisco Catalyst switches use Identity-Based Networking Services (IBNS) 2.0 and Cisco Common Classification Policy Language (C3PL) to orchestrate concurrent authentication methods, fallback logic, and dynamic authorization.",
+        "diagram_mermaid": "sequenceDiagram\n    participant PC1 as PC1 - Supplicant\n    participant S1 as S1 - Authenticator IBNS 2.0\n    participant ISE as Cisco ISE - Auth Server\n    Note over PC1,S1: Port Unauthorized - Only EAPoL 0x888E Allowed\n    PC1->>S1: EAPoL-Start L2 Frame 0180.C200.0003\n    S1->>PC1: EAP-Request Identity\n    PC1->>S1: EAP-Response Identity\n    S1->>ISE: RADIUS Access-Request UDP 1812\n    ISE-->>S1: RADIUS Access-Challenge EAP-TLS / PEAP / TEAP\n    S1-->>PC1: EAP-Request Auth Method\n    PC1->>S1: EAP-Response Credentials or Cert\n    S1->>ISE: RADIUS Access-Request\n    ISE-->>S1: RADIUS Access-Accept with VLAN, dACL, SGT\n    S1-->>PC1: EAP-Success - Port Authorized\n    Note over PC1,ISE: Fallback: MAB or Central WebAuth via Redirect-ACL + RADIUS CoA",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Network Access Control (NAC) Overview\n**Network Access Control (NAC)** ensures only authenticated, authorized, and compliant endpoints gain network access. In Cisco Catalyst campuses, the switch acts as the **Authenticator**, endpoints act as **Supplicants**, and **Cisco ISE** acts as the **Authentication Server** communicating over **RADIUS** (UDP 1812/1813 or 1645/1646).\n\n### 1. IEEE 802.1X & EAP Methods\n**IEEE 802.1X** encapsulates **EAP (Extensible Authentication Protocol)** frames inside **EAPoL (EAP over LAN, EtherType `0x888E`)** between the Supplicant and the switch, which relays them inside **RADIUS** packets to ISE.\n- **Common EAP Methods:**\n  - **EAP-MD5:** Legacy challenge-response; **no mutual authentication** and no TLS tunnel—vulnerable to dictionary attacks.\n  - **PEAP (Protected EAP):** Establishes a TLS tunnel using a **server-side certificate** on ISE, then authenticates the client with MSCHAPv2/GTC inside the tunnel.\n  - **EAP-FAST:** Cisco-developed; uses **PAC (Protected Access Credentials)** or server certs to build a TLS tunnel.\n  - **EAP-TLS:** **Strongest standard**—requires **mutual X.509 certificates** on both ISE and the client endpoint (no passwords).\n  - **EAP-TEAP (Tunnel EAP — RFC 7170):** Successor to EAP-FAST that supports **EAP Chaining**—authenticating **both the machine certificate AND the user credentials** inside a single TLS tunnel so ISE can grant different access if a corporate user logs into a personal laptop vs. a corporate laptop!\n\n### 2. Fallback Methods: MAB & Web Authentication (WebAuth)\n- **MAC Authentication Bypass (MAB):** For headless devices without an 802.1X supplicant (printers, IP cameras, badge readers). After 802.1X times out, the switch sends the endpoint's **MAC address** as both RADIUS username and password to ISE.\n- **Web Authentication (WebAuth):** Captive-portal browser login for guests/BYOD:\n  - **Local Web Authentication (LWA):** The switch or WLC itself hosts the login page and collects credentials.\n  - **Central Web Authentication (CWA) with Cisco ISE:** The switch initially applies a **redirect ACL** + **URL-redirect** sent by ISE via RADIUS, sending HTTP/HTTPS traffic to ISE's guest/BYOD portal. Once the user logs in, ISE sends a **RADIUS CoA (Change of Authorization, UDP 1700/3799)** to unlock the port with full VLAN/dACL/SGT access.\n\n### 3. Host Modes & Deployment Modes\n- **Host Modes:**\n  - **`single-host`:** Only 1 MAC address allowed (data only).\n  - **`multi-host`:** 1st MAC authenticates; all subsequent MACs piggyback without auth (insecure).\n  - **`multi-domain`:** Allows **1 voice MAC** (Voice VLAN) + **1 data MAC** (Data VLAN)—ideal for IP phone + PC.\n  - **`multi-auth`:** Authenticates **every** MAC address independently (needed for hubs/VMs).\n- **Deployment Modes:**\n  - **Monitor Mode (`authentication open`):** Logs auth results without dropping traffic (day-1 visibility).\n  - **Low-Impact Mode (`authentication open` + pre-auth ACL):** Permits DHCP/DNS/PXE before auth, blocks everything else.\n  - **Closed Mode (Default):** Drops all non-EAPoL/CDP/LLDP traffic until authentication succeeds.\n\n### 4. Enhanced Flexible Authentication (FlexAuth) & IBNS 2.0\nLegacy IOS used rigid `authentication order dot1x mab` CLI. **Cisco IBNS 2.0 (Identity-Based Networking Services 2.0)** replaces it with modular **C3PL (Cisco Common Classification Policy Language)** policy-maps (`class-map type control subscriber` + `policy-map type control subscriber`), supporting **FlexAuth**: concurrent or custom-ordered 802.1X, MAB, and WebAuth, flexible fail-open/critical-VLAN actions when ISE is unreachable, and per-event triggers (`session-started`, `authentication-failure`, `aaa-available`).\n\n```ios\n! Cisco IBNS 2.0 (FlexAuth) Configuration on Catalyst 9300\naaa new-model\ndot1x system-auth-control\n\nclass-map type control subscriber match-all DOT1X_FAILED\n match method dot1x\n match result-type method dot1x authoritative\n\npolicy-map type control subscriber IBNS2_POLICY\n event session-started match-all\n  10 class always do-until-failure\n   10 authenticate using dot1x priority 10\n event authentication-failure match-first\n  10 class DOT1X_FAILED do-until-failure\n   10 terminate dot1x\n   20 authenticate using mab priority 20\n\ninterface GigabitEthernet1/0/10\n switchport mode access\n access-session host-mode multi-domain\n access-session port-control auto\n dot1x pae authenticator\n service-policy type control subscriber IBNS2_POLICY\n```\n\n```text\nSwitch# show access-session interface GigabitEthernet1/0/10 details\n            Interface:  GigabitEthernet1/0/10\n               IIF-ID:  0x102A4B00\n          MAC Address:  0050.5689.1a2b\n         IPv4 Address:  10.10.10.55\n            User-Name:  CORP\\jdoe\n               Status:  Authorized\n               Domain:  DATA\n       Oper Host Mode:  multi-domain\n      Resultant Policies:\n        ACS ACL:        xACSACLx-IP-PERMIT_CORP-5f12a\n        Security Group: 10 (Employees)\n  Method status list:\n       Method           State\n       dot1x            Authc Success\n```\n\n### NAC Authentication Methods Comparison\n\n| Method | Supplicant Needed? | Security Strength | Typical Endpoint Use Case |\n| :--- | :--- | :--- | :--- |\n| **802.1X (EAP-TLS / TEAP)** | Yes | **Highest** (mutual certs / chaining) | Corporate laptops, desktops, mobile |\n| **802.1X (PEAP)** | Yes | High (server cert + credentials) | Managed workstations with AD login |\n| **MAB** | No | Low (MAC easily spoofed) | Printers, IP cameras, medical/IoT |\n| **CWA (Central WebAuth)** | Browser only | Moderate (portal + CoA) | Guest Wi-Fi, BYOD onboarding |\n\n### 802.1X Packet Exchange & RADIUS CoA Lifecycle\nUnderstanding the exact message flow between Supplicant, Switch (Authenticator), and ISE (Authentication Server) is vital for troubleshooting NAC:\n1. **EAPoL-Start / Request-Identity:** When a link comes up, the switch sends `EAP-Request/Identity` (or the supplicant sends `EAPoL-Start`).\n2. **TLS Tunnel & Auth:** The supplicant replies with `EAP-Response/Identity`, which the switch encapsulates inside a **RADIUS Access-Request** (UDP 1812) to ISE. Inside the EAP-TLS/PEAP/EAP-TEAP tunnel, ISE validates the client/machine certificate or AD credentials.\n3. **RADIUS Access-Accept:** ISE returns `Access-Accept` containing authorization attributes: **VLAN**, **dACL** (Downloadable ACL), **SGT**, or **URL-Redirect** (for CWA).\n4. **RADIUS CoA (Change of Authorization):** Whenever an endpoint's posture changes (e.g., non-compliant antivirus, CWA portal login completed, or AMP threat detected), ISE sends a **RADIUS CoA** (UDP 1700/3799) to the switch to reauthenticate or dynamically swap the session's dACL/SGT without bouncing the physical port.\n\n### Fail-Open & Critical VLAN Design\nIf all ISE PSNs become unreachable, `IBNS 2.0` (`event aaa-available` / `aaa-server-dead`) can place new/reauthenticating endpoints into a **Critical VLAN** (`authentication event server dead action authorize vlan <id>`) and automatically re-initialize sessions (`reinitialize`) once ISE recovers.\n\n### Troubleshooting IBNS 2.0 & ISE NAC Sessions\nWhen an endpoint fails to obtain network access:\n1. **Check Session State:** Run `show access-session interface Gi1/0/10 details` to verify whether `dot1x` or `mab` succeeded, which `Resultant Policies` (dACL, VLAN, SGT) were applied, and whether the port is in `Authorized` or `Unauthorized` state.\n2. **Verify ISE Live Logs:** Check ISE Operations → RADIUS Live Logs to distinguish between invalid supplicant certificates (`EAP-TLS` failure), missing MAC entries (`MAB` failure), or unreachable RADIUS servers (`Dead`).\n3. **Confirm CoA Reachability:** If Central WebAuth (CWA) login succeeds in the browser but the port stays restricted, verify `aaa server radius dynamic-author` is configured on the switch so it accepts **RADIUS CoA** packets (UDP 1700/3799) from ISE.",
+        "exam_traps": [
+          "Confusing **`multi-host`** with **`multi-auth`**: in `multi-host`, once the first MAC authenticates, **all other MACs bypass authentication**; `multi-auth` authenticates every MAC independently, while `multi-domain` allows 1 voice + 1 data MAC.",
+          "Assuming **MAB** is secure against spoofing: MAB sends the device MAC address in cleartext RADIUS; attackers can easily spoof an authorized printer's MAC unless paired with **ISE profiling** or **AI Endpoint Analytics**.",
+          "Confusing **LWA** vs. **CWA**: **CWA** relies on **Cisco ISE** hosting the portal, an initial **redirect ACL/URL**, and a **RADIUS CoA (Change of Authorization)** after login; **LWA** runs locally on the switch/WLC.",
+          "Forgetting which EAP method supports **EAP Chaining** in modern ENCOR: **EAP-TEAP** (and legacy EAP-FAST) supports EAP Chaining to validate **both machine and user** in one session.",
+          "Misreading **`show access-session`** (IBNS 2.0) vs. legacy `show authentication sessions`: IOS-XE Catalyst 9000 switches running IBNS 2.0 use `access-session` interface commands and `service-policy type control subscriber`."
+        ],
+        "key_takeaways": [
+          "**802.1X** uses **EAPoL (`0x888E`)** between Supplicant and Authenticator, and **RADIUS** between Authenticator and **Cisco ISE**.",
+          "**EAP-TLS** provides mutual certificate authentication; **EAP-TEAP** adds **EAP Chaining** to validate both machine and user identity.",
+          "**MAB** authenticates headless IoT/printers by MAC address; **CWA** redirects browsers to **ISE** and uses **RADIUS CoA** to grant access post-login.",
+          "Use **`multi-domain`** for IP phone + PC ports, and **`multi-auth`** when multiple data endpoints must each authenticate.",
+          "**IBNS 2.0 (FlexAuth)** uses modular C3PL `class-map` and `policy-map type control subscriber` policies for concurrent/ordered auth and fail-open handling."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "25.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which security service is provided by 802.1x?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "port-based network access control",
+            "B": "malware analysis and protection across the full attack continuum",
+            "C": "malware analysis of files",
+            "D": "protection against emerging threats for Cisco products"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "IEEE 802.1X is the industry standard for port-based network access control, authenticating wired and wireless endpoints before permitting data traffic.",
+          "why_others_fail": {
+            "B": "Malware analysis and protection across the full attack continuum describes Cisco AMP (Secure Endpoint), not 802.1X.",
+            "C": "Sandbox malware analysis of files describes Cisco Threat Grid, not 802.1X.",
+            "D": "Global threat intelligence against emerging threats describes Cisco Talos, not 802.1X."
+          }
+        },
+        {
+          "id": "25.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is the default timeout period for initiation of 802.1x authentication before the authenticator with MAB enabled proceeds with MAC authentication bypass?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "30 seconds",
+            "B": "90 seconds",
+            "C": "120 seconds",
+            "D": "180 seconds"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "By default, an 802.1X authenticator sends an EAPoL-Request/Identity frame every 30 seconds (`tx-period`) and waits for three timeouts (`max-reauth-req` / 90 seconds total) before falling back to MAB.",
+          "why_others_fail": {
+            "A": "30 seconds is the default single EAPoL transmit period (`tx-period`), not the total timeout before MAB fallback.",
+            "C": "120 seconds is not the default 802.1X-to-MAB fallback timer.",
+            "D": "180 seconds is not the default 802.1X-to-MAB fallback timer."
+          }
+        },
+        {
+          "id": "25.2-q03",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following EAP methods supports EAP chaining?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EAP-TTLS",
+            "B": "EAP-FAST",
+            "C": "EAP-GTC",
+            "D": "PEAP"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco EAP-FAST (and its standards-based evolution TEAP / RFC 7170) supports EAP Chaining, authenticating both the machine and the user within a single EAP session.",
+          "why_others_fail": {
+            "A": "EAP-TTLS tunnels inner client credentials inside TLS, but it does not perform Cisco EAP Chaining of machine + user.",
+            "C": "EAP-GTC is an inner token-card method and does not perform machine-plus-user EAP Chaining.",
+            "D": "PEAP authenticates either the machine or the user per session, overwriting the earlier session rather than chaining both."
+          }
+        },
+        {
+          "id": "25.2-q04",
+          "source": "encor_v1_2_generated",
+          "question": "A guest contractor plugs a laptop without an 802.1X supplicant into a switch port configured for Central WebAuth (CWA) with Cisco ISE. What sequence of events grants the guest network access?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The switch triggers MAB, ISE returns an `Access-Accept` with a URL-Redirect and Redirect-ACL, the user logs into the ISE portal, and ISE sends a RADIUS CoA to update the port.",
+            "B": "The switch immediately serves a local HTML login page without contacting ISE until the user submits credentials.",
+            "C": "The switch encapsulates the user's HTTP traffic inside EAPoL frames (`0x888E`) directly to Cisco ISE.",
+            "D": "Cisco ISE pushes a static ACL via SXP over TCP 64999 before the switch performs MAB."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Central WebAuth (CWA) begins with MAB; ISE responds with a `URL-Redirect` and `Redirect-ACL` to steer HTTP traffic to the ISE portal, and after login ISE sends a RADIUS Change of Authorization (CoA) to authorize full guest access.",
+          "why_others_fail": {
+            "B": "Hosting the portal directly on the switch describes Local WebAuth (LWA), not Central WebAuth (CWA).",
+            "C": "EAPoL is strictly a Layer 2 protocol between Supplicant and Authenticator and never carries HTTP web portal traffic to ISE.",
+            "D": "SXP exchanges TrustSec IP-to-SGT bindings over TCP 64999 and is not used to initiate WebAuth."
+          }
+        },
+        {
+          "id": "25.2-q05",
+          "source": "encor_v1_2_generated",
+          "question": "A Catalyst switch port connects to a Cisco IP Phone with a workstation daisy-chained behind it, and each device must authenticate independently on its respective VLAN (Voice and Data). Which 802.1X host mode and IBNS 2.0 policy language should be used?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`multi-domain` host mode with IBNS 2.0 C3PL (`policy-map type control subscriber`)",
+            "B": "`multi-host` host mode with IBNS 1.0 `authentication order`",
+            "C": "`single-host` host mode with `dot1x pae supplicant`",
+            "D": "`multi-host` host mode with `switchport port-security maximum 1`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`multi-domain` allows one authenticated MAC in the Voice domain and one in the Data domain, and IBNS 2.0 uses C3PL (`policy-map type control subscriber`) for flexible event-driven authentication.",
+          "why_others_fail": {
+            "B": "`multi-host` authenticates only the first MAC and lets all subsequent MACs pass without authentication, which is insecure.",
+            "C": "`single-host` permits only a single MAC address total on the port, breaking a phone-plus-PC topology, and `supplicant` is wrong for a switch port.",
+            "D": "`multi-host` with `maximum 1` still blocks the second device behind the IP phone."
+          }
+        },
+        {
+          "id": "25.2-q06",
+          "source": "encor_v1_2_generated",
+          "question": "A security architect wants a single 802.1X authentication session to validate both the corporate laptop's machine certificate and the logged-in user's credentials before granting full network access. Which EAP method supports this EAP Chaining requirement?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EAP-MD5",
+            "B": "EAP-TEAP",
+            "C": "MAB",
+            "D": "Local WebAuth"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "EAP-TEAP (Tunnel EAP, RFC 7170) is the modern standards-based tunneling EAP method that supports EAP Chaining, authenticating both machine and user identities within a single TLS tunnel.",
+          "why_others_fail": {
+            "A": "EAP-MD5 is a legacy, single-factor challenge-response method with no TLS tunnel or chaining.",
+            "C": "MAB authenticates only by MAC address and does not use EAP.",
+            "D": "Local WebAuth is a browser-based captive portal method, not an 802.1X EAP method."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "25.2-lab-1",
+          "title": "Configure IEEE 802.1X and MAB with Multi-Domain Host Mode",
+          "difficulty": "Professional",
+          "scenario": "Configure Catalyst switch S1 to authenticate endpoints on `GigabitEthernet1/0/10` (Data VLAN `10`, Voice VLAN `20`) against Cisco ISE (`10.10.50.100`) using RADIUS (`AuthKey123`). Enable `dot1x` and `mab` with `multi-domain` host mode so an IP phone and PC can both authenticate independently.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (802.1X Supplicant)\"] -->|\"Data VLAN 10\"| PC2[\"PC2 (IP Phone Voice VLAN 20)\"]\n    PC2 -->|\"Gi1/0/10 (multi-domain)\"| S1[\"S1 (Authenticator Switch)\"]\n    S1 -->|\"RADIUS UDP 1812/1813\"| R1[\"R1 / ISE (10.10.50.100)\"]",
+          "task_requirements": [
+            "Enable `aaa new-model` and `dot1x system-auth-control` globally on S1.",
+            "Define `radius server ISE1` with address `10.10.50.100` (`auth-port 1812`, `acct-port 1813`, `key AuthKey123`) and add it to `aaa group server radius ISE-GRP`.",
+            "Configure `aaa authentication dot1x default group ISE-GRP` and `aaa authorization network default group ISE-GRP`.",
+            "On `GigabitEthernet1/0/10`, set `switchport mode access`, `switchport access vlan 10`, `switchport voice vlan 20`, `authentication host-mode multi-domain`, `authentication order dot1x mab`, `authentication port-control auto`, `dot1x pae authenticator`, and `mab`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "aaa new-model",
+              "radius server ISE1",
+              " address ipv4 10.10.50.100 auth-port 1812 acct-port 1813",
+              " key AuthKey123",
+              "aaa group server radius ISE-GRP",
+              " server name ISE1",
+              "aaa authentication dot1x default group ISE-GRP",
+              "aaa authorization network default group ISE-GRP",
+              "dot1x system-auth-control",
+              "interface GigabitEthernet1/0/10",
+              " switchport mode access",
+              " switchport access vlan 10",
+              " switchport voice vlan 20",
+              " authentication host-mode multi-domain",
+              " authentication order dot1x mab",
+              " authentication port-control auto",
+              " dot1x pae authenticator",
+              " mab"
+            ],
+            "required_syntax_elements": [
+              "aaa new-model",
+              "dot1x system-auth-control",
+              "aaa authentication dot1x default group ISE-GRP",
+              "authentication host-mode multi-domain",
+              "authentication order dot1x mab",
+              "authentication port-control auto",
+              "dot1x pae authenticator",
+              "mab"
+            ],
+            "verification_commands": [
+              "show authentication sessions interface GigabitEthernet1/0/10 details",
+              "show dot1x interface GigabitEthernet1/0/10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `dot1x system-auth-control` globally.",
+              "Using `multi-host` instead of `multi-domain`.",
+              "Omitting `dot1x pae authenticator` on the access port."
+            ],
+            "grading_instructions": "Verify global AAA + `dot1x system-auth-control`, RADIUS server group `ISE-GRP`, and `multi-domain` + `dot1x` + `mab` configuration on `GigabitEthernet1/0/10`."
+          }
+        },
+        {
+          "id": "25.2-lab-2",
+          "title": "Configure IBNS 2.0 C3PL Policy-Map for Concurrent Dot1X/MAB and Critical VLAN",
+          "difficulty": "Expert",
+          "scenario": "Migrate `GigabitEthernet1/0/11` on Catalyst switch S1 from legacy IBNS 1.0 to IBNS 2.0 (C3PL). Create a `policy-map type control subscriber` named `IBNS2-POL` that runs `dot1x` and `mab` concurrently on `session-started`, and places clients into critical VLAN `99` if the AAA server is unreachable.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Endpoint)\"] -->|\"Gi1/0/11 (IBNS 2.0 C3PL)\"| S1[\"S1 (Catalyst Switch)\"]\n    S1 -->|\"RADIUS / Critical VLAN 99 Fallback\"| R1[\"R1 / ISE (AAA Server)\"]",
+          "task_requirements": [
+            "Create `class-map type control subscriber match-all DOT1X_NO_RESP` matching `method dot1x` and `authorizing-method-not-responding` (or `class-map type control subscriber match-all AAA_DOWN` with `match result-type aaa-timeout`).",
+            "Create `policy-map type control subscriber IBNS2-POL` with `event session-started match-all` that executes `10 class always do-all` -> `10 authenticate using dot1x priority 10` and `20 authenticate using mab priority 20`.",
+            "Add `event authentication-failure match-first` handling `AAA_DOWN` with `10 activate service-template CRITICAL_VLAN` (or `authorize` / `vlan 99` critical recovery).",
+            "Apply `service-policy type control subscriber IBNS2-POL` and `access-session port-control auto` on `GigabitEthernet1/0/11`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "service-template CRITICAL_VLAN",
+              " vlan 99",
+              "class-map type control subscriber match-all AAA_DOWN",
+              " match result-type aaa-timeout",
+              "policy-map type control subscriber IBNS2-POL",
+              " event session-started match-all",
+              "  10 class always do-all",
+              "   10 authenticate using dot1x priority 10",
+              "   20 authenticate using mab priority 20",
+              " event authentication-failure match-first",
+              "  10 class AAA_DOWN do-until-failure",
+              "   10 activate service-template CRITICAL_VLAN",
+              "interface GigabitEthernet1/0/11",
+              " switchport mode access",
+              " access-session port-control auto",
+              " dot1x pae authenticator",
+              " mab",
+              " service-policy type control subscriber IBNS2-POL"
+            ],
+            "required_syntax_elements": [
+              "service-template CRITICAL_VLAN",
+              "class-map type control subscriber",
+              "policy-map type control subscriber IBNS2-POL",
+              "event session-started",
+              "authenticate using dot1x",
+              "authenticate using mab",
+              "access-session port-control auto",
+              "service-policy type control subscriber IBNS2-POL"
+            ],
+            "verification_commands": [
+              "show policy-map type control subscriber IBNS2-POL",
+              "show access-session interface GigabitEthernet1/0/11 details"
+            ],
+            "common_mistakes_to_penalize": [
+              "Mixing IBNS 1.0 `authentication order` commands with IBNS 2.0 `service-policy type control subscriber` on the same interface.",
+              "Using `authentication port-control auto` instead of IBNS 2.0 `access-session port-control auto`."
+            ],
+            "grading_instructions": "Confirm C3PL `class-map` and `policy-map type control subscriber IBNS2-POL` trigger concurrent `dot1x` and `mab` on `session-started`, handle `aaa-timeout` with `CRITICAL_VLAN`, and bind to `GigabitEthernet1/0/11` via `service-policy type control subscriber`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "25.3",
+      "title": "Cisco TrustSec",
+      "page_range": {
+        "book": "766-771",
+        "pdf": "819-824"
+      },
+      "exam_domain": "5.4.d TrustSec and MACsec (20% Security)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Ingress Classification (Static & Dynamic SGT Assignment)",
+        "Propagation (Inline CMD Tagging vs. SXP over TCP 64999)",
+        "Egress Enforcement (SGACL Matrix)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Music Festival Color-Coded Wristbands vs. Guest-List Binders",
+          "story": "Traditional IP-based ACL security is like giving every security guard at a massive music festival a 500-page binder listing every attendee's temporary seat number (IP address) and updating every guard's binder whenever someone moves to a different tent. Cisco TrustSec throws away the seat-number binders and instead issues a durable color-coded wristband at the front gate—a Security Group Tag (SGT) like 'VIP', 'Staff', or 'General_Admission'.\n\nAs attendees walk through festival corridors, guards simply glance at the wristband stamped directly onto their wrist (Inline CMD tagging). If an attendee crosses an older hallway without a wristband scanner, a side-channel radio dispatcher calls ahead to tell the next gate which wristband color belongs to that person's seat (SXP over TCP 64999). At the backstage door, the guard checks one tiny permanent matrix: 'VIP may enter Stage A; General_Admission is denied' (SGACL enforcement)—never needing to care which IP subnet the person came from."
+        },
+        "what_it_is": "Cisco TrustSec decouples security policy from IP addresses and VLANs by classifying traffic into logical role-based groups called Security Group Tags (SGTs). It operates across three distinct architectural phases—Ingress Classification, Propagation across the network, and Egress Enforcement via Security Group ACLs (SGACLs)—dramatically simplifying policy scale and mobility.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Source Endpoint)\"] -->|\"1. Classification: 802.1X or Static SGT\"| S1[\"S1 (Ingress TrustSec Switch)\"]\n    S1 -->|\"2a. Inline CMD Tag (EtherType 0x8909)\"| S2[\"S2 (Egress Enforcement Switch)\"]\n    S1 -.->|\"2b. SXP Control Plane (TCP 64999 Across Non-CMD Hops)\"| S2\n    ISE[\"Cisco ISE (TrustSec Policy Matrix)\"] -.->|\"Pushes SGT & SGACL Matrix\"| S2\n    S2 -->|\"3. Egress SGACL Enforcement (Src SGT, Dst SGT)\"| PC2[\"PC2 (Destination Endpoint)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Cisco TrustSec Architecture\nTraditional IP-based ACLs bind security policy to IP subnets—creating sprawling, brittle ACLs that break whenever users roam or servers move. **Cisco TrustSec** decouples security from IP topology by assigning every endpoint a **16-bit Scalable Group Tag (SGT)** at ingress, propagating that tag across the network, and enforcing **Security Group ACLs (SGACLs)** at egress.\n\n### TrustSec Three-Phase Lifecycle\n\n#### 1. Ingress Classification\nAssigns an SGT (e.g., `SGT 10 = Employees`, `SGT 20 = Contractors`, `SGT 30 = Finance_Servers`) to traffic entering the network:\n- **Dynamic Classification (Recommended):** **Cisco ISE** authenticates the user/device via 802.1X, MAB, or WebAuth and returns the SGT inside the RADIUS Access-Accept (or via CoA).\n- **Static Classification:** Configured manually on switches when ISE/802.1X is unavailable:\n  - IP-to-SGT (`cts role-based sgt-map 10.10.50.10 sgt 30`)\n  - Subnet-to-SGT (`cts role-based sgt-map 10.10.50.0/24 sgt 30`)\n  - VLAN-to-SGT or Port-to-SGT (`cts manual` → `policy static sgt <n>`).\n\n#### 2. Propagation\nCarries the SGT from the ingress switch to the egress enforcement switch:\n- **Inline Tagging (Cisco MetaData — CMD):** Inserts the 16-bit SGT directly into the **Layer 2 Ethernet frame header (EtherType `0x8909`)** on TrustSec-capable links (`cts manual` + `propagate sgt`). Hardware-accelerated at line rate; often paired with MACsec.\n- **VXLAN-GPO (SD-Access):** Carries the 16-bit SGT inside the VXLAN-GPO header across any L3 routed underlay.\n- **SXP (SGT Exchange Protocol):** When traffic must cross **legacy non-TrustSec switches or L3 routers** that cannot read CMD headers, **SXP** runs over **TCP port 64999** to replicate IP-to-SGT binding tables out-of-band from ingress/ISE to egress enforcement switches.\n\n#### 3. Egress Enforcement\n**Enforcement happens at the egress switch** (closest to the destination)—not at ingress—so the ingress switch doesn't need to know every destination's SGT!\n- The switch downloads **SGACLs** and the **TrustSec Matrix** (`Source SGT` → `Destination SGT` → `Permit/Deny/SGACL`) from **Cisco ISE** using its **CTS PAC (Protected Access Credential)** credentials.\n- When a frame arrives at the egress switch with `Source SGT = 20` destined for a port/subnet mapped to `Destination SGT = 30`, the egress ASIC enforces the SGACL (e.g., `Deny IP`).\n\n```ios\n! TrustSec Manual Inline Tagging, SXP, and SGACL Enforcement on IOS-XE\ncts credentials id SW1 password S3cretCTS!\ncts role-based enforcement\ncts role-based enforcement vlan-list 10,20,30\n\ninterface TenGigabitEthernet1/0/1\n description TrustSec_Inline_Uplink\n cts manual\n  policy static sgt 2 trusted\n  propagate sgt\n\ncts sxp enable\ncts sxp default source-ip 10.255.0.11\ncts sxp connection peer 10.255.0.20 password default mode local listener\n```\n\n```text\nSwitch# show cts role-based sgt-map all\nActive IPv4-SGT Bindings Information\nIP Address          SGT     Source\n============================================\n10.10.10.55/32      10      LOCAL (802.1X)\n10.10.50.10/32      30      SXP\n\nSwitch# show cts role-based permissions\nRBACL Monitor All for Dynamic Policies : FALSE\nIPv4 Role-based permissions from group 20:Contractors to group 30:Finance_Servers:\n        DENY_ALL_IP-00\n```\n\n### TrustSec SGT Propagation Methods Comparison\n\n| Propagation Method | Transport / Encapsulation | Hardware Requirement | Typical Use Case |\n| :--- | :--- | :--- | :--- |\n| **Inline Tagging (CMD)** | L2 header (EtherType `0x8909`) | TrustSec-capable switch on every hop | Direct campus switch-to-switch trunks |\n| **VXLAN-GPO** | UDP 4789 overlay header | SD-Access Edge & Border nodes | Campus fabric over any L3 IP underlay |\n| **SXP** | **TCP port 64999** (IP-to-SGT map) | Any switch/router/ISE | Crossing legacy non-TrustSec L2/L3 hops |\n\n### TrustSec End-to-End Packet & Policy Walkthrough\nConsider a contractor laptop (`10.10.20.15`) connecting to Switch-A and accessing a Finance Server (`10.10.50.10`) connected to Switch-B across a campus core:\n1. **Ingress Classification (Switch-A):** Contractor authenticates via 802.1X/CWA. ISE assigns **`SGT 20 (Contractors)`** in the RADIUS Access-Accept. Switch-A records `10.10.20.15 → SGT 20` locally.\n2. **Propagation (Switch-A → Core → Switch-B):**\n   - If the uplinks run **TrustSec Inline Tagging (CMD)**, Switch-A inserts the `0x8909` CMD header carrying `SGT = 20` directly into the Layer 2 frame.\n   - If the Core is an **SD-Access fabric**, Edge Switch-A places `SGT = 20` into the **VXLAN-GPO** header.\n   - If the Core is a **legacy L3 router** without CMD/VXLAN-GPO, Switch-A (or ISE) advertises `10.10.20.15 → SGT 20` to Switch-B over **SXP (TCP 64999)**.\n3. **Egress Enforcement (Switch-B):** Switch-B knows its local port hosting `10.10.50.10` is mapped to **`SGT 30 (Finance_Servers)`**. Switch-B looks up `(Src SGT 20 → Dst SGT 30)` in its ISE-downloaded **SGACL matrix**, hits `DENY_ALL_IP-00`, and drops the packet in hardware at egress.\n\n### TrustSec Deployment Advantages\n- **Zero IP Dependency:** Moving `Finance_Servers` to a new subnet never requires rewriting switch ACLs—only updating the SGT mapping.\n- **Micro-Segmentation Within the Same Subnet:** Two hosts in the *same* VLAN/subnet with different SGTs (e.g., `SGT 10 Employees` vs `SGT 40 IoT`) are still isolated by SGACLs at the switch.\n\n### Troubleshooting Cisco TrustSec & SXP\nWhen SGACLs do not enforce as expected:\n1. **Verify PAC & Environment Data:** Run `show cts environment-data` to confirm the switch successfully downloaded its **CTS PAC**, SGT table, and SGACLs from Cisco ISE.\n2. **Check IP-to-SGT Bindings:** Run `show cts role-based sgt-map all` on the egress switch to verify both source and destination IPs have valid SGT mappings (learned via 802.1X, inline CMD, or SXP).\n3. **Verify SXP Peering:** Run `show cts sxp connections` to confirm TCP port **64999** sessions are in `SXP_ON` state with matching passwords.\n4. **Confirm VLAN Enforcement:** Ensure `cts role-based enforcement vlan-list <vlans>` includes the target VLAN—otherwise, SGACLs are silently bypassed on switched traffic.\n\n### TrustSec PAC Provisioning, Refresh & Migration Strategy\nFor a switch to download SGACLs and the TrustSec Environment Data from Cisco ISE, it must authenticate itself using its **CTS Credentials** (`cts credentials id <switch> password <secret>`) and obtain a **Protected Access Credential (PAC)** via EAP-FAST.\n- **Verification:** Run `show cts pacs` to confirm the PAC is valid and check its expiration date (auto-refreshed before expiry).\n- **Phased Migration (`Monitor Mode`):** Before enforcing `DENY` SGACLs in production, enable **`cts role-based monitor all`** on the switch. Monitor mode logs SGACL hits in syslog/ISE without dropping live traffic—allowing security teams to audit east-west flows and validate the TrustSec matrix before flipping to active enforcement.",
+        "exam_traps": [
+          "Thinking **SGACL enforcement** occurs at the **ingress** switch: TrustSec classifies at ingress, propagates the SGT, and **enforces SGACLs at the egress switch** (closest to the destination).",
+          "Forgetting **SXP's TCP port and purpose**: **SXP** uses **TCP port 64999** to send IP-to-SGT bindings across **non-TrustSec** intermediate hops that would strip or ignore CMD inline tags.",
+          "Confusing **`cts role-based enforcement`** global vs. VLAN enablement: enabling `cts role-based enforcement` globally does not enforce SGACLs on switched traffic unless `cts role-based enforcement vlan-list <vlans>` is also configured.",
+          "Assuming **Inline Tagging (CMD)** works over standard non-TrustSec switches: legacy switches that don't understand EtherType `0x8909` will drop CMD-tagged frames unless SXP is used instead.",
+          "Forgetting that **VXLAN-GPO** carries SGTs natively in SD-Access without needing SXP inside the fabric."
+        ],
+        "key_takeaways": [
+          "**Cisco TrustSec** replaces IP-based ACLs with topology-independent **16-bit Scalable Group Tags (SGTs)** and **SGACLs**.",
+          "**Ingress Classification** assigns SGTs dynamically via **Cisco ISE** (802.1X/MAB/WebAuth) or statically (IP/VLAN/Port-to-SGT).",
+          "**Propagation** carries SGTs via **Inline Tagging (CMD `0x8909`)**, **VXLAN-GPO** (SD-Access), or **SXP (TCP 64999)** across legacy hops.",
+          "**Egress Enforcement** applies SGACLs at the egress switch based on `(Source SGT, Destination SGT)` downloaded from ISE.",
+          "Verify bindings and policies with `show cts role-based sgt-map all` and `show cts role-based permissions`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "25.3-q01",
+          "source": "encor_v8_dikta",
+          "question": "True or false: SGT tags extend all the way down to the endpoints.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Endpoints are completely unaware of Security Group Tags (SGTs); SGT classification, propagation, and SGACL enforcement occur strictly within TrustSec-capable network infrastructure.",
+          "why_others_fail": {
+            "A": "The statement is false because SGTs are assigned and processed by network devices (switches, WLCs, routers, firewalls), not by endpoints."
+          }
+        },
+        {
+          "id": "25.3-q02",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following three phases are defined by Cisco TrustSec? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Classification",
+            "B": "Enforcement",
+            "C": "Distribution",
+            "D": "Aggregation",
+            "E": "Propagation"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "E"
+          ],
+          "why_correct": "Cisco TrustSec architecture is organized into three sequential phases: Classification (assigning SGTs), Propagation (carrying SGTs via CMD or SXP), and Enforcement (applying SGACLs at egress).",
+          "why_others_fail": {
+            "C": "Distribution is not one of the three named Cisco TrustSec architectural phases.",
+            "D": "Aggregation is not one of the three named Cisco TrustSec architectural phases."
+          }
+        },
+        {
+          "id": "25.3-q03",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise deploys Cisco TrustSec across a campus, but two distribution switches are separated by a legacy core switch that does not support Cisco MetaData (CMD) inline tagging. How can IP-to-SGT bindings be propagated across that non-CMD hop?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configure SXP (SGT Exchange Protocol) over TCP port `64999` between the TrustSec switches.",
+            "B": "Enable inline CMD EtherType `0x8909` on the legacy core switch so it ignores the header.",
+            "C": "Send SGTs inside RADIUS Accounting packets over UDP `1813` between the switches.",
+            "D": "Embed the 16-bit SGT inside the IPv4 DSCP field."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "SXP (SGT Exchange Protocol) operates out-of-band over TCP port `64999` to propagate IP-to-SGT bindings across legacy or non-CMD-capable switches and WAN links.",
+          "why_others_fail": {
+            "B": "Legacy switches that do not understand CMD EtherType `0x8909` will drop or misparse inline-tagged frames.",
+            "C": "RADIUS Accounting (UDP 1813) communicates between the NAD and ISE, not peer-to-peer between switches to bridge non-CMD hops.",
+            "D": "SGTs are never encoded in the IPv4 DSCP field."
+          }
+        },
+        {
+          "id": "25.3-q04",
+          "source": "encor_v1_2_generated",
+          "question": "Where does Cisco TrustSec enforce Security Group ACLs (SGACLs) by default, and what match criteria do SGACLs contain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "At the **egress** device closest to the destination, matching only Layer 3/4 protocols and ports without IP addresses.",
+            "B": "At the **ingress** access switchport, matching source and destination IPv4 subnets.",
+            "C": "On the endpoint's local NIC driver, matching Windows security identifiers.",
+            "D": "Inside the Cisco ISE pxGrid controller, matching VLAN IDs."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "TrustSec enforces SGACLs at the **egress** switch or firewall (where both Source SGT and Destination SGT are known), and SGACLs contain only protocol/port rules (e.g., `permit tcp eq 443`) without IP addresses.",
+          "why_others_fail": {
+            "B": "Ingress enforcement is not the default because the ingress switch may not yet know the destination SGT, and SGACLs are IP-agnostic.",
+            "C": "Endpoints are unaware of SGTs and do not enforce SGACLs.",
+            "D": "ISE defines and distributes the TrustSec matrix, while switches/firewalls enforce SGACLs in hardware."
+          }
+        },
+        {
+          "id": "25.3-q05",
+          "source": "encor_v1_2_generated",
+          "question": "Which two methods can perform TrustSec Ingress Classification to assign a source SGT to traffic entering the network? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Dynamically via Cisco ISE during 802.1X, MAB, or WebAuth using RADIUS `Access-Accept`",
+            "B": "Statically on a switch/router using IP-to-SGT, Subnet-to-SGT, or VLAN-to-SGT mappings",
+            "C": "Automatically by reading an 802.1AE SecTAG generated by an unauthenticated printer",
+            "D": "By configuring `ip access-group` standard ACLs on a Layer 2 trunk port"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "TrustSec classifies ingress traffic dynamically via Cisco ISE RADIUS attributes (`cts:security-group-tag`) or statically via CLI `cts role-based sgt-map` bindings (IP, subnet, VLAN, or port).",
+          "why_others_fail": {
+            "C": "MACsec SecTAGs (`0x88E5`) carry SCI/PN metadata for Layer 2 encryption, not initial SGT classification from unauthenticated printers.",
+            "D": "Standard IP ACLs (`ip access-group`) filter packets rather than assigning TrustSec SGTs."
+          }
+        },
+        {
+          "id": "25.3-q06",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise is deploying Cisco TrustSec across a campus that includes a legacy Layer 3 core router incapable of reading Cisco MetaData (CMD) inline tags. Which mechanism allows IP-to-SGT bindings to cross the legacy core to the egress enforcement switch?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "EAPoL-MKA",
+            "B": "SXP (SGT Exchange Protocol) over TCP port 64999",
+            "C": "RADIUS CoA over UDP port 1700",
+            "D": "LISP Map-Register over UDP port 4342"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "SXP (SGT Exchange Protocol) runs over TCP port 64999 to propagate IP-to-SGT mappings out-of-band across legacy switches and routers that do not support inline CMD tagging.",
+          "why_others_fail": {
+            "A": "EAPoL-MKA is used by MACsec for link-layer key agreement, not SGT propagation.",
+            "C": "RADIUS CoA is sent by ISE to dynamically change an endpoint's authorization session, not to bridge SGTs across L3 hops.",
+            "D": "LISP Map-Register is used in SD-Access to register EID-to-RLOC mappings with Control Plane Nodes."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "25.3-lab-1",
+          "title": "Configure Static TrustSec SGT Mappings and SXP Peering",
+          "difficulty": "Professional",
+          "scenario": "Data center switch S1 hosts server `10.20.20.50` (SGT `10`) and VLAN `30` (SGT `30`) and must propagate IP-to-SGT bindings across a non-CMD core to distribution switch S2 (`10.1.1.2`) using SXP over TCP 64999.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Server 10.20.20.50 - SGT 10)\"] --> S1[\"S1 (SXP Speaker 10.1.1.1)\"]\n    S1 -->|\"SXP TCP 64999 Across Non-CMD Core\"| S2[\"S2 (SXP Listener 10.1.1.2)\"]",
+          "task_requirements": [
+            "On S1, configure static TrustSec host mapping `10.20.20.50` to SGT `10` and VLAN `30` mapping to SGT `30`.",
+            "On S1, enable `cts sxp enable`, set `cts sxp default source-ip 10.1.1.1`, and configure SXP speaker connection to `10.1.1.2` using password `default`.",
+            "On S2, enable `cts sxp enable`, set `cts sxp default source-ip 10.1.1.2`, and configure SXP listener connection to `10.1.1.1`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On S1",
+              "cts role-based sgt-map 10.20.20.50 sgt 10",
+              "cts role-based sgt-map vlan-list 30 sgt 30",
+              "cts sxp enable",
+              "cts sxp default source-ip 10.1.1.1",
+              "cts sxp connection peer 10.1.1.2 password default mode local speaker",
+              "! On S2",
+              "cts sxp enable",
+              "cts sxp default source-ip 10.1.1.2",
+              "cts sxp connection peer 10.1.1.1 password default mode local listener"
+            ],
+            "required_syntax_elements": [
+              "cts role-based sgt-map 10.20.20.50 sgt 10",
+              "cts role-based sgt-map vlan-list 30 sgt 30",
+              "cts sxp enable",
+              "cts sxp default source-ip",
+              "cts sxp connection peer",
+              "mode local speaker",
+              "mode local listener"
+            ],
+            "verification_commands": [
+              "show cts role-based sgt-map all",
+              "show cts sxp connections"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring both S1 and S2 as `speaker` or both as `listener`.",
+              "Forgetting `cts sxp enable` globally."
+            ],
+            "grading_instructions": "Confirm static host/VLAN SGT bindings on S1, `cts sxp enable` on both switches, and complementary `speaker`/`listener` SXP peerings."
+          }
+        },
+        {
+          "id": "25.3-lab-2",
+          "title": "Enable TrustSec Role-Based Enforcement and Inline CMD Tagging",
+          "difficulty": "Expert",
+          "scenario": "Enable TrustSec role-based SGACL enforcement on switch S1 for VLAN `10` and `20`, configure inline Cisco MetaData (CMD) manual propagation on trunk `TenGigabitEthernet1/0/1` toward peer switch S2, and verify TrustSec environment data and permissions.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (TrustSec Switch - VLAN 10,20)\"] -->|\"Te1/0/1 Inline CMD (0x8909)\"| S2[\"S2 (Peer TrustSec Switch)\"]",
+          "task_requirements": [
+            "Enable `cts role-based enforcement` globally and for `vlan-list 10,20` on S1.",
+            "On `TenGigabitEthernet1/0/1`, enable TrustSec inline tagging using `cts manual` with `policy static sgt 2 trusted`.",
+            "Verify CTS environment data, SGT maps, and role-based permissions using `show cts` commands."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "cts role-based enforcement",
+              "cts role-based enforcement vlan-list 10,20",
+              "interface TenGigabitEthernet1/0/1",
+              " cts manual",
+              "  policy static sgt 2 trusted"
+            ],
+            "required_syntax_elements": [
+              "cts role-based enforcement",
+              "cts role-based enforcement vlan-list 10,20",
+              "cts manual",
+              "policy static sgt 2 trusted"
+            ],
+            "verification_commands": [
+              "show cts environment-data",
+              "show cts role-based sgt-map all",
+              "show cts role-based permissions",
+              "show cts interface TenGigabitEthernet1/0/1"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling global `cts role-based enforcement` without `vlan-list` for L2/SVI enforcement.",
+              "Omitting `trusted` under `cts manual` when trusting peer inline SGT tags."
+            ],
+            "grading_instructions": "Verify global and per-VLAN `cts role-based enforcement` and `cts manual` with `policy static sgt 2 trusted` on `TenGigabitEthernet1/0/1`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "25.4",
+      "title": "MACsec (802.1AE)",
+      "page_range": {
+        "book": "772-776",
+        "pdf": "825-829"
+      },
+      "exam_domain": "5.4.d TrustSec and MACsec (20% Security)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Hop-by-Hop Layer 2 Encryption & Integrity (GCM-AES-128/256)",
+        "MKA (MACsec Key Agreement) & EAPoL",
+        "Downlink MACsec (Switch-to-Host) vs. Uplink MACsec (Switch-to-Switch)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Armored Courier Lockboxes Between Adjacent Bank Branches",
+          "story": "While IPsec acts like mailing a sealed, wax-stamped envelope straight from sender to final recipient across many post offices, MACsec (802.1AE) works like an armored courier truck shuttling locked steel briefcases strictly between two directly connected bank branches. Before the truck leaves the loading dock, both branch managers verify each other's secret key and agree on a fresh combination for the day (MKA using EAPoL).\n\nEvery crate loaded onto the truck is encrypted and stamped with a tamper-evident seal (ICV), while leaving the outer shipping label (Source and Destination MAC addresses) readable so the loading-dock scanner knows which bay receives it. Once the truck arrives at the next branch, the lockbox is unlocked, inspected for tampering, processed, and re-locked in a new armored box before moving onto the next hop—ensuring zero wiretapping or frame injection on the physical cable."
+        },
+        "what_it_is": "IEEE 802.1AE (MACsec) provides hardware-accelerated, hop-by-hop Layer 2 encryption, data integrity, and anti-replay protection on Ethernet links. Using the MACsec Key Agreement (MKA) protocol over EAPoL, directly connected peers negotiate symmetric keys to protect frames with GCM-AES-128 or GCM-AES-256 while keeping Layer 2 MAC addresses visible for switching.",
+        "diagram_mermaid": "flowchart LR\n    subgraph Downlink[\"Downlink MACsec (Switch-to-Host)\"]\n        PC1[\"PC1 (Endpoint / AnyConnect NAM)\"]\n    end\n    subgraph AccessSwitch[\"Access Hop (ASIC Decrypt & Re-Encrypt)\"]\n        S1[\"S1 (Access Switch)\"]\n    end\n    subgraph UplinkSwitch[\"Uplink MACsec (Switch-to-Switch)\"]\n        S2[\"S2 (Distribution Switch)\"]\n    end\n    PC1 <-->|\"MKA (EAPoL 0x888E) + 802.1AE SecTAG (0x88E5) GCM-AES\"| S1\n    S1 <-->|\"MKA Static PSK + 802.1AE Protects Payload & CMD\"| S2\n    ISE[\"Cisco ISE (802.1X / RADIUS)\"] -.->|\"Dynamic Downlink CAK Derivation\"| S1",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### MACsec (IEEE 802.1AE) Overview\nWhile IPsec encrypts Layer 3 IP packets across WANs, **IEEE 802.1AE MACsec** provides **wire-speed, hop-by-hop Layer 2 encryption and integrity protection** across Ethernet links—protecting against passive wiretapping, man-in-the-middle (MitM) attacks, and frame injection between switches or between a switch and an endpoint.\n\n### How MACsec Works\n- **Encryption & Integrity:** Uses **AES-GCM-128** or **AES-GCM-256** (XPN — Extended Packet Numbering for 40G/100G links) to encrypt the Layer 2 payload and append:\n  - **SecTAG (Security Tag, EtherType `0x88E5`):** Inserted after the Source MAC address (carrying the Secure Channel Identifier and Packet Number for **replay protection**).\n  - **ICV (Integrity Check Value):** 16-byte trailer verifying frame integrity.\n- **Note:** Source and Destination MAC addresses remain **unencrypted** so intermediate Layer 2 devices (if any) can still see Ethernet headers, while everything inside (IP, TCP/UDP, ARP, TrustSec CMD) is encrypted.\n- **Key Agreement — MKA (MACsec Key Agreement, IEEE 802.1X-2010):** Peers dynamically derive and rotate **SAK (Secure Association Keys)** using **MKA** without manual static encryption keys.\n\n### 1. Downlink MACsec (Switch ↔ Endpoint)\nSecures the access link between a Catalyst access switch and an endpoint (e.g., Windows/macOS workstation running **Cisco Secure Client / AnyConnect NAM**):\n- **Key Derivation:** Negotiated dynamically via **EAPoL-MKA** as part of an **802.1X** authentication exchange with Cisco ISE (using EAP-TLS/PEAP/EAP-FAST).\n- **Modes:** `must-secure` (drops unencrypted traffic if MKA fails) or `should-secure` (allows fallback to unencrypted traffic if the endpoint lacks MACsec).\n\n### 2. Uplink MACsec (Switch ↔ Switch / Router)\nSecures switch-to-switch campus uplinks, dark-fiber metro links, or WAN/Data Center interconnects:\n- **Key Derivation:** Uses **MKA with a Pre-Shared Key (PSK)** configured via a **`key chain`** (CKN = Connectivity Association Key Name in hex; CAK = Connectivity Association Key), or **EAP-TLS** certificates on supported platforms.\n- **Important Requirement:** Both peers must have **identical CKN and CAK** values in their `key chain`, and the **`macsec`** and **`mka policy`** commands enabled on the interface.\n\n```ios\n! Uplink MACsec (Switch-to-Switch) with MKA Pre-Shared Key on Catalyst 9300/9500\nkey chain MACSEC_KC macsec\n key 0123456789ABCDEF0123456789ABCDEF\n  cryptographic-algorithm aes-128-cmac\n  key-string 0123456789ABCDEF0123456789ABCDEF\n\nmka policy MKA_POL\n macsec-cipher-suite gcm-aes-128\n key-server priority 10\n\ninterface TenGigabitEthernet1/0/1\n description Encrypted_Uplink_to_Core\n macsec network-link\n mka policy MKA_POL\n mka pre-shared-key key-chain MACSEC_KC\n```\n\n```text\nSwitch# show macsec interface TenGigabitEthernet1/0/1\nMACsec is enabled\n  Replay protect : enabled\n  Replay window  : 0\n  Include SCI    : yes\n  Cipher         : GCM-AES-128\n  Confidentiality Offset : 0\n\nSwitch# show mka sessions\nInterface        Local-TxSCI        Policy-Name     Inherited  Key-Server\nPort-ID          Peer-RxSCI         MACsec-Peers    Status\n===========================================================================\nTe1/0/1          001e.13a4.5501/001 MKA_POL         NO         YES\n1                001e.13b8.2201/001 1               Secured\n```\n\n### Downlink vs. Uplink MACsec Comparison\n\n| Feature | Downlink MACsec | Uplink MACsec |\n| :--- | :--- | :--- |\n| **Peers** | Access Switch ↔ Endpoint (PC) | Switch ↔ Switch / Router |\n| **Key Exchange** | **EAPoL-MKA** (via 802.1X + ISE) | **MKA PSK** (`key chain`) or EAP-TLS |\n| **Endpoint Agent** | Cisco Secure Client (NAM) / OS supplicant | Native IOS-XE / NX-OS interface |\n| **Policy Options** | `must-secure` or `should-secure` | `must-secure` (recommended) |\n| **Line-Rate Speed** | Hardware ASIC (1G/mGig) | Hardware ASIC (10G/40G/100G w/ XPN) |\n\n### MACsec Frame Format & Key Server Election\nTo understand why MACsec operates at wire speed with zero routing impact, examine the **802.1AE Ethernet frame**:\n- **Outer Header (Cleartext):** `[Destination MAC (6B)] [Source MAC (6B)]` — remains unencrypted so switches can forward/span frames if needed.\n- **SecTAG (8–16B, EtherType `0x88E5`):** Identifies the frame as MACsec, carries the **SCI (Secure Channel Identifier = System MAC + Port ID)**, and a 32-bit (or 64-bit XPN) **Packet Number (PN)** for strict **anti-replay protection**.\n- **Encrypted Payload:** Original EtherType (e.g., `0x0800` IPv4, `0x8100` 802.1Q, `0x8909` TrustSec CMD) + IP/TCP/Data are encrypted using **AES-GCM-128** or **AES-GCM-256**.\n- **ICV (16B):** Cryptographic integrity check trailer; any bit modification in transit causes the receiver to drop the frame immediately.\n\n### MKA Key Server Election & Rekeying\nDuring MKA negotiation:\n1. Both peers exchange MKA MKPDU (MACsec Key Agreement Protocol Data Units) over **EAPoL (`0x888E`)**.\n2. The peer with the **lowest `key-server priority`** (default 0, tie-breaker lowest MAC/SCI) becomes the **MKA Key Server**.\n3. The Key Server generates the random **SAK (Secure Association Key)**, distributes it encrypted with the **KEK (Key Encryption Key)** derived from the CAK/PSK or 802.1X MSK, and rotates the SAK seamlessly before packet numbers wrap.\n\n### Combining MACsec with TrustSec\nMACsec encrypts the **entire inner frame including the TrustSec CMD (`0x8909`) tag**, providing both **confidentiality (MACsec)** and **identity-based micro-segmentation (TrustSec)** at line rate on Catalyst 9000 switches.\n\n### Troubleshooting MACsec & MKA Sessions\nWhen a MACsec link fails to come up or drops traffic:\n1. **Verify MKA Session State:** Run `show mka sessions` and confirm `Status` is **`Secured`** (not `Init` or `Pending`). If stuck in `Init`, check that both sides have identical **CKN (key ID)** and **CAK (key-string)** in `key chain ... macsec` and matching `macsec-cipher-suite` (`gcm-aes-128` vs `gcm-aes-256`).\n2. **Check Downlink EAPoL-MKA:** For endpoint MACsec, verify the endpoint supplicant (e.g., Cisco Secure Client NAM) has MACsec enabled and the ISE authorization profile enables MACsec capability.\n3. **Inspect Replay & Decryption Counters:** Run `show macsec interface <intf>` to check `InPktsNotValid` or `InPktsLate` counters, which indicate hardware/fiber errors or replay-window violations.\n\n### MACsec Platform Support, MTU & Troubleshooting Checklist\nBecause MACsec inserts a **SecTAG (8–16 bytes)** and **ICV (16 bytes)** into every Ethernet frame (up to **32 bytes** of overhead), verify that physical interfaces and intermediate L2 transport links support **baby-giant / jumbo MTU** (at least **1532+ bytes**) so full 1500-byte IP packets are not dropped or fragmented.\n- **Hardware Offload:** On Catalyst 9200/9300/9400/9500/9600 switches, MACsec encryption/decryption is performed in **dedicated PHY/ASIC hardware** at full 1G/10G/25G/40G/100G line rate with sub-microsecond latency.\n- **Quick Checklist:** Confirm `macsec` is enabled, `key chain ... macsec` CKN/CAK match on uplinks, `must-secure` vs `should-secure` matches policy, and `show mka sessions` reports `Secured`.",
+        "exam_traps": [
+          "Confusing **MACsec** with **IPsec**: MACsec operates at **Layer 2** hop-by-hop (leaving Src/Dst MACs in cleartext and adding SecTAG `0x88E5` + ICV), whereas IPsec operates at **Layer 3** end-to-end across routed hops.",
+          "Forgetting **MKA Pre-Shared Key (CKN/CAK)** matching rules: for Uplink MACsec, the hex **key ID (CKN)** and **key-string (CAK)** in `key chain ... macsec` must match **exactly** on both switches.",
+          "Assuming **Downlink MACsec** works with **MAB**: Downlink MACsec requires **802.1X (EAPoL-MKA)** with a supplicant (such as Cisco Secure Client NAM) to derive session keys—MAB cannot negotiate MACsec.",
+          "Using **`should-secure`** in high-security environments: `should-secure` silently falls back to unencrypted cleartext if MKA fails; **`must-secure`** is required to guarantee encryption.",
+          "Forgetting **`macsec network-link`** on IOS-XE uplink interfaces: `macsec` without `network-link` is for downlink host-facing ports; switch-to-switch uplinks require `macsec network-link` (platform-dependent)."
+        ],
+        "key_takeaways": [
+          "**MACsec (IEEE 802.1AE)** provides wire-speed, hop-by-hop Layer 2 encryption (AES-GCM-128/256), replay protection, and integrity (ICV).",
+          "**MKA (MACsec Key Agreement)** dynamically negotiates and rotates Secure Association Keys (SAKs).",
+          "**Downlink MACsec** secures Switch-to-Endpoint links using **EAPoL-MKA** during 802.1X authentication (e.g., Cisco Secure Client NAM).",
+          "**Uplink MACsec** secures Switch-to-Switch links using **MKA with a Pre-Shared Key (`key chain ... macsec`)** or EAP-TLS.",
+          "Verify active encryption and key-server status with `show macsec interface <intf>` and `show mka sessions`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "25.4-q01",
+          "source": "encor_v1_2_generated",
+          "question": "Which fields remain unencrypted in an IEEE 802.1AE (MACsec) Ethernet frame so Layer 2 hardware can still forward and process the frame?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Destination MAC, Source MAC, and the 16-byte SecTAG (EtherType `0x88E5`)",
+            "B": "Source IP, Destination IP, and TCP/UDP ports",
+            "C": "The entire frame payload including ARP and DHCP headers, while encrypting only the MAC addresses",
+            "D": "Only the 16-byte Integrity Check Value (ICV)"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "MACsec encrypts the original EtherType and Layer 2/3+ payload using GCM-AES, while leaving the Destination MAC, Source MAC, and 16-byte SecTAG (`0x88E5`) in plaintext so Ethernet switches can receive and switch the frame.",
+          "why_others_fail": {
+            "B": "Layer 3 IP addresses and Layer 4 ports are inside the encrypted payload and are hidden on the wire.",
+            "C": "MACsec encrypts ARP, DHCP, and upper-layer payloads, not the Source/Destination MAC addresses.",
+            "D": "The 16-byte ICV is an authentication tag appended at the end of the frame to detect tampering, not the addressing header."
+          }
+        },
+        {
+          "id": "25.4-q02",
+          "source": "encor_v1_2_generated",
+          "question": "In a MACsec Key Agreement (MKA) session over EAPoL (`0x888E`), how do two directly connected switches establish the Secure Association Key (SAK) used to encrypt data-plane frames?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both peers share a CAK/CKN, elect a Key Server (lowest priority, tie-broken by lowest SCI), and the Key Server generates and distributes rotating SAKs.",
+            "B": "Both peers exchange RSA public keys inside ICMPv6 Neighbor Discovery packets.",
+            "C": "Cisco ISE pushes the SAK directly into the switch's BGP routing table.",
+            "D": "The switch with the highest MAC address becomes Key Server and reuses a static SAK forever."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "MKA peers authenticate using a shared CAK/CKN, elect a Key Server (lowest Key Server Priority, tie-broken by lowest SCI/MAC), and the Key Server derives and distributes rotating SAKs.",
+          "why_others_fail": {
+            "B": "MKA uses EAPoL-MKA (`0x888E`) rather than ICMPv6 Neighbor Discovery.",
+            "C": "BGP is not involved in MACsec key distribution.",
+            "D": "The lowest Key Server Priority (then lowest SCI) wins the election, and SAKs rotate automatically before packet numbers exhaust."
+          }
+        },
+        {
+          "id": "25.4-q03",
+          "source": "encor_v1_2_generated",
+          "question": "How does Downlink MACsec (Switch-to-Host) differ from Uplink MACsec (Switch-to-Switch) in key provisioning?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Downlink MACsec dynamically derives the CAK from an 802.1X/EAP RADIUS session with Cisco ISE, whereas Uplink MACsec typically uses a static pre-shared CKN/CAK key chain.",
+            "B": "Downlink MACsec requires static PSK key chains on every employee laptop, whereas Uplink MACsec uses 802.1X.",
+            "C": "Downlink MACsec operates end-to-end across Layer 3 WAN routers, whereas Uplink MACsec is hop-by-hop.",
+            "D": "Uplink MACsec cannot encrypt TrustSec CMD tags, whereas Downlink MACsec can."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Downlink MACsec derives the CAK dynamically from the 802.1X/EAP session (MSK/EMSK) with ISE, while Uplink MACsec between switches typically uses a static pre-shared CKN/CAK key chain.",
+          "why_others_fail": {
+            "B": "This reverses the provisioning models; static PSKs on every user laptop would not scale.",
+            "C": "All IEEE 802.1AE MACsec is strictly hop-by-hop at Layer 2.",
+            "D": "Uplink MACsec is specifically prized for encrypting trunk links carrying TrustSec CMD tags (`0x8909`)."
+          }
+        },
+        {
+          "id": "25.4-q04",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures a Catalyst switch uplink with MACsec policy mode `must-secure`. What happens if the connected peer switch does not have MKA/MACsec enabled?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "All data traffic on the link is dropped until MKA establishes an encrypted MACsec session.",
+            "B": "Traffic falls back to unencrypted forwarding while logging a warning.",
+            "C": "The switch automatically downgrades to IPsec IKEv2.",
+            "D": "The switch disables EAPoL (`0x888E`) and forwards traffic in VLAN 1."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In `must-secure` mode, the interface drops all non-MKA data traffic until a valid MACsec session is negotiated, whereas `should-secure` permits unencrypted fallback.",
+          "why_others_fail": {
+            "B": "Unencrypted fallback only occurs when the policy is configured as `should-secure`.",
+            "C": "MACsec does not fall back to Layer 3 IPsec IKEv2.",
+            "D": "EAPoL-MKA remains active to attempt session establishment; traffic is not forwarded unencrypted in VLAN 1."
+          }
+        },
+        {
+          "id": "25.4-q05",
+          "source": "encor_v1_2_generated",
+          "question": "Which protocol is used by IEEE 802.1AE MACsec peers on a switch-to-switch uplink to dynamically negotiate and rotate Secure Association Keys (SAKs) from a configured pre-shared key chain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IKEv2",
+            "B": "MKA (MACsec Key Agreement)",
+            "C": "SXP (SGT Exchange Protocol)",
+            "D": "LACP"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "MKA (MACsec Key Agreement, defined in IEEE 802.1X-2010) negotiates MACsec cipher suites, elects a key server, and derives/rotates SAKs from a PSK key chain or 802.1X EAP session.",
+          "why_others_fail": {
+            "A": "IKEv2 negotiates Layer 3 IPsec VPN tunnels, not Layer 2 MACsec links.",
+            "C": "SXP propagates TrustSec IP-to-SGT bindings over TCP 64999.",
+            "D": "LACP negotiates Ethernet link aggregation bundles, not encryption keys."
+          }
+        },
+        {
+          "id": "25.4-q06",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer configures Uplink MACsec between two Catalyst 9300 switches, but `show mka sessions` shows the session is not secured. What two values inside `key chain ... macsec` must match identically on both switches for MKA PSK peering to succeed?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The switch hostname and domain name",
+            "B": "The hex key ID (CKN) and the key-string (CAK)",
+            "C": "The local Loopback0 IP and VRF name",
+            "D": "The STP Bridge ID and VLAN 1 MAC address"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In MKA Pre-Shared Key mode, both switches must have matching Connectivity Association Key Names (CKN, configured as the hex key ID) and Connectivity Association Keys (CAK, configured as the key-string).",
+          "why_others_fail": {
+            "A": "Hostnames and domain names are not used for MKA PSK key derivation.",
+            "C": "MACsec operates at Layer 2 on the physical link and does not use Loopback IPs or VRFs.",
+            "D": "STP Bridge IDs and VLAN 1 MACs do not authenticate MKA peers."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "25.4-lab-1",
+          "title": "Configure Uplink Static-PSK MACsec (802.1AE) with MKA on IOS-XE",
+          "difficulty": "Professional",
+          "scenario": "Secure the trunk uplink `TenGigabitEthernet1/0/1` between distribution switch S1 and core switch S2 using hop-by-hop IEEE 802.1AE MACsec with `gcm-aes-256`, Key Server priority `10` on S1, and a static MKA pre-shared key chain `MACSEC-KC`.",
+          "topology_mermaid": "flowchart LR\n    S1[\"S1 (Te1/0/1 Key Server Priority 10)\"] <-->|\"MKA EAPoL 0x888E + 802.1AE GCM-AES-256\"| S2[\"S2 (Te1/0/1 Peer Switch)\"]",
+          "task_requirements": [
+            "Create `mka policy MKA-POL` with `macsec-cipher-suite gcm-aes-256` and `key-server priority 10`.",
+            "Create `key chain MACSEC-KC macsec` with `key 1000`, `cryptographic-algorithm aes-256-cmac`, and a 64-hex-character `key-string`.",
+            "On `TenGigabitEthernet1/0/1`, enable `macsec network-link`, `mka pre-shared-key key-chain MACSEC-KC`, and `mka policy MKA-POL`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "mka policy MKA-POL",
+              " macsec-cipher-suite gcm-aes-256",
+              " key-server priority 10",
+              "key chain MACSEC-KC macsec",
+              " key 1000",
+              "  cryptographic-algorithm aes-256-cmac",
+              "  key-string 0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+              "interface TenGigabitEthernet1/0/1",
+              " macsec network-link",
+              " mka pre-shared-key key-chain MACSEC-KC",
+              " mka policy MKA-POL"
+            ],
+            "required_syntax_elements": [
+              "mka policy MKA-POL",
+              "macsec-cipher-suite gcm-aes-256",
+              "key-server priority 10",
+              "key chain MACSEC-KC macsec",
+              "cryptographic-algorithm aes-256-cmac",
+              "macsec network-link",
+              "mka pre-shared-key key-chain MACSEC-KC",
+              "mka policy MKA-POL"
+            ],
+            "verification_commands": [
+              "show macsec interface TenGigabitEthernet1/0/1",
+              "show mka sessions"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting the `macsec` keyword on `key chain MACSEC-KC macsec`.",
+              "Forgetting `macsec network-link` on `TenGigabitEthernet1/0/1`."
+            ],
+            "grading_instructions": "Verify `MKA-POL` uses `gcm-aes-256` and priority `10`, `MACSEC-KC` is a `macsec` key chain with `aes-256-cmac`, and `TenGigabitEthernet1/0/1` binds `macsec network-link`, the key chain, and the MKA policy."
+          }
+        }
+      ]
+    }
+  ]
+}

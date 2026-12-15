@@ -1,0 +1,807 @@
+{
+  "chapter_id": "10",
+  "part": "Part III — Routing",
+  "title": "OSPFv3",
+  "page_range": {
+    "book": "230-243",
+    "pdf": "283-296"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.2.b Configure simple OSPFv2/v3 environments"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter5_OSPF.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "10.1",
+      "title": "OSPFv3 Fundamentals, LSAs & Communication",
+      "page_range": {
+        "book": "231-232",
+        "pdf": "284-285"
+      },
+      "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
+      "practical_applicable": false,
+      "topics_covered": [
+        "OSPFv3 Decoupling of Topology from Addressing",
+        "OSPFv3 Link-State Advertisements (Type 8 Link LSA, Type 9 Intra-Area Prefix LSA)",
+        "IPv6 Link-Local Communication (FF02::5, FF02::6)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Separating the Highway Blueprint from the Street Nameplates",
+          "story": "In OSPFv2, every highway map welded the asphalt road layout directly onto the street addresses—if a street was renumbered, the entire structural highway blueprint had to be redrawn and recomputed. OSPFv3 (RFC 5340) tears those two layers apart: Type 1 and Type 2 blueprints now describe purely anonymous highway intersections identified by 32-bit Router IDs and numbered exit ramps (Interface IDs), carrying zero IP addresses.\n\nMeanwhile, actual IPv6 street names and local doorway numbers travel on separate sticky-notes—**Type 8 Link LSAs** (handed only to neighbors standing on the exact same intersection via `FF02::5`/`FF02::6`) and **Type 9 Intra-Area Prefix LSAs** (pinned onto the highway blueprint). If a new IPv6 subnet is added to a port, routers simply update the Type 9 prefix sheet without touching the core topology graph!"
+        },
+        "what_it_is": "OSPFv3 (RFC 5340) redesigns OSPF for IPv6 (and multi-address-family operation) by decoupling topological connectivity from IP prefix addressing. Type 1 Router and Type 2 Network LSAs carry pure Router-ID/Interface-ID graphs, while IPv6 link-local addresses and global prefixes are carried in **Type 8 Link LSAs** and **Type 9 Intra-Area Prefix LSAs** over IPv6 link-local multicast (`FF02::5`, `FF02::6`).",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (RID 1.1.1.1 / Link-Local FE80::1)\"] -->|\"Type 1 Router LSA (Area Scope: Interface ID + Neighbor RID Only)\"| R2[\"R2 (RID 2.2.2.2 / Link-Local FE80::2)\"]\n    R1 -->|\"Type 8 Link LSA (Link-Local Scope: FE80::1 Next-Hop + Link Prefixes)\"| R2\n    R1 -->|\"Type 9 Intra-Area Prefix LSA (Area Scope: 2001:DB8:1::/64)\"| R2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. OSPFv3 Fundamentals: Architectural Evolution from OSPFv2\nOSPFv3 (RFC 5340) retains the core link-state mechanics of OSPFv2 (Dijkstra SPF, areas, DR/BDR elections, 10s/40s default Hello/Dead timers on broadcast/P2P links, and IP protocol number **`89`**), while fundamentally decoupling **routing topology** from **IPv6 prefix addressing**.\n\n* **Key Differences Between OSPFv2 and OSPFv3:**\n  * **Per-Link Operation Instead of Per-Subnet:** OSPFv2 binds to IPv4 subnets; OSPFv3 operates **per link** using **IPv6 Link-Local (`FE80::/10`)** addresses as packet sources and routing next-hops. Two OSPFv3 neighbors can form an adjacency on a link even if their Global Unicast IPv6 prefixes do not match!\n  * **32-Bit Router ID Still Required:** OSPFv3 Router IDs remain 32-bit integers formatted like IPv4 addresses (`1.1.1.1`). On a pure IPv6 router with no IPv4 addresses, you **must** configure `router-id <a.b.c.d>` manually or OSPFv3 will fail to start!\n  * **Instance ID (Multiple Instances per Link):** OSPFv3 headers carry an 8-bit **Instance ID** (default `0` for IPv6 unicast). Routers only form adjacencies if their Instance IDs match, enabling multiple independent OSPFv3 topologies or address families to share a single physical segment.\n  * **Authentication Moved to IPsec:** OSPFv3 removes the `Authentication Type` and `Authentication Data` fields from the OSPF packet header, relying instead on **IPv6 Extension Headers (IPsec AH or ESP)** configured via `ipv6 ospf authentication` / `ospfv3 authentication`.\n  * **Prerequisite:** `ipv6 unicast-routing` must be enabled globally on Cisco IOS-XE for OSPFv3 to forward IPv6 traffic and originate/install routes.\n\n---\n\n### 2. OSPFv3 Link-State Advertisements (LSAs 1–5, 7, 8, and 9)\nIn OSPFv2, Type 1 Router LSAs and Type 2 Network LSAs carry both topology links and IPv4 subnet masks—meaning any subnet change triggers a full SPF recalculation. OSPFv3 strips IP addressing out of Type 1 and Type 2 LSAs and introduces **Type 8 Link LSAs** and **Type 9 Intra-Area Prefix LSAs**, allowing prefix changes to trigger only a fast **Partial Route Calculation (PRC)** without re-running full Dijkstra SPF.\n\n| LSA Code | OSPFv3 LSA Name | Flooding Scope | Originated By | Contents & Purpose |\n| :--- | :--- | :--- | :--- | :--- |\n| **0x2001 (Type 1)** | **Router LSA** | Area-local | Every OSPFv3 router | Describes **only interface topology** (neighbor RIDs, Interface IDs, costs, link types)—contains **zero** IPv6 prefixes. |\n| **0x2002 (Type 2)** | **Network LSA** | Area-local | DR on multi-access link | Lists attached router RIDs on the segment—contains **zero** IPv6 prefixes. |\n| **0x2003 (Type 3)** | **Inter-Area Prefix LSA** | Inter-Area | ABR | Replaces OSPFv2 Type 3 Summary LSA; advertises `{IPv6 Prefix, PrefixLen, Metric}` across areas. |\n| **0x2004 (Type 4)** | **Inter-Area Router LSA** | Inter-Area | ABR | Replaces OSPFv2 Type 4 ASBR Summary LSA; advertises reachability to an ASBR's 32-bit RID. |\n| **0x4005 (Type 5)** | **AS-External LSA** | AS-wide (except Stub/NSSA) | ASBR | Advertises redistributed external IPv6 prefixes domain-wide. |\n| **0x2007 (Type 7)** | **NSSA External LSA** | NSSA Area-local | ASBR in NSSA | Carries external IPv6 prefixes inside an NSSA; translated to Type 5 by the NSSA ABR. |\n| **0x0008 (Type 8)** | **Link LSA** | **Link-local only** (never flooded beyond the wire) | Every OSPFv3 router per link | Advertises the router's **Link-Local address (`FE80::`)** as the next-hop and lists all Global Unicast IPv6 prefixes configured on that interface. |\n| **0x2009 (Type 9)** | **Intra-Area Prefix LSA** | **Area-local** | Every router (for stubs/loopbacks) & DR (for transit links) | Carries all **Intra-Area IPv6 prefixes** and associates them with a Type 1 Router LSA or Type 2 Network LSA. |\n\n* **How Type 8 and Type 9 Work Together:** On a multi-access Ethernet segment, each router sends a **Type 8 Link LSA** to the link-local multicast address so neighbors learn its `FE80::` next-hop and interface prefixes. The **DR** aggregates those interface prefixes into a **Type 9 Intra-Area Prefix LSA** referencing its Type 2 Network LSA and floods it across the area. Point-to-Point links and Loopbacks are advertised in each router's own Type 9 Intra-Area Prefix LSA referencing its Type 1 Router LSA.\n\n---\n\n### 3. OSPFv3 Communication & Packet Mechanics\nOSPFv3 uses the exact same five packet types as OSPFv2 (**Hello, DBD, LSR, LSU, LSAck**) encapsulated directly in IPv6 (Next Header = `89`), but with IPv6-specific multicast destinations and Link-Local addressing:\n* **AllSPFRouters (`FF02::5`):** Used for Hellos and DR/BDR flooding on Broadcast and Point-to-Point links (equivalent to `224.0.0.5`).\n* **AllDRouters (`FF02::6`):** Used by DROther routers to send LSUs and LSAcks to the DR/BDR on multi-access segments (equivalent to `224.0.0.6`).\n* **Adjacency Requirements:** Neighbors must match **Area ID**, **Instance ID**, **Hello/Dead intervals**, **Stub/NSSA area flags**, **IPsec authentication** (if configured), and **Interface MTU** (during DBD exchange)—notably, **matching IPv6 global subnets is NOT required** because OSPFv3 runs over Link-Local `FE80::` addresses.\n\n---\n\n### 4. Inspecting OSPFv3 LSAs in `show ospfv3 database`\n```text\nR1# show ospfv3 database\n\n            OSPFv3 Router with ID (1.1.1.1) (Process 1)\n\n                Router Link States (Area 0)\n\nADV Router      Age         Seq#       Fragment ID  Link count  Bits\n1.1.1.1         215         0x80000004 0            1           B\n2.2.2.2         219         0x80000003 0            1           None\n\n                Net Link States (Area 0)\n\nADV Router      Age         Seq#       Link ID    Rtr count\n2.2.2.2         220         0x80000002 4          2\n\n                Link (Type-8) Link States (Area 0)\n\nADV Router      Age         Seq#       Link ID    Interface\n1.1.1.1         224         0x80000001 3          Gi0/0\n2.2.2.2         221         0x80000001 4          Gi0/0\n\n                Intra Area Prefix Link States (Area 0)\n\nADV Router      Age         Seq#       Link ID    Ref-lstype  Ref-LSID\n1.1.1.1         215         0x80000002 0          0x2001      0\n2.2.2.2         218         0x80000002 4096       0x2002      4\n```\n\n**Field-by-Field Interpretation:**\n* **`Bits: B`**: Indicates R1 (`1.1.1.1`) is an ABR in Area 0.\n* **`Link (Type-8) Link States`**: Shows both R1 and R2 advertising their Link-Local addresses and prefixes on `Gi0/0` (`Link ID` is the local Interface ID, e.g., `3` or `4`). These never leave `Gi0/0`.\n* **`Intra Area Prefix Link States` (`Type 9`)**: Notice `Ref-lstype 0x2001` (referencing R1's Type 1 Router LSA for its Loopback/stub prefixes) and `Ref-lstype 0x2002` with `Ref-LSID 4` (referencing DR `2.2.2.2`'s Type 2 Network LSA for the shared Ethernet prefix).\n\n* **LSA Flooding Scope Encoding in OSPFv3:** Notice the first hex nibble of the 16-bit `LS Type` field encodes the exact flooding scope: **`0x0...`** = Link-Local scope (`0x0008` Link LSA), **`0x2...`** = Area-Local scope (`0x2001` Router, `0x2002` Network, `0x2003` Inter-Area Prefix, `0x2009` Intra-Area Prefix), and **`0x4...`** = AS-Wide scope (`0x4005` AS-External).",
+        "exam_traps": [
+          "Configuring OSPFv3 on a pure IPv6 router without any IPv4 addresses and omitting `router-id <a.b.c.d>`: OSPFv3 requires a 32-bit Router ID and will fail to start if no IPv4 interface exists and no static RID is configured.",
+          "Thinking OSPFv3 neighbors must share a matching Global Unicast IPv6 subnet on a link: OSPFv3 runs per-link over IPv6 Link-Local (`FE80::`) addresses, so neighbors can form adjacencies even with mismatched global prefixes.",
+          "Assuming Type 1 Router LSAs and Type 2 Network LSAs carry IPv6 prefixes like OSPFv2: OSPFv3 strips all prefixes out of Type 1/2 LSAs and places them in Type 8 (Link) and Type 9 (Intra-Area Prefix) LSAs.",
+          "Forgetting that Type 8 Link LSAs have link-local scope only: Type 8 LSAs never flood past the local wire; only Type 9 Intra-Area Prefix LSAs flood across the area.",
+          "Looking for `ip ospf message-digest-key` in OSPFv3: OSPFv3 removed in-header authentication and uses IPsec AH/ESP IPv6 extension headers instead."
+        ],
+        "key_takeaways": [
+          "OSPFv3 (RFC 5340) operates per-link over IPv6 Link-Local (`FE80::`) addresses using multicast `FF02::5` (AllSPFRouters) and `FF02::6` (AllDRouters).",
+          "A 32-bit Router ID is mandatory in OSPFv3; configure `router-id` explicitly on IPv6-only routers.",
+          "OSPFv3 decouples topology from addressing: Type 1 and Type 2 LSAs contain only topology, while Type 8 (Link-local) and Type 9 (Area-local) LSAs carry IPv6 prefixes.",
+          "Type 8 Link LSAs advertise a router's `FE80::` next-hop and interface prefixes solely on the local link; Type 9 Intra-Area Prefix LSAs flood prefixes across the area.",
+          "OSPFv3 uses IPsec AH/ESP extension headers for authentication and Instance IDs to support multiple independent instances on one link."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "10.1-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Which statement describes a difference or similarity between OSPFv2 and OSPFv3?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "OSPFv2 requires the DR/BDR election to occur on multiaccess networks only, whereas OSPv3 requires DR/BDR elections for all network types.",
+            "B": "Both OSPFv2 and OSPFv3 use the router configuration `network` command to advertise networks.",
+            "C": "Both OSPFv2 and OSPFv3 use multicast destination addresses for link-state packets.",
+            "D": "OSPFv2 uses a 32 bit router ID and OSPFv3 uses a 128 bit router ID."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Both OSPFv2 and OSPFv3 use multicast destination addresses for link-state control packets (`224.0.0.5`/`224.0.0.6` in OSPFv2 and `FF02::5`/`FF02::6` in OSPFv3).",
+          "why_others_fail": {
+            "A": "Both OSPFv2 and OSPFv3 elect a DR/BDR only on multi-access (Broadcast/NBMA) networks, never on point-to-point links.",
+            "B": "Only OSPFv2 uses the router-mode `network` statement; OSPFv3 enables OSPF directly per interface (`ipv6 ospf` or `ospfv3 ... area`).",
+            "D": "Both OSPFv2 and OSPFv3 use a 32-bit IPv4-formatted Router ID—even when OSPFv3 routes pure IPv6."
+          }
+        },
+        {
+          "id": "10.1-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. What address will R2 use as the destination address for sending OSPFv3 link-state request packets to R1?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod10_01_2020-12-18_095604.jpg",
+          "code_block": null,
+          "options": {
+            "A": "fe80::1",
+            "B": "2001:db8:cafe:1::1",
+            "C": "2001:db8::1",
+            "D": "ff02::5"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In the exhibit, R1's `Serial0/0/0` interface has Link-Local address `FE80::1`. OSPFv3 unicast control packets such as Link-State Requests (LSRs) and Link-State Acknowledgments (or DBDs) on point-to-point/neighbor exchanges target the connected neighbor's Link-Local address (`fe80::1`).",
+          "why_others_fail": {
+            "B": "`2001:db8:cafe:1::1` is R1's Global Unicast Address on `Serial0/0/0`; OSPFv3 control-plane communication runs over Link-Local (`FE80::`) addresses rather than Global Unicast addresses.",
+            "C": "`2001:db8::1` is R1's `Loopback0` Global Unicast Address, which is not used as the link-layer neighbor communication endpoint on `Serial0/0/0`.",
+            "D": "`ff02::5` (`AllSPFRouters`) is the link-local multicast address used for Hellos and multicast LSU flooding, whereas unicast LSR packets are sent directly to the neighbor's `fe80::1` link-local address."
+          }
+        },
+        {
+          "id": "10.1-mcq-03",
+          "source": "encor_v8_quiz",
+          "question": "Which LSA type is generated by all OSPFv3 routers to describe the state and cost of interfaces in an area?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "type 1",
+            "B": "type 2",
+            "C": "type 3",
+            "D": "type 4"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Type 1 Router LSAs (`0x2001`) are originated by every OSPFv3 router in an area to describe its topology links (neighbor RIDs, local/remote Interface IDs) and interface costs within that area.",
+          "why_others_fail": {
+            "B": "Type 2 Network LSAs (`0x2002`) are generated only by the DR on multi-access segments to list attached Router IDs.",
+            "C": "Type 3 Inter-Area Prefix LSAs (`0x2003`) are generated by ABRs to advertise IPv6 prefixes from one area into another.",
+            "D": "Type 4 Inter-Area Router LSAs (`0x2004`) are generated by ABRs to advertise the location of ASBRs across areas."
+          }
+        },
+        {
+          "id": "10.1-mcq-04",
+          "source": "encor_v8_quiz",
+          "question": "Which two OSPFv3 LSA types are used to advertise IPv6 unicast address prefixes and prevent the need for SPF calculations every time an address prefix is added or changed on a router interface? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "LSA type 4 - inter-area router",
+            "B": "LSA type 5 - AS-external",
+            "C": "LSA type 7 - NSSA",
+            "D": "LSA type 8 - link-local LSA",
+            "E": "LSA type 9 - intra-area prefix LSA"
+          },
+          "correct_options": [
+            "D",
+            "E"
+          ],
+          "why_correct": "OSPFv3 decouples IPv6 prefix addressing from Type 1/2 topology graphs using Type 8 Link LSAs (D, link-local scope advertising the router's `FE80::` next-hop and attached link prefixes) and Type 9 Intra-Area Prefix LSAs (E, area scope associating global prefixes with Type 1/2 LSAs), allowing prefix updates without rerunning full Dijkstra SPF.",
+          "why_others_fail": {
+            "A": "Type 4 Inter-Area Router LSAs locate ASBR Router IDs across area boundaries; they do not carry local interface IPv6 prefixes.",
+            "B": "Type 5 AS-External LSAs carry external redistributed prefixes across the AS, not local intra-area interface prefixes.",
+            "C": "Type 7 NSSA External LSAs carry redistributed external prefixes inside an NSSA."
+          }
+        },
+        {
+          "id": "10.1-mcq-05",
+          "source": "encor_v8_quiz",
+          "question": "What IPv6 address does an OSPFv3 router use as the source address for OSPFv3 packets exchanged with OSPFv3 neighbors?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the interface link-local address",
+            "B": "the interface unique global address",
+            "C": "the all IPv6 routers multicast",
+            "D": "the all OSPFv3 routers multicast address"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Except for Virtual Links, every OSPFv3 protocol packet (Hello, DBD, LSR, LSU, LSAck) uses the sending interface's IPv6 Link-Local address (`FE80::/10`) as the IPv6 source address (A).",
+          "why_others_fail": {
+            "B": "OSPFv3 does not require or use Global Unicast Addresses (`2001:...`) as the packet source IPv6 address on transit links.",
+            "C": "`FF02::2` (`All-Routers`) is a multicast destination address used by NDP/ICMPv6, never a valid IPv6 packet source address.",
+            "D": "`FF02::5` (`AllSPFRouters`) is a link-local multicast destination address, never a source address."
+          }
+        },
+        {
+          "id": "10.1-mcq-06",
+          "source": "encor_v8_quiz",
+          "question": "What is a similarity between OSPFv2 and OSPFv3?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both protocols use the same five packet types.",
+            "B": "Both protocols use the same LSA types.",
+            "C": "Both protocols have built in support for authentication.",
+            "D": "Both protocols carry prefix information in the OSPF packet header."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "OSPFv2 and OSPFv3 share the exact same five OSPF packet types (Type 1 Hello, Type 2 Database Description, Type 3 Link-State Request, Type 4 Link-State Update, and Type 5 Link-State Acknowledgment).",
+          "why_others_fail": {
+            "B": "OSPFv3 introduces new LSA types (Type 8 Link LSA and Type 9 Intra-Area Prefix LSA) and renames Types 3/4, so the LSA sets are not identical.",
+            "C": "OSPFv2 supports built-in cleartext/MD5/SHA authentication inside the OSPF header, whereas OSPFv3 removed in-header authentication fields in favor of IPv6 IPsec (or RFC 7166 trailers).",
+            "D": "Neither OSPFv2 nor OSPFv3 carries routing prefixes in the common OSPF packet header; prefixes are carried inside LSAs (and in OSPFv3, Type 1/2 LSAs do not even carry prefixes)."
+          }
+        },
+        {
+          "id": "10.1-mcq-07",
+          "source": "encor_v8_dikta",
+          "question": "OSPFv3 uses ___________ packet types for inter-router communication.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "three",
+            "B": "four",
+            "C": "five",
+            "D": "six",
+            "E": "seven"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "OSPFv3 retains the exact five packet types of OSPFv2 (Hello, DBD, LSR, LSU, LSAck) over IPv6 Protocol 89.",
+          "why_others_fail": {
+            "A": "Three omits two essential LSDB synchronization and reliability packet types.",
+            "B": "Four omits one of the five core OSPF packet types.",
+            "D": "Six overcounts; OSPF defines only packet types 1 through 5.",
+            "E": "Seven confuses OSPF LSA types with OSPF packet types."
+          }
+        },
+        {
+          "id": "10.1-mcq-08",
+          "source": "encor_v8_dikta",
+          "question": "The OSPFv3 hello packet uses the ___________ for the destination address.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MAC address 00:C1:00:5C:00:FF",
+            "B": "MAC address E0:00:00:06:00:AA",
+            "C": "IP address 224.0.0.8",
+            "D": "IP address 224.0.0.10",
+            "E": "IPv6 address FF02::A",
+            "F": "IPv6 address FF02::5"
+          },
+          "correct_options": [
+            "F"
+          ],
+          "why_correct": "OSPFv3 sends Hello packets to the IPv6 AllSPFRouters link-local multicast address `FF02::5` (the IPv6 equivalent of `224.0.0.5` in OSPFv2).",
+          "why_others_fail": {
+            "A": "`00:C1:00:5C:00:FF` is a bogus MAC address; IPv6 multicast `FF02::5` maps to Ethernet MAC `33:33:00:00:00:05`.",
+            "B": "`E0:00:00:06:00:AA` is an invalid Layer 2 multicast MAC.",
+            "C": "`224.0.0.8` is not the OSPF multicast address (and IPv4 is not used by OSPFv3 Hellos).",
+            "D": "`224.0.0.10` is the IPv4 multicast address for EIGRP, not OSPF.",
+            "E": "`FF02::A` is the IPv6 multicast address for EIGRPv6, not OSPFv3."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "10.2",
+      "title": "OSPFv3 Configuration, Verification & Tuning",
+      "page_range": {
+        "book": "233-239",
+        "pdf": "286-292"
+      },
+      "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Classic ipv6 router ospf vs. Interface Enablement",
+        "OSPFv3 Verification (show ospfv3 / show ipv6 ospf)",
+        "Passive Interface, Summarization & Network Type in OSPFv3"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Plugging Radios Directly into Each Doorway Instead of Matching Zip Codes",
+          "story": "In OSPFv2, administrators often write wildcard `network` rules like a postal clerk scanning every building directory to see which doors match `10.1.0.0/16`. OSPFv3 throws out the `network` matching rule completely: instead, you walk directly up to each doorway (interface) and flip its OSPFv3 switch ON (`ipv6 ospf 1 area 0` or `ospfv3 1 ipv6 area 0`).\n\nThat direct-switch design means an interface running multiple IPv6 subnets automatically advertises all of them without writing extra `network` statements, and you can even tag multiple independent OSPFv3 radio channels (`instance ID`) onto the exact same wire."
+        },
+        "what_it_is": "OSPFv3 eliminates the `network` wildcard command entirely, enabling OSPF directly on interfaces via either Classic IPv6 OSPFv3 (`ipv6 router ospf`) or modern Address-Family OSPFv3 (`router ospfv3`). Verification, passive interfaces, ABR summarization (`area range`), and network types (`point-to-point`, `broadcast`) parallel OSPFv2 using IPv6-native or unified `ospfv3` CLI syntax.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (ipv6 unicast-routing / router ospfv3 1)\"] <-->|\"ospfv3 1 ipv6 area 0 (Instance ID 0)\"| S1[\"S1 (Ethernet Segment)\"]\n    S1 <-->|\"Adjacency via Link-Local FE80::\"| R2[\"R2 (RID 2.2.2.2)\"]\n    R1 -->|\"Gi0/1 (passive-interface: No Hellos, Prefix in Type 9 LSA)\"| PC1[\"PC1 (2001:DB8:10::/64 LAN)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. OSPFv3 Configuration Models: Classic vs. Address-Family (AF)\nCisco IOS-XE supports two distinct CLI syntaxes for configuring OSPFv3:\n1. **Classic OSPFv3 (`ipv6 router ospf <pid>`):** Supports IPv6 unicast only. Interfaces are enabled via `ipv6 ospf <pid> area <area-id>`.\n2. **Modern Address-Family OSPFv3 (`router ospfv3 <pid>`):** Supports both IPv6 and IPv4 unicast under one unified process (RFC 5838). Interfaces are enabled via `ospfv3 <pid> ipv6 area <area-id>`.\n\n> **Important:** Do **not** mix classic (`ipv6 ospf <pid> area`) and Address-Family (`ospfv3 <pid> ipv6 area`) commands on the same process ID; Address-Family mode is the strategic standard on IOS-XE.\n\n```ios\n! Prerequisite for IPv6 routing\nR1(config)# ipv6 unicast-routing\n\n! Modern Address-Family OSPFv3 Configuration\nR1(config)# router ospfv3 1\nR1(config-router)#  router-id 1.1.1.1\nR1(config-router)#  address-family ipv6 unicast\nR1(config-router-af)#   passive-interface Loopback0\nR1(config-router-af)#   area 1 range 2001:DB8:1::/48\nR1(config-router-af)# exit-address-family\n\nR1(config)# interface Loopback0\nR1(config-if)#  ipv6 address 2001:DB8:1:1::1/64\nR1(config-if)#  ospfv3 1 ipv6 area 1\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ipv6 address 2001:DB8:0:12::1/64\nR1(config-if)#  ospfv3 1 ipv6 area 0\nR1(config-if)#  ospfv3 network point-to-point\n```\n\n---\n\n### 2. Passive Interface, Summarization, and Network Types\n* **Passive Interface:** Suppresses OSPFv3 Hello packets and blocks neighbor formation on an interface while still advertising its connected IPv6 prefix inside a Type 9 Intra-Area Prefix LSA.\n  * Configured inside `address-family ipv6 unicast` (AF mode) or `ipv6 router ospf <pid>` (classic mode): `passive-interface GigabitEthernet0/2` or `passive-interface default` followed by `no passive-interface GigabitEthernet0/0`.\n* **Inter-Area & External Summarization:**\n  * **ABR Inter-Area Summarization:** `area <source-area> range <ipv6-prefix/len> [cost <val>] [not-advertise]` configured under `address-family ipv6 unicast` (or `ipv6 router ospf <pid>`). Just like OSPFv2, `<source-area>` is the area containing the component prefixes, an active summary installs a local `Null0` discard route, and RFC 2328 assigns the **highest** active component cost by default.\n  * **ASBR External Summarization:** `summary-prefix <ipv6-prefix/len> [not-advertise]` (note the keyword is `summary-prefix` in OSPFv3, whereas OSPFv2 uses `summary-address`!).\n* **OSPFv3 Network Types & Loopback `/128` Behavior:**\n  * OSPFv3 supports `broadcast`, `point-to-point`, `non-broadcast`, and `point-to-multipoint` via `ospfv3 network <type>` (AF mode) or `ipv6 ospf network <type>` (classic mode).\n  * **Loopback `/128` Trap:** By default, a Loopback interface configured with a `/64` prefix (e.g., `2001:DB8:1:1::1/64`) is advertised by OSPFv3 as a **`/128` host route**! Configuring `ospfv3 network point-to-point` on the Loopback interface forces OSPFv3 to advertise the true configured prefix length (`/64`).\n\n| Feature | OSPFv2 Command | OSPFv3 Classic (`ipv6 router ospf`) | OSPFv3 Address-Family (`router ospfv3`) |\n| :--- | :--- | :--- | :--- |\n| **Interface Area Binding** | `ip ospf 1 area 0` | `ipv6 ospf 1 area 0` | `ospfv3 1 ipv6 area 0` |\n| **Network Type** | `ip ospf network point-to-point` | `ipv6 ospf network point-to-point` | `ospfv3 network point-to-point` |\n| **ABR Summarization** | `area 1 range 10.1.0.0 255.255.252.0` | `area 1 range 2001:db8:1::/48` | `area 1 range 2001:db8:1::/48` *(under AF)* |\n| **ASBR Summarization** | `summary-address 172.16.0.0 255.255.252.0` | `summary-prefix 2001:db8:2::/48` | `summary-prefix 2001:db8:2::/48` *(under AF)* |\n| **Neighbor Verification** | `show ip ospf neighbor` | `show ipv6 ospf neighbor` | `show ospfv3 neighbor` |\n\n---\n\n### 3. OSPFv3 Verification & `show` Output Interpretation\n```text\nR1# show ospfv3 neighbor\n\n            OSPFv3 1 address-family ipv6 (router-id 1.1.1.1)\n\nNeighbor ID     Pri   State           Dead Time   Interface ID    Interface\n2.2.2.2           0   FULL/  -        00:00:34    4               GigabitEthernet0/0\n\nR1# show ospfv3 interface GigabitEthernet0/0\nGigabitEthernet0/0 is up, line protocol is up\n  Link Local Address FE80::1, Interface ID 3\n  Area 0, Process ID 1, Instance ID 0, Router ID 1.1.1.1\n  Network Type POINT_TO_POINT, Cost: 1\n  Transmit Delay is 1 sec, State POINT_TO_POINT\n  Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5\n    Hello due in 00:00:04\n\nR2# show ipv6 route ospf\nOI  2001:DB8:1::/48 [110/2]\n     via FE80::1, GigabitEthernet0/0\n```\n\n**Output Interpretation:**\n* **`Pri 0` and `FULL/ -`**: Confirms `GigabitEthernet0/0` is configured as `POINT_TO_POINT`, bypassing DR/BDR election (`-`).\n* **`Instance ID 0`**: Standard IPv6 unicast Instance ID; must match on both ends of the link.\n* **`OI 2001:DB8:1::/48 [110/2] via FE80::1`**: Note that in IPv6 RIB output, **`OI`** denotes **OSPF Inter-Area** (equivalent to `O IA` in IPv4), **`O`** is Intra-Area, **`OE1`/`OE2`** are External, and the next-hop is always the neighbor's **Link-Local address (`FE80::1`)**, learned from its Type 8 Link LSA.\n\n---\n\n### 4. Tuning OSPFv3 Timers, Costs, Reference Bandwidth & Authentication\nJust like OSPFv2, OSPFv3 defaults to a **reference bandwidth of `100 Mbps`** (`auto-cost reference-bandwidth 100`), meaning GigabitEthernet (`1 Gbps`), 10G, and 100G links all calculate an identical default cost of `1` unless raised consistently across all routers (e.g., `auto-cost reference-bandwidth 10000` in Mbps under `router ospfv3 1` -> `address-family ipv6 unicast`).\n\n* **Interface Cost & Timers:**\n  * `ospfv3 cost <1-65535>` (or `ospfv3 1 ipv6 cost <val>`) overrides the auto-calculated interface metric.\n  * `ospfv3 hello-interval <1-65535>` and `ospfv3 dead-interval <1-65535>` must match between neighbors on the link (`10s / 40s` default on Broadcast/P2P; `30s / 120s` on NBMA/P2MP).\n* **OSPFv3 IPsec Authentication (RFC 4552):**\n  * Instead of plain-text or MD5 keys inside the OSPF header, OSPFv3 uses **IPsec AH or ESP** with manual Security Parameter Indexes (SPIs) configured per interface or per area:\n\n```ios\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ospfv3 authentication ipsec spi 256 sha1 0123456789ABCDEF0123456789ABCDEF01234567\nR1(config-if)#  ospfv3 cost 10\n```\n\n* **Verifying OSPFv3 Database & Loopback Prefix Behavior:**\n```text\nR1# show ospfv3 database intra-area-prefix\n\n            OSPFv3 Router with ID (1.1.1.1) (Process 1)\n\n                Intra Area Prefix Link States (Area 1)\n\n  Routing Bit Set on this LSA\n  LS age: 142\n  LS Type: Intra-Area-Prefix LSA\n  Link State ID: 0\n  Advertising Router: 1.1.1.1\n  LS Seq Number: 80000003\n  Checksum: 0x7A2B\n  Length: 44\n  Referenced LSA Type: 0x2001\n  Referenced Link State ID: 0\n  Referenced Advertising Router: 1.1.1.1\n  Number of Prefixes: 1\n  Prefix Address: 2001:DB8:1:1::/64\n  Prefix Length: 64, Options: LA, Metric: 1\n```\n\n**Output Interpretation:**\n* **`Referenced LSA Type: 0x2001`**: Links this Type 9 LSA directly to R1's Type 1 Router LSA.\n* **`Prefix Length: 64`** (when `ospfv3 network point-to-point` is configured on Loopback0, whereas without it `Prefix Length: 128` would appear!).\n* **`Options: LA` (`Local Address`)**: Indicates `2001:DB8:1:1::/64` is a local router address (such as a Loopback) reachable with `Metric: 1`.",
+        "exam_traps": [
+          "Configuring `2001:DB8:1:1::1/64` on a Loopback and expecting OSPFv3 to advertise `/64`: OSPFv3 advertises Loopbacks as `/128` host routes by default unless `ospfv3 network point-to-point` is configured.",
+          "Using `summary-address` in OSPFv3 ASBRs instead of `summary-prefix`: OSPFv2 uses `summary-address`, whereas OSPFv3 uses `summary-prefix <ipv6-prefix/len>`.",
+          "Mixing classic (`ipv6 ospf 1 area 0`) and Address-Family (`ospfv3 1 ipv6 area 0`) interface commands under the same process ID.",
+          "Forgetting `ipv6 unicast-routing` globally: interfaces will have IPv6 addresses, but OSPFv3 will not advertise or install IPv6 routes.",
+          "Confusing `OI` in `show ipv6 route` with an unknown code: `OI` in IPv6 RIB output is the equivalent of `O IA` (OSPF Inter-Area) in IPv4."
+        ],
+        "key_takeaways": [
+          "Address-Family mode (`router ospfv3 <pid>` + `ospfv3 <pid> ipv6 area <id>`) is the modern IOS-XE configuration standard.",
+          "`ipv6 unicast-routing` must be enabled globally before OSPFv3 can route IPv6 traffic.",
+          "Loopback interfaces are advertised as `/128` host routes by default unless `ospfv3 network point-to-point` is applied.",
+          "ABRs summarize Inter-Area IPv6 prefixes with `area <source-area> range <prefix/len>` and ASBRs summarize External prefixes with `summary-prefix <prefix/len>`.",
+          "Use `show ospfv3 neighbor`, `show ospfv3 database`, and `show ipv6 route ospf` (`OI` = Inter-Area) to verify OSPFv3."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "10.2-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. Routers R1 and R2 are configured as shown. However, the `show ipv6 ospf neighbor` command reveals that there are no OSPFv3 neighbors established. What error in the configuration is preventing neighbor relationship from forming between the two routers?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod10_02_2020-12-18_095624.jpg",
+          "code_block": null,
+          "options": {
+            "A": "OSPFv3 is not enabled on the interfaces.",
+            "B": "The IPv6 routing process is not enabled.",
+            "C": "There is a link-local address conflict between the serial and gigabit interfaces on R1.",
+            "D": "The IPv6 address family is not initialized on either router."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In the exhibit, R1 and R2 configure `ipv6 unicast-routing`, `router ospfv3 1`, `router-id`, and interface IPv6 addresses, but neither router has OSPFv3 enabled on its interfaces (`ospfv3 1 ipv6 area 0` or `ipv6 ospf 1 area 0`). Because OSPFv3 has no `network` statement, interfaces remain inactive until explicitly enabled.",
+          "why_others_fail": {
+            "B": "Both R1 and R2 already have `ipv6 unicast-routing` configured in global configuration mode.",
+            "C": "Link-local addresses only need to be unique per broadcast/point-to-point segment; reusing `fe80::1` across separate interfaces (`g0/0` and `s0/0/0`) on R1 is completely valid.",
+            "D": "Address-family initialization occurs automatically when `ospfv3 1 ipv6 area 0` is applied to an interface (or via `address-family ipv6 unicast`), and the missing interface attachment is the direct blocker."
+          }
+        },
+        {
+          "id": "10.2-mcq-02",
+          "source": "encor_v8_quiz",
+          "question": "How are OSPFv3 interarea routes identified in the routing table?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "OI",
+            "B": "IA",
+            "C": "O",
+            "D": "EX"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In Cisco IOS/IOS-XE `show ipv6 route` output, inter-area OSPFv3 routes (learned from Type 3 Inter-Area Prefix LSAs) are displayed with the routing code `OI`.",
+          "why_others_fail": {
+            "B": "`IA` by itself is not a valid Cisco IOS routing table code (OSPFv2 IPv4 uses `O IA`, whereas IPv6 uses `OI`).",
+            "C": "`O` indicates an Intra-Area OSPFv3 route learned within the same area.",
+            "D": "`EX` is not an OSPFv3 route code (OSPFv3 external routes display as `OE1` or `OE2`)."
+          }
+        },
+        {
+          "id": "10.2-mcq-03",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. Which configuration on R1 would advertise a summary route of the two LANs to R2?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod10_03_2020-12-18_095633.jpg",
+          "code_block": null,
+          "options": {
+            "A": "area 0 range 2001:db8:10::/44",
+            "B": "area 0 range 2001:db8:11::/48",
+            "C": "area 0 range 2001:db8:20::/44",
+            "D": "area 0 range 2001:db8:21::/48"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "The exhibit shows R1 advertising `2001:db8:21:10::/64` and `2001:db8:22:10::/64`. Converting the 4th hextet (`0x0021` = `0010 0001`, `0x0022` = `0010 0010`) shows the first 44 bits (`2001:0db8:0020::/44`) match both subnets cleanly, so `area 0 range 2001:db8:20::/44` summarizes both LANs.",
+          "why_others_fail": {
+            "A": "`2001:db8:10::/44` covers `2001:db8:10::` through `2001:db8:1f::`, which does not include `:21:` or `:22:`.",
+            "B": "`2001:db8:11::/48` matches only `2001:db8:11::` prefixes.",
+            "D": "`2001:db8:21::/48` covers only `2001:db8:21:10::/64` and fails to include `2001:db8:22:10::/64`."
+          }
+        },
+        {
+          "id": "10.2-mcq-04",
+          "source": "encor_v8_quiz",
+          "question": "When configuring OSPFv3 summarization, on which router should summarization be configured?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ABR",
+            "B": "ASBR",
+            "C": "DR or BDR",
+            "D": "any OSPFv3 router in the domain"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Just like OSPFv2, OSPFv3 inter-area route summarization (`area <src> range <ipv6-prefix>/<len>`) must be configured on an Area Border Router (ABR), which translates intra-area prefixes into Type 3 Inter-Area Prefix LSAs.",
+          "why_others_fail": {
+            "B": "An ASBR summarizes external redistributed prefixes using `summary-prefix`, not inter-area Type 3 prefixes.",
+            "C": "A DR or BDR manages multi-access adjacency formation within a single area and cannot summarize routes.",
+            "D": "Internal non-ABR routers must keep an identical intra-area LSDB for loop-free SPF and cannot perform `area range` summarization."
+          }
+        },
+        {
+          "id": "10.2-mcq-05",
+          "source": "encor_v8_quiz",
+          "question": "What must be done as a prerequisite to starting the OSPFv3 process on a Cisco router?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "initialize the IPv6 routing process",
+            "B": "define the router ID",
+            "C": "initialize the IPv6 address family",
+            "D": "assign IPv6 addresses to interfaces"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Before OSPFv3 can forward IPv6 packets or start originating IPv6 routing updates on Cisco IOS/IOS-XE, IPv6 routing must be enabled globally using `ipv6 unicast-routing` (A).",
+          "why_others_fail": {
+            "B": "If any IPv4 interface is up/up, OSPFv3 can automatically elect a 32-bit Router ID; manual `router-id` is only mandatory if the router has no IPv4 interfaces.",
+            "C": "Activating `ospfv3 <pid> ipv6 area <id>` on an interface implicitly initializes the IPv6 address family under `router ospfv3`, but it cannot operate without `ipv6 unicast-routing`.",
+            "D": "While interfaces need IPv6 enabled (`ipv6 address` or `ipv6 enable`), global `ipv6 unicast-routing` is the global prerequisite for the IPv6 routing process."
+          }
+        },
+        {
+          "id": "10.2-mcq-06",
+          "source": "encor_v8_quiz",
+          "question": "Under which configuration mode are OSPFv3 summarization commands issued?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "address-family configuration mode",
+            "B": "user configuration mode",
+            "C": "interface configuration mode",
+            "D": "global configuration mode"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In unified Address-Family OSPFv3 (`router ospfv3 <pid>`), summarization commands such as `area <id> range <prefix/len>` are issued under `address-family ipv6 unicast` (or `address-family ipv4 unicast`) configuration mode (`(config-router-af)#`).",
+          "why_others_fail": {
+            "B": "User EXEC mode (`>`) permits only non-privileged monitoring commands, never routing configuration.",
+            "C": "Interface configuration mode enables OSPFv3 participation and sets link parameters (`cost`, `network`, timers), not area summarization.",
+            "D": "Global configuration mode (`(config)#`) enters `router ospfv3`, not the per-AF `area range` command itself."
+          }
+        },
+        {
+          "id": "10.2-mcq-07",
+          "source": "encor_v8_dikta",
+          "question": "How do you enable OSPFv3 on an interface?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Use the command network prefix/prefix-length under the OSPF process.",
+            "B": "Use the command network interface-id under the OSPF process.",
+            "C": "Use the command ospfv3 process-id ipv6 area area-id under the interface.",
+            "D": "Nothing. OSPFv3 is enabled on all IPv6 interfaces upon initialization of the OSPF process."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In modern Address-Family OSPFv3 (`router ospfv3`), OSPFv3 is enabled directly on each interface via `ospfv3 <process-id> ipv6 area <area-id>` (or `ipv6 ospf <process-id> area <area-id>` in Classic OSPFv3).",
+          "why_others_fail": {
+            "A": "OSPFv3 completely eliminated the `network` statement used in OSPFv2.",
+            "B": "There is no `network interface-id` command under `router ospfv3` or `ipv6 router ospf`.",
+            "D": "Initializing `router ospfv3` never automatically enables OSPF on interfaces; each interface must be explicitly attached to an area."
+          }
+        },
+        {
+          "id": "10.2-mcq-08",
+          "source": "encor_v8_dikta",
+          "question": "True or false: On a brand-new router installation, OSPFv3 requires only that an IPv6 link-local address be configured and that OSPFv3 be enabled on that interface to form an OSPFv3 neighborship with another router.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. On a brand-new router with zero IPv4 addresses configured, OSPFv3 has no IPv4 address from which to derive a mandatory 32-bit Router ID (it defaults to `0.0.0.0`), so the OSPFv3 process will not form adjacencies until `router-id <A.B.C.D>` is statically configured.",
+          "why_others_fail": {
+            "A": "True is incorrect because every OSPFv3 router requires a unique non-zero 32-bit Router ID even in pure IPv6 deployments."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "10.2-lab-01",
+          "title": "Address-Family OSPFv3 IPv6 Deployment, Passive Interfaces & Loopback Tuning",
+          "difficulty": "Intermediate",
+          "scenario": "Deploy modern Address-Family OSPFv3 (`router ospfv3 1`) on R1 (`1.1.1.1`) and R2 (`2.2.2.2`) across an Ethernet link (`2001:db8:12::/64`) in Area 0. R1 also has an IPv6-only router state (no IPv4 addresses) and a LAN/Loopback `Loopback10` (`2001:db8:10::1/64`) that must advertise its true `/64` prefix instead of `/128` without sending OSPFv3 Hellos.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Loopback10: 2001:db8:10::1/64)\"] -->|\"Passive Interface\"| R1[\"R1 (router ospfv3 1 / RID 1.1.1.1)\"]\n    R1 <-->|\"Gi0/0 Area 0 (2001:db8:12::/64)\"| R2[\"R2 (router ospfv3 1 / RID 2.2.2.2)\"]",
+          "task_requirements": [
+            "Enable `ipv6 unicast-routing` globally on both R1 and R2.",
+            "Configure `router ospfv3 1` with explicit `router-id 1.1.1.1` on R1 and `router-id 2.2.2.2` on R2.",
+            "Enable `ospfv3 1 ipv6 area 0` on `GigabitEthernet0/0` (both routers) and `Loopback10` (R1).",
+            "Configure `passive-interface Loopback10` inside `address-family ipv6 unicast` on R1 and set `ospfv3 network point-to-point` on `Loopback10` so R2 learns `2001:db8:10::/64` instead of `/128`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ipv6 unicast-routing",
+              "R1(config)# router ospfv3 1",
+              "R1(config-router)# router-id 1.1.1.1",
+              "R1(config-router)# address-family ipv6 unicast",
+              "R1(config-router-af)# passive-interface Loopback10",
+              "R1(config)# interface GigabitEthernet0/0",
+              "R1(config-if)# ospfv3 1 ipv6 area 0",
+              "R1(config)# interface Loopback10",
+              "R1(config-if)# ospfv3 1 ipv6 area 0",
+              "R1(config-if)# ospfv3 network point-to-point",
+              "R2(config)# ipv6 unicast-routing",
+              "R2(config)# router ospfv3 1",
+              "R2(config-router)# router-id 2.2.2.2",
+              "R2(config)# interface GigabitEthernet0/0",
+              "R2(config-if)# ospfv3 1 ipv6 area 0"
+            ],
+            "required_syntax_elements": [
+              "ipv6 unicast-routing",
+              "router ospfv3 1",
+              "router-id 1.1.1.1",
+              "ospfv3 1 ipv6 area 0",
+              "passive-interface Loopback10",
+              "ospfv3 network point-to-point"
+            ],
+            "verification_commands": [
+              "show ospfv3 neighbor",
+              "show ospfv3 interface brief",
+              "show ipv6 route ospf",
+              "show ospfv3 database prefix"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `ipv6 unicast-routing` or `router-id` on an IPv6-only router.",
+              "Attempting to configure an OSPFv2-style `network` command under `router ospfv3`.",
+              "Forgetting `ospfv3 network point-to-point` on `Loopback10`, leaving R2 with a `/128` host route."
+            ],
+            "grading_instructions": "Ensure `ipv6 unicast-routing`, explicit 32-bit `router-id`, per-interface `ospfv3 1 ipv6 area 0`, `passive-interface Loopback10` in AF mode, and `ospfv3 network point-to-point` on Loopback10."
+          }
+        },
+        {
+          "id": "10.2-lab-02",
+          "title": "Classic OSPFv3 Multi-Area Configuration & ABR IPv6 Summarization",
+          "difficulty": "Intermediate",
+          "scenario": "R1 connects Area 1 (`2001:db8:21:10::/64` on `Gi0/1` and `2001:db8:22:10::/64` on `Gi0/2`) to Area 0 (`Gi0/0` toward R2) using Classic OSPFv3 (`ipv6 router ospf 1`). Summarize both Area 1 LAN prefixes into `2001:db8:20::/44` on ABR R1 so R2 installs a single `OI` summary route.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Area 1: 2001:db8:21:10::/64 & 22:10::/64)\"] --> R1[\"R1 (Classic OSPFv3 ABR: Area 1 + Area 0)\"]\n    R1 <-->|\"Gi0/0 Area 0\"| R2[\"R2 (Area 0 Router)\"]",
+          "task_requirements": [
+            "Enable `ipv6 unicast-routing` and `ipv6 router ospf 1` with `router-id 1.1.1.1` on R1 (`2.2.2.2` on R2).",
+            "Enable interfaces in their respective areas using Classic OSPFv3 syntax (`ipv6 ospf 1 area <id>`).",
+            "Configure ABR R1 to summarize Area 1 subnets into `2001:db8:20::/44` using `area 1 range`.",
+            "Verify `OI 2001:db8:20::/44` in R2's IPv6 routing table via `FE80::` next-hop."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ipv6 unicast-routing",
+              "R1(config)# ipv6 router ospf 1",
+              "R1(config-rtr)# router-id 1.1.1.1",
+              "R1(config-rtr)# area 1 range 2001:db8:20::/44",
+              "R1(config)# interface GigabitEthernet0/0",
+              "R1(config-if)# ipv6 ospf 1 area 0",
+              "R1(config)# interface GigabitEthernet0/1",
+              "R1(config-if)# ipv6 ospf 1 area 1",
+              "R1(config)# interface GigabitEthernet0/2",
+              "R1(config-if)# ipv6 ospf 1 area 1",
+              "R2(config)# ipv6 unicast-routing",
+              "R2(config)# ipv6 router ospf 1",
+              "R2(config-rtr)# router-id 2.2.2.2",
+              "R2(config)# interface GigabitEthernet0/0",
+              "R2(config-if)# ipv6 ospf 1 area 0"
+            ],
+            "required_syntax_elements": [
+              "ipv6 router ospf 1",
+              "ipv6 ospf 1 area 0",
+              "ipv6 ospf 1 area 1",
+              "area 1 range 2001:db8:20::/44"
+            ],
+            "verification_commands": [
+              "show ipv6 ospf neighbor",
+              "show ipv6 route ospf",
+              "show ipv6 ospf database prefix"
+            ],
+            "common_mistakes_to_penalize": [
+              "Specifying `area 0 range` instead of source area `area 1 range`.",
+              "Mixing `ospfv3 1 ipv6 area` (AF mode) on one interface with `ipv6 router ospf 1` on the same router without matching instance/process."
+            ],
+            "grading_instructions": "Confirm Classic OSPFv3 commands (`ipv6 router ospf 1`, `ipv6 ospf 1 area`), source area `area 1 range 2001:db8:20::/44` on R1, and `ipv6 unicast-routing` on both routers."
+          }
+        }
+      ]
+    },
+    {
+      "id": "10.3",
+      "title": "IPv4 Support in OSPFv3 (Address Families)",
+      "page_range": {
+        "book": "240-242",
+        "pdf": "293-295"
+      },
+      "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
+      "practical_applicable": true,
+      "topics_covered": [
+        "router ospfv3 Address-Family Architecture (IPv4 & IPv6)",
+        "IPv4-over-IPv6 Link-Local Next-Hop Mechanics"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "One Bilingual Dispatcher Running Both Delivery Fleets Over a Single Radio Channel",
+          "story": "Instead of hiring one operations team for OSPFv2 (IPv4 trucks) and a completely separate team for OSPFv3 (IPv6 vans), RFC 5838 lets you run **one unified OSPFv3 engine** (`router ospfv3`) acting as a bilingual dispatcher with two isolated clipboards: an IPv4 Address Family clipboard and an IPv6 Address Family clipboard.\n\nHere is the clever twist: even when dispatching IPv4 trucks, the dispatcher's radios ONLY transmit over the IPv6 Link-Local (`FE80::` / `FF02::5`) frequency! So that IPv4 trucks still know which physical IPv4 highway exit to take in the data plane, each neighbor slips its real IPv4 interface address inside the Type 8 Link LSA envelope—letting IPv4 packets travel normally without ever touching IPv6 in the data plane."
+        },
+        "what_it_is": "OSPFv3 Address Families (RFC 5838) allow a single `router ospfv3 <pid>` process to simultaneously carry both IPv4 and IPv6 routing topologies using separate `address-family ipv4 unicast` and `address-family ipv6 unicast` contexts. Crucially, even the IPv4 address family uses IPv6 Link-Local transport (`FE80::`, `FF02::5`/`FF02::6`) in the control plane while encoding IPv4 next-hop addresses inside Type 8 Link LSAs for the IPv4 data plane.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (router ospfv3 1 / ipv6 enable)\"] <-->|\"IPv6 AF (Instance ID 0 / FF02::5)\"| R2[\"R2 (10.1.12.2 + FE80::2)\"]\n    R2 -->|\"IPv4 AF (Instance ID 64): Type 8 Link LSA Encodes 10.1.12.2\"| R1\n    R1 -->|\"IPv4 RIB and CEF FIB Next-Hop = 10.1.12.2 (Native IPv4 Data Plane)\"| R2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. IPv4 Support in OSPFv3 (RFC 5838 Address Families)\nHistorically, dual-stack networks had to run two separate routing processes—OSPFv2 (`router ospf 1`) for IPv4 and OSPFv3 (`ipv6 router ospf 1`) for IPv6—doubling control-plane configuration, timers, and operational overhead. **RFC 5838** extends OSPFv3 with **Address Families (AF)**, allowing a single `router ospfv3 <pid>` process to route **both IPv4 and IPv6** simultaneously.\n\n* **Key Architectural Rule (CRITICAL EXAM CONCEPT):**\n  * Even when routing **IPv4 prefixes** under `address-family ipv4 unicast`, **OSPFv3 ALWAYS uses IPv6 Link-Local (`FE80::`) packets for transport!**\n  * Every OSPFv3 IPv4 packet is encapsulated inside an **IPv6 header** (Next Header `89`, source `FE80::`, destination `FF02::5` / `FF02::6`), and the IPv4 next-hop is carried inside the OSPFv3 **Type 8 Link LSA** (encoded as an IPv4-mapped or IPv4 address in the Link-Local LSA).\n  * **Consequence:** Every interface participating in OSPFv3 IPv4 AF **MUST have IPv6 enabled**—either via an explicit IPv6 address or via **`ipv6 enable`** (which auto-generates an `FE80::` Link-Local address without requiring a Global Unicast IPv6 address!).\n\n---\n\n### 2. Instance ID Separation & Independent LSDBs\nHow does a single OSPFv3 process keep IPv4 and IPv6 routing tables completely separate on the same wire? By using distinct **Instance ID** ranges in the OSPFv3 packet header:\n\n| Address Family | Default Instance ID Range | Transport Protocol | LSDB Scope |\n| :--- | :--- | :--- | :--- |\n| **`address-family ipv6 unicast`** | **`0`** (range `0–31`) | IPv6 Link-Local (`FE80::`) | Separate IPv6 LSDB per area |\n| **`address-family ipv4 unicast`** | **`64`** (range `64–95`) | IPv6 Link-Local (`FE80::`) | Separate IPv4 LSDB per area |\n\nBecause `Instance ID 0` (IPv6) and `Instance ID 64` (IPv4) are different, OSPFv3 maintains **two completely independent neighbor state machines and two independent LSDBs**—meaning IPv4 and IPv6 can even use different Area IDs on the same interface if desired, though they typically share Area assignments.\n\n---\n\n### 3. Unified Dual-Stack IOS-XE Configuration\n```ios\n! Enable both IPv4 (default) and IPv6 unicast routing\nR1(config)# ipv6 unicast-routing\n\nR1(config)# router ospfv3 1\nR1(config-router)#  router-id 1.1.1.1\nR1(config-router)#  address-family ipv4 unicast\nR1(config-router-af)#   passive-interface Loopback0\nR1(config-router-af)#  exit-address-family\nR1(config-router)#  address-family ipv6 unicast\nR1(config-router-af)#   passive-interface Loopback0\nR1(config-router-af)#  exit-address-family\n\n! Even on an IPv4-only interface, ipv6 enable is MANDATORY for OSPFv3 IPv4 AF!\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip address 10.1.12.1 255.255.255.252\nR1(config-if)#  ipv6 enable\nR1(config-if)#  ospfv3 1 ipv4 area 0\nR1(config-if)#  ospfv3 1 ipv6 area 0\n\nR1(config)# interface Loopback0\nR1(config-if)#  ip address 10.0.0.1 255.255.255.255\nR1(config-if)#  ipv6 address 2001:DB8::1/128\nR1(config-if)#  ospfv3 1 ipv4 area 0\nR1(config-if)#  ospfv3 1 ipv6 area 0\n```\n\n* **Tuning Order Note:** Interface-level tuning commands such as `ospfv3 cost 10` or `ospfv3 network point-to-point` apply to **both** IPv4 and IPv6 address families unless qualified with `ipv4` or `ipv6` (e.g., `ospfv3 1 ipv4 cost 10` vs. `ospfv3 1 ipv6 cost 20`).\n\n---\n\n### 4. Verification of Dual-Stack OSPFv3 (`show ospfv3` & `show ip route`)\n```text\nR1# show ospfv3 neighbor\n\n            OSPFv3 1 address-family ipv4 (router-id 1.1.1.1)\n\nNeighbor ID     Pri   State           Dead Time   Interface ID    Interface\n2.2.2.2           1   FULL/DR         00:00:35    4               GigabitEthernet0/0\n\n            OSPFv3 1 address-family ipv6 (router-id 1.1.1.1)\n\nNeighbor ID     Pri   State           Dead Time   Interface ID    Interface\n2.2.2.2           1   FULL/DR         00:00:35    4               GigabitEthernet0/0\n\nR1# show ospfv3 interface GigabitEthernet0/0 | include Instance|Area|Address\n  Link Local Address FE80::1, Interface ID 3\n  Area 0, Process ID 1, Instance ID 64, Router ID 1.1.1.1\n  Link Local Address FE80::1, Interface ID 3\n  Area 0, Process ID 1, Instance ID 0, Router ID 1.1.1.1\n\nR1# show ip route ospf\n      10.0.0.0/32 is subnetted, 1 subnets\nO        10.0.0.2 [110/2] via 10.1.12.2, 00:06:12, GigabitEthernet0/0\n```\n\n**Output Interpretation:**\n* **`address-family ipv4` & `address-family ipv6`**: Notice `show ospfv3 neighbor` displays two separate adjacency tables under Process `1`—one for IPv4 (`Instance ID 64`) and one for IPv6 (`Instance ID 0`).\n* **`Link Local Address FE80::1`**: Both `Instance ID 64` (IPv4) and `Instance ID 0` (IPv6) share the same IPv6 Link-Local transport address `FE80::1`.\n* **`via 10.1.12.2`**: Even though OSPFv3 control-plane packets travel over IPv6 Link-Local (`FE80::`), the IPv4 RIB (`show ip route ospf`) installs a normal **IPv4 next-hop** (`10.1.12.2`, learned via the IPv4 AF Type 8 Link LSA) so IPv4 data-plane forwarding works seamlessly.\n\n---\n\n### 5. Dual-Stack OSPFv3 Troubleshooting Checklist & `show ospfv3 database`\nWhen deploying unified dual-stack OSPFv3 (`address-family ipv4 unicast` and `address-family ipv6 unicast`), most failures stem from one of four subtle misconfigurations:\n\n1. **Missing `ipv6 enable` on IPv4-Only Links:** Even if an interface carries zero Global Unicast IPv6 traffic, OSPFv3 IPv4 AF **cannot** transmit Hellos (`FF02::5`) without an `FE80::` Link-Local address. Always verify `Link Local Address FE80::...` appears in `show ospfv3 interface`.\n2. **Missing `ipv6 unicast-routing`:** Required globally on IOS-XE before IPv6 Link-Local or Global Unicast routing and OSPFv3 AF adjacencies initialize properly.\n3. **Mismatched Instance IDs or Areas:** By default, IPv4 AF uses `Instance ID 64` and IPv6 AF uses `Instance ID 0`. If one side overrides `instance <id>` on an interface (`ospfv3 1 ipv4 area 0 instance 65`), the Hello packet is silently ignored.\n4. **Forgetting Address-Family Context for Summarization/Filtering:** Commands like `area 1 range 10.1.0.0 255.255.252.0`, `passive-interface`, and `maximum-paths` must be entered **inside `address-family ipv4 unicast`** (for IPv4) or **`address-family ipv6 unicast`** (for IPv6), not at the top-level `router ospfv3 1` prompt.\n\n```text\nR1# show ospfv3 database\n\n            OSPFv3 Router with ID (1.1.1.1) (Process 1)\n\n                Router Link States (Area 0) [AF IPv4]\n\nADV Router      Age         Seq#       Fragment ID  Link count  Bits\n1.1.1.1         312         0x80000003 0            1           None\n2.2.2.2         315         0x80000002 0            1           None\n\n                Link (Type-8) Link States (Area 0) [AF IPv4]\n\nADV Router      Age         Seq#       Link ID    Interface\n1.1.1.1         314         0x80000001 3          Gi0/0\n2.2.2.2         316         0x80000001 4          Gi0/0\n\n                Intra Area Prefix Link States (Area 0) [AF IPv4]\n\nADV Router      Age         Seq#       Link ID    Ref-lstype  Ref-LSID\n1.1.1.1         312         0x80000002 0          0x2001      0\n2.2.2.2         315         0x80000002 4096       0x2002      4\n```\n\n**Output Interpretation:**\n* **`[AF IPv4]`**: Confirms OSPFv3 maintains a dedicated IPv4 LSDB using the exact same Type 1/2/8/9 LSA architecture—meaning IPv4 prefixes are carried inside Type 9 Intra-Area Prefix LSAs while IPv4 next-hops are exchanged via Type 8 Link LSAs over IPv6 Link-Local transport.",
+        "exam_traps": [
+          "Enabling `ospfv3 1 ipv4 area 0` on an IPv4-only interface WITHOUT configuring `ipv6 enable` (or an IPv6 address): OSPFv3 IPv4 AF transports all control-plane packets over IPv6 Link-Local (`FE80::`), so the adjacency will never form without IPv6 enabled on the link.",
+          "Thinking OSPFv3 IPv4 AF installs `FE80::` as the IPv4 data-plane next-hop in `show ip route`: control-plane packets use `FE80::`, but the Type 8 Link LSA carries the peer's IPv4 address so `show ip route` installs a normal IPv4 next-hop.",
+          "Assuming IPv4 and IPv6 under `router ospfv3 1` share one single LSDB: they use separate Instance IDs (`64` for IPv4, `0` for IPv6) and maintain completely separate LSDBs and neighbor tables.",
+          "Configuring `ipv6 ospf 1 area 0` (classic) when intending to use Address-Family OSPFv3 (`router ospfv3 1`): AF mode requires `ospfv3 1 ipv4 area <id>` and `ospfv3 1 ipv6 area <id>`.",
+          "Forgetting to enter `address-family ipv4 unicast` under `router ospfv3 1` before configuring `area range` or `passive-interface` for IPv4."
+        ],
+        "key_takeaways": [
+          "RFC 5838 Address-Family OSPFv3 enables a single `router ospfv3 <pid>` process to route both IPv4 and IPv6.",
+          "OSPFv3 IPv4 AF still uses IPv6 Link-Local (`FE80::`) transport, making `ipv6 enable` mandatory on IPv4-only interfaces.",
+          "IPv4 AF uses Instance ID `64` (`64–95`) while IPv6 AF uses Instance ID `0` (`0–31`), keeping their LSDBs and neighbor tables completely independent.",
+          "Interface Area bindings use `ospfv3 <pid> ipv4 area <id>` and `ospfv3 <pid> ipv6 area <id>`.",
+          "Despite IPv6 Link-Local control-plane transport, `show ip route ospf` installs standard IPv4 next-hop addresses."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "10.3-mcq-01",
+          "source": "encor_v8_quiz",
+          "question": "What is the instance ID range reserved for the IPv4 unicast address family in OSPFv3?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "33-63",
+            "B": "65-95",
+            "C": "97-127",
+            "D": "128-191"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Per Cisco curriculum / RFC 5838 OSPFv3 Address-Family Instance ID allocation, `65–95` (with `64` as the default IPv4 unicast AF base in RFC 5838; `64–95` total block) is the reserved IPv4 unicast Instance ID option here (B), isolating IPv4 AF control packets from IPv6 AF (`0–31`).",
+          "why_others_fail": {
+            "A": "`32–63` (`33–63`) is reserved for the IPv6 Multicast Address Family.",
+            "C": "`96–127` (`97–127`) is reserved for the IPv4 Multicast Address Family.",
+            "D": "`128–191` is reserved for future/unassigned address families, not IPv4 Unicast."
+          }
+        },
+        {
+          "id": "10.3-mcq-02",
+          "source": "encor_v8_dikta",
+          "question": "True or false: OSPFv3 support for IPv4 networks only requires that an IPv4 address be assigned to the interface and that the OSPFv3 process be initialized for IPv4.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Even when `router ospfv3` carries ONLY the `ipv4 unicast` Address Family, all OSPFv3 control-plane packets (Hellos, DBDs, LSAs) still travel over IPv6 Link-Local addressing (`FE80::`, `FF02::5`). Therefore, every participating interface MUST also have IPv6 enabled (`ipv6 enable` or an IPv6 address) to generate a Link-Local address.",
+          "why_others_fail": {
+            "A": "True is incorrect because without an IPv6 Link-Local address on the interface, `ospfv3 <pid> ipv4 area <id>` cannot send or receive OSPFv3 Hellos."
+          }
+        },
+        {
+          "id": "10.3-mcq-03",
+          "source": "encor_v1_2_generated",
+          "question": "R1 and R2 run unified `router ospfv3 1` with `address-family ipv4 unicast` on GigabitEthernet0/0 (`10.1.12.1/24` and `10.1.12.2/24`). How does R1 learn the IPv4 next-hop `10.1.12.2` for R2's Loopback prefix `2.2.2.2/32` when all OSPFv3 control-plane packets travel over IPv6 `FE80::`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R2 encapsulates IPv4 data packets inside IPv6-in-IPv4 tunnels toward `FE80::1`.",
+            "B": "R2 encodes its IPv4 interface address (`10.1.12.2`) inside the IPv4-AF Type 8 Link LSA, allowing R1 to install a native IPv4 next-hop in its IPv4 RIB/CEF FIB.",
+            "C": "R2 carries `10.1.12.2` inside the 32-bit OSPFv3 Router ID field of its Hello packets.",
+            "D": "R1 automatically translates R2's `FE80::2` EUI-64 MAC address via Proxy ARP into `10.1.12.2`."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Under RFC 5838, an OSPFv3 router running `address-family ipv4 unicast` encodes its local IPv4 interface address inside the Link-Local Address field of its IPv4-AF Type 8 Link LSA. R1 reads that address and installs `2.2.2.2/32 via 10.1.12.2` into the IPv4 RIB/CEF FIB for native IPv4 forwarding.",
+          "why_others_fail": {
+            "A": "Only the OSPFv3 control plane uses IPv6 Link-Local packets; the data plane forwards pure native IPv4 packets without IPv6 encapsulation.",
+            "C": "The 32-bit OSPF Router ID is purely a topological identifier and does not have to match the interface IP used as the forwarding next-hop.",
+            "D": "Link-Local EUI-64 MAC translation has no mechanism to derive an arbitrary IPv4 subnet address."
+          }
+        },
+        {
+          "id": "10.3-mcq-04",
+          "source": "encor_v1_2_generated",
+          "question": "An interface on R1 is configured with `ip address 10.1.12.1 255.255.255.0`, `ipv6 address 2001:db8:12::1/64`, `ospfv3 1 ipv4 area 0`, and `ospfv3 1 ipv6 area 0`. How does R1 prevent IPv4 and IPv6 OSPFv3 packets from colliding on the shared `FF02::5` multicast channel?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 uses `FF02::5` for IPv6 AF and `224.0.0.5` for IPv4 AF.",
+            "B": "R1 tags packets with distinct 8-bit Instance IDs (default `0` for IPv6 AF and `64` for IPv4 AF) and maintains separate adjacencies and LSDBs.",
+            "C": "R1 merges IPv4 and IPv6 prefixes into a single shared LSDB and runs one combined Dijkstra SPF.",
+            "D": "R1 automatically places IPv4 AF on UDP port 646 and IPv6 AF on IP Protocol 89."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "RFC 5838 uses the 8-bit Instance ID field in the OSPFv3 header (`0–31`, default `0` for IPv6 Unicast; `64–95`, default `64` for IPv4 Unicast) so both address families share `FF02::5`/`FF02::6` cleanly while maintaining completely isolated neighbor adjacencies and LSDBs.",
+          "why_others_fail": {
+            "A": "OSPFv3 IPv4 AF never uses `224.0.0.5`; both address families run over IPv6 Link-Local multicast `FF02::5`/`FF02::6`.",
+            "C": "Each address family maintains its own separate LSDB, SPF tree, and RIB (`show ospfv3 address-family ipv4 database` vs `ipv6`).",
+            "D": "UDP port 646 is used by MPLS LDP; OSPFv3 always uses IPv6 Protocol 89."
+          }
+        },
+        {
+          "id": "10.3-mcq-05",
+          "source": "encor_v1_2_generated",
+          "question": "R1 is configured with `router ospfv3 1` and `ospfv3 1 ipv4 area 0` on GigabitEthernet0/0. R2 on the same link is configured with classic OSPFv2 (`router ospf 1` and `network 10.1.12.0 0.0.0.255 area 0`). What is the result?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R1 and R2 form a `FULL` adjacency in Area 0 because both advertise IPv4 subnets.",
+            "B": "R1 and R2 stay stuck in `EXSTART` due to MTU mismatch.",
+            "C": "No adjacency forms because OSPFv3 IPv4 AF sends OSPF Version 3 packets over IPv6 Link-Local, whereas OSPFv2 sends OSPF Version 2 packets over IPv4.",
+            "D": "The adjacency forms only if `ipv6 enable` is configured on both R1 and R2."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "OSPFv3 (`router ospfv3`) IPv4 Address Family and OSPFv2 (`router ospf`) are completely incompatible wire protocols: OSPFv3 uses OSPF Version 3 encapsulated in IPv6 Link-Local packets (`FF02::5`), while OSPFv2 uses OSPF Version 2 encapsulated in IPv4 (`224.0.0.5`).",
+          "why_others_fail": {
+            "A": "Adjacency is impossible between OSPF Version 2 and OSPF Version 3 regardless of matching IPv4 subnets or area IDs.",
+            "B": "They never reach `INIT`, let alone `EXSTART`, because they listen on different network protocols and multicast groups.",
+            "D": "Even with `ipv6 enable` on R2, an OSPFv2 process will never process OSPFv3 packets."
+          }
+        },
+        {
+          "id": "10.3-mcq-06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `router ospfv3 1` with `address-family ipv4 unicast` on R1 and R2, and binds `GigabitEthernet0/0` on both routers using `ospfv3 1 ipv4 area 0`. Both interfaces have valid IPv4 addresses in `10.1.12.0/30` and can ping each other, yet `show ospfv3 neighbor` shows no neighbors. What is the most likely cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ipv6 enable` (or an IPv6 address) is missing on `GigabitEthernet0/0`, preventing IPv6 Link-Local transport.",
+            "B": "OSPFv3 IPv4 AF requires `network 10.1.12.0 0.0.0.3 area 0` under `address-family ipv4 unicast`.",
+            "C": "Instance ID `64` must be manually configured on `GigabitEthernet0/0` before IPv4 AF can start.",
+            "D": "OSPFv3 IPv4 AF cannot operate over Ethernet broadcast interfaces without `ospfv3 network non-broadcast`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "OSPFv3 IPv4 Address-Family (RFC 5838) still encapsulates all OSPF Hello and LSA packets inside IPv6 Link-Local (`FE80::`) packets. Without `ipv6 enable` or an IPv6 address on the interface, no Link-Local address exists and OSPFv3 cannot transmit or receive packets.",
+          "why_others_fail": {
+            "B": "OSPFv3 does not use `network` statements; interfaces are bound directly with `ospfv3 <pid> ipv4 area <id>`.",
+            "C": "IOS-XE automatically assigns Instance ID `64` to `address-family ipv4 unicast`; manual Instance ID configuration is not required.",
+            "D": "OSPFv3 supports standard Ethernet `broadcast` network types natively with `FF02::5` and `FF02::6`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "10.3-lab-01",
+          "title": "Unified Dual-Stack OSPFv3 (IPv4 & IPv6 Address Families) with Link-Local Transport",
+          "difficulty": "Advanced",
+          "scenario": "Migrate R1 (`1.1.1.1`) and R2 (`2.2.2.2`) to a single `router ospfv3 1` process carrying both IPv4 (`10.1.12.0/30`, Loopback0 `192.168.1.1/32` / `192.168.2.2/32`) and IPv6 (`2001:db8:12::/64`). Additionally, interface `Gi0/1` on R1 is an IPv4-only transit link (`10.1.13.1/30`) toward R3 (`3.3.3.3`) running ONLY `address-family ipv4 unicast` in OSPFv3—meaning `Gi0/1` has NO global IPv6 address and must explicitly activate IPv6 Link-Local transport.",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (Dual-Stack AF: IPv4 + IPv6)\"] <-->|\"Gi0/0 Area 0\"| R1[\"R1 (router ospfv3 1 / RID 1.1.1.1)\"]\n    R1 <-->|\"Gi0/1 Area 0 (IPv4-AF + ipv6 enable)\"| R3[\"R3 (IPv4-Only AF / RID 3.3.3.3)\"]",
+          "task_requirements": [
+            "Enable `ipv6 unicast-routing` and configure `router ospfv3 1` on R1, R2, and R3 with explicit `router-id` values.",
+            "On R1 and R2 `GigabitEthernet0/0`, enable BOTH `ospfv3 1 ipv4 area 0` and `ospfv3 1 ipv6 area 0`.",
+            "On R1 and R3 `GigabitEthernet0/1` (no global IPv6 address), configure `ipv6 enable` alongside `ip address` and `ospfv3 1 ipv4 area 0` so the IPv4 AF adjacency can form over IPv6 Link-Local.",
+            "Verify separate Instance IDs (`64` vs `0`) and confirm `show ip route ospf` on R3 learns `192.168.2.2/32` with IPv4 next-hop `10.1.13.1`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "R1(config)# ipv6 unicast-routing",
+              "R1(config)# router ospfv3 1",
+              "R1(config-router)# router-id 1.1.1.1",
+              "R1(config-router)# address-family ipv4 unicast",
+              "R1(config-router-af)# exit-address-family",
+              "R1(config-router)# address-family ipv6 unicast",
+              "R1(config-router-af)# exit-address-family",
+              "R1(config)# interface GigabitEthernet0/0",
+              "R1(config-if)# ospfv3 1 ipv4 area 0",
+              "R1(config-if)# ospfv3 1 ipv6 area 0",
+              "R1(config)# interface GigabitEthernet0/1",
+              "R1(config-if)# ip address 10.1.13.1 255.255.255.252",
+              "R1(config-if)# ipv6 enable",
+              "R1(config-if)# ospfv3 1 ipv4 area 0",
+              "R3(config)# router ospfv3 1",
+              "R3(config-router)# router-id 3.3.3.3",
+              "R3(config)# interface GigabitEthernet0/1",
+              "R3(config-if)# ip address 10.1.13.2 255.255.255.252",
+              "R3(config-if)# ipv6 enable",
+              "R3(config-if)# ospfv3 1 ipv4 area 0"
+            ],
+            "required_syntax_elements": [
+              "ospfv3 1 ipv4 area 0",
+              "ospfv3 1 ipv6 area 0",
+              "ipv6 enable",
+              "router ospfv3 1"
+            ],
+            "verification_commands": [
+              "show ospfv3 address-family ipv4 neighbor",
+              "show ospfv3 address-family ipv6 neighbor",
+              "show ospfv3 address-family ipv4 database link",
+              "show ip route ospf"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `ipv6 enable` on `Gi0/1`, preventing IPv4 AF OSPFv3 Hellos from transmitting over `FE80::`/`FF02::5`.",
+              "Attempting to peer `ospfv3 1 ipv4 area 0` on R1 with classic OSPFv2 (`router ospf 1`) on R3."
+            ],
+            "grading_instructions": "Verify `ipv6 enable` is configured on IPv4-only link `Gi0/1` on both R1 and R3, both `ipv4` and `ipv6` AFs are activated on `Gi0/0`, and `router ospfv3 1` is used across all routers."
+          }
+        }
+      ]
+    }
+  ]
+}

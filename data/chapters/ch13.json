@@ -1,0 +1,1156 @@
+{
+  "chapter_id": "13",
+  "part": "Part III — Routing",
+  "title": "Multicast",
+  "page_range": {
+    "book": "334-369",
+    "pdf": "387-422"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.3.d Describe multicast protocols (RPF check, PIM SM, IGMP v2/v3, SSM, bidir, MSDP)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter9_MultiCast_Comm.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "13.1",
+      "title": "Multicast Fundamentals & L2/L3 Addressing",
+      "page_range": {
+        "book": "337-342",
+        "pdf": "390-395"
+      },
+      "exam_domain": "3.3.d Describe multicast protocols",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Unicast vs. Broadcast vs. Multicast Architecture",
+        "Class D IPv4 Multicast Addressing (224.0.0.0-239.255.255.255) & Scopes",
+        "Layer 2 Multicast MAC Mapping (01:00:5e:xx:xx:xx & 32:1 Overlap)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "FM Radio Broadcast Tower vs. Individual Door-to-Door Couriers",
+          "story": "Imagine broadcasting a live concert to 1,000 listeners. **Unicast** is like hiring 1,000 individual couriers to carry separate audio tapes from the stage—destroying the venue's exit bandwidth. **Broadcast** is like driving a loudspeaker truck down every street in the city, waking up millions of people who never asked to listen. **Multicast** is an FM radio station (`224.0.0.0–239.255.255.255`): the DJ transmits **one** signal into the air, and network switches/routers duplicate it at intersections only toward neighborhoods where radios are actively tuned to that frequency. However, because the Layer 2 radio dial only has 23 tuning notches (`01:00:5e:xx:xx:xx`), 32 different Layer 3 stations share each Layer 2 dial position!"
+        },
+        "what_it_is": "IP Multicast delivers a single packet stream from a source to an interested group of receivers without duplicating traffic at the source or flooding uninterested hosts. It relies on Class D IPv4 group addresses (`224.0.0.0/4`) for Layer 3 identification and maps them deterministically—with a 32:1 overlap—into IEEE `01:00:5e` MAC addresses at Layer 2.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Multicast Source / 10.1.1.10)\"] -->|\"1 Stream -> 239.1.1.1 (L2 MAC 01:00:5e:01:01:01)\"| S1[\"S1 (L2 Switch with IGMP Snooping)\"]\n    S1 -->|\"Replicates Frame to Interested Receiver\"| PC1[\"PC1 (Joined 239.1.1.1)\"]\n    S1 -.->|\"Pruned (Unicast floods N streams; Broadcast hits all)\"| PC2[\"PC2 (Uninterested Host)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. Unicast vs. Broadcast vs. Multicast Architecture\n\nEnterprise IP networks support three fundamental traffic-delivery paradigms. Understanding how each replicates packets across routers and switches explains why multicast is indispensable for real-time 1-to-many applications (IPTV, financial market data feeds, software imaging, and VXLAN BUM traffic).\n\n| Forwarding Paradigm | Destination Address | Source Streams Sent | Uninterested Hosts Impacted? | Layer 4 Transport | Typical Enterprise Use Case |\n|---|---|---|---|---|---|\n| **Unicast** (1-to-1) | Specific host IP | `N` streams for `N` receivers | No | TCP or UDP | HTTP/HTTPS, SSH, SQL queries |\n| **Broadcast** (1-to-All) | `255.255.255.255` or subnet broadcast | `1` stream (subnet-bounded) | **Yes** (all NICs/CPUs interrupt) | UDP only | ARP, DHCP Discover, NetBIOS |\n| **Multicast** (1-to-Many) | Class D (`224.0.0.0`–`239.255.255.255`) | `1` stream (replicated at branch points) | **No** (when IGMP Snooping is active) | UDP only | IPTV, stock tickers, paging, OSPF/EIGRP/PIM control |\n\n**Why Unicast Fails at Scale:** If a video server streams a 10 Mbps HD feed to 1,000 branch receivers over unicast, the server NIC and WAN uplink must transmit `1,000 * 10 Mbps = 10 Gbps`. With IP multicast, the server emits a single **10 Mbps** stream; each Layer 3 router along the distribution tree replicates packets *only* out interfaces that lead to active receivers.\n\n**Why Multicast Uses UDP:** Multicast packets are unidirectional from source to group. TCP requires a 3-way handshake, sequence/ACK tracking, and per-receiver congestion windows, which cannot scale across thousands of anonymous group members. Multicast therefore relies on **UDP** (no reliability or ordering at L4; applications such as RTP/RTCP or FEC handle loss recovery at L7).\n\n**TTL Scoping Rule:** By default, many multicast applications set `TTL = 1` on link-local control traffic so packets never cross a Layer 3 boundary. Routed multicast applications (such as IPTV) must explicitly set `TTL > 1`. Every router decrements the IP TTL by 1 and also supports **TTL thresholding** (`ip multicast ttl-threshold <value>`) on an interface to block streams whose remaining TTL is below the threshold.\n\n---\n\n### 2. IPv4 Class D Multicast Addressing & Scopes\n\nIPv4 multicast uses **Class D** addresses, identified by the leading four binary bits **`1110`** (`224.0.0.0` through `239.255.255.255`, or `224.0.0.0/4`). Class D addresses represent logical **groups**, never physical interfaces—a multicast address can **never** be the source IP of a packet, and Class D has no subnet mask.\n\n| Address Range | Scope / Block Name | Routable? | Key Protocols & ENCOR Examples |\n|---|---|---|---|\n| `224.0.0.0` – `224.0.0.255` (`/24`) | **Link-Local Control Block** | **No** (TTL = 1, never routed) | `224.0.0.1` (All Hosts), `224.0.0.2` (All Routers), `224.0.0.5`/`.6` (OSPF), `224.0.0.9` (RIPv2), `224.0.0.10` (EIGRP), `224.0.0.13` (PIMv2), `224.0.0.18` (VRRP), `224.0.0.22` (IGMPv3), `224.0.0.102` (HSRPv2) |\n| `224.0.1.0` – `238.255.255.255` | **Internetwork / Globally Scoped** | Yes | `224.0.1.39` (Auto-RP Announce), `224.0.1.40` (Auto-RP Discovery), `224.0.1.129` (PTP) |\n| `232.0.0.0` – `232.255.255.255` (`/8`) | **Source-Specific Multicast (SSM)** | Yes | Dedicated to `(S, G)` SSM (RFC 4607); requires IGMPv3 and eliminates RPs |\n| `233.0.0.0` – `233.255.255.255` (`/8`) | **GLOP Addressing** | Yes | Embeds 16-bit BGP ASN in middle two octets (`233.<ASN-high>.<ASN-low>.0/24`) |\n| `239.0.0.0` – `239.255.255.255` (`/8`) | **Administratively Scoped (Private)** | Enterprise-only | RFC 2365; equivalent to RFC 1918 unicast. `239.255.0.0/16` is site-local |\n\n> [!TIP]\n> **Exam Memory Anchor — Link-Local vs. Auto-RP:** Notice that `224.0.0.13` (PIMv2) and `224.0.0.22` (IGMPv3) are in `224.0.0.0/24` and are strictly link-local (`TTL = 1`). By contrast, Cisco Auto-RP uses `224.0.1.39` and `224.0.1.40`—in the `224.0.1.0/24` **routable** range—precisely because RP announcements must traverse multiple Layer 3 hops across the campus.\n\n---\n\n### 3. Layer 2 Multicast MAC Mapping & the 32:1 Overlap\n\nEthernet switches forward frames using Layer 2 MAC addresses, not Layer 3 IP addresses. To avoid broadcasting multicast at Layer 2, RFC 1112 defines a deterministic algorithm that maps a 32-bit IPv4 Class D address onto a 48-bit IEEE 802 MAC address:\n\n1. **Fixed 25-bit Prefix:** Every IPv4 multicast MAC starts with **`01:00:5e:`** followed by a **`0`** in the 25th bit (`01:00:5e:00:00:00` through `01:00:5e:7f:ff:ff`).\n   - Notice the `I/G` (Individual/Group) bit—the least significant bit of the first byte (`0x01`)—is set to `1`, marking it as a Layer 2 multicast/group frame.\n   - The 25th bit is hardcoded to `0` because the IEEE allocated only half of the `01:00:5e` OUI (`00`–`7f` in the fourth octet) to IPv4 multicast.\n2. **Low-Order 23 Bits Copied:** The **lowest 23 bits** of the 32-bit IPv4 address are copied directly into the **lowest 23 bits** of the MAC address.\n3. **5 Ignored Bits (`2^5 = 32:1` Overlap):**\n   - Bits `1–4` (highest 4 bits) are always `1110` (Class D).\n   - Bits `5–9` (**5 bits**) are **completely ignored** by the MAC mapping!\n   - Because `2^5 = 32`, **32 different IPv4 multicast addresses map to the exact same Layer 2 multicast MAC address**.\n\n#### Worked Binary/Hex Overlap Example\n\nConsider `224.1.1.1`, `224.129.1.1`, `225.1.1.1`, and `239.129.1.1`:\n\n- **`224.1.1.1`**:\n  - Octet 1: `224` = `1110 0000` (last 4 bits = `0000`)\n  - Octet 2: `1` = `0000 0001` (bit 9 is `0`; remaining 7 bits = `000 0001` = `0x01`)\n  - Octets 3–4: `1.1` = `0x01`, `0x01`\n  - **Mapped MAC:** `01:00:5e:01:01:01`\n- **`239.129.1.1`**:\n  - Octet 1: `239` = `1110 1111` (last 4 bits `1111` are **ignored**)\n  - Octet 2: `129` = `1000 0001` (MSB `1` is **ignored**; remaining 7 bits = `000 0001` = `0x01`)\n  - Octets 3–4: `1.1` = `0x01`, `0x01`\n  - **Mapped MAC:** `01:00:5e:01:01:01` (identical!)\n\n**Operational Consequence:**\n- **Avoid `x.0.0.x` and `x.128.0.x` in Production:** Link-local `224.0.0.1` (All Hosts) and `224.0.0.2` (All Routers) map to `01:00:5e:00:00:01` and `01:00:5e:00:00:02`. Because switches treat `01:00:5e:00:00:xx` as link-local control MACs that must **flood all ports** (bypassing IGMP snooping), assigning `239.0.0.1` or `239.128.0.1` for an enterprise video stream causes that video stream to collide with `01:00:5e:00:00:01` and flood every port on the VLAN!\n- **L3 Filtering Still Required:** Even with IGMP snooping, a host subscribed to `239.1.1.1` receives L2 frames for `224.129.1.1` if another host on the same VLAN joins it, forcing the host OS IP stack to discard unwanted packets at Layer 3.\n\n---\n\n### 4. Cisco IOS-XE Verification & Baseline Commands\n\nEven before enabling PIM, you can verify multicast packet handling and L2/L3 mapping on IOS-XE:\n\n```ios\n! Verify global multicast routing status and active (*,G) / (S,G) state\nR1# show ip mroute\nIP Multicast Routing Table\nFlags: D - Dense, S - Sparse, B - Bidir Group, s - SSM Group, C - Connected,\n       L - Local, P - Pruned, R - RP-bit set, F - Register flag,\n       T - SPT-bit set, J - Join SPT, M - MSDP created entry, E - Extranet,\n       X - Proxy Join Timer Running, A - Candidate for MSDP Advertisement,\n       U - URD, I - Received Source Specific Host Report,\n       Z - Multicast Tunnel, z - MDT-data group sender,\n       Y - Joined MDT-data group, y - Sending to MDT-data group,\n       G - Received BGP C-Mroute, g - Sent BGP C-Mroute,\n       N - Received BGP Shared-Tree Prune, n - BGP C-Mroute suppressed,\n       Q - Received BGP S-A Route, q - Sent BGP S-A Route,\n       V - RD & Vector, v - Vector, p - PIM Joins on route,\n       x - VxLAN group, c - PFP-SA cache created entry,\n       * - determined by Assert, # - value included in outgoing ttl threshold\n       D - Drop\n\n(*, 239.1.1.10), 00:12:41/00:02:51, RP 10.255.0.1, flags: SJC\n  Incoming interface: GigabitEthernet0/0/0, RPF nbr 10.1.12.1\n  Outgoing interface list:\n    GigabitEthernet0/0/1, Forward/Sparse, 00:12:41/00:02:51\n\n! Test multicast reachability from a router (TTL defaults to 255 in extended ping or 1 in basic)\nR1# ping 239.1.1.10 repeat 5\nType escape sequence to abort.\nSending 5, 100-byte ICMP Echos to 239.1.1.10, timeout is 2 seconds:\nReply to request 0 from 10.20.20.10, 4 ms\nReply to request 1 from 10.20.20.10, 2 ms\n\n! Inspect Layer 2 multicast MAC table on a Catalyst switch\nSW1# show mac address-table multicast\nVlan    Mac Address       Type        Ports\n----    -----------       ----        -----\n  20    0100.5e01.010a    IGMP        Gi1/0/1, Gi1/0/12\n```",
+        "exam_traps": [
+          "32:1 MAC Overlap Trap: Five bits (bits 5-9 of the IPv4 address) are ignored during L2 mapping, causing 32 Class D IPs (such as 224.1.1.1, 224.129.1.1, and 239.129.1.1) to share 01:00:5e:01:01:01.",
+          "224.0.0.x / 239.0.0.x / 239.128.0.x Flood Trap: Switches bypass IGMP snooping for 01:00:5e:00:00:xx so link-local protocols (OSPF, EIGRP, HSRP) never break. Using 239.0.0.x or 239.128.0.x for application streams causes L2 flooding across every port in the VLAN.",
+          "Link-Local vs. Auto-RP Scope Trap: 224.0.0.13 (PIM) and 224.0.0.22 (IGMPv3) are TTL=1 link-local addresses that never cross a router. Auto-RP (224.0.1.39 / 224.0.1.40) is in 224.0.1.0/24 and IS routable.",
+          "Class D Source IP Trap: A Class D address can never be a packet's source IP, nor does it have a subnet mask; multicast routing uses unicast routing tables for RPF.",
+          "TTL Threshold Trap: Multicast applications often default to TTL=1; if TTL=1 arrives at a router, it is silently dropped without an ICMP Time Exceeded message."
+        ],
+        "key_takeaways": [
+          "IPv4 multicast uses Class D (224.0.0.0-239.255.255.255, binary prefix 1110) with UDP transport; routers replicate streams only at tree branch points.",
+          "224.0.0.0/24 is link-local (TTL=1); 232.0.0.0/8 is SSM; 233.0.0.0/8 is GLOP (embeds 16-bit ASN); 239.0.0.0/8 is Administratively Scoped (private).",
+          "Multicast MAC mapping uses fixed prefix 01:00:5e + 0 (25th bit) + lowest 23 bits of the IPv4 address, creating a 32:1 overlap.",
+          "Never assign 239.0.0.x or 239.128.0.x to multicast applications because they collide with 01:00:5e:00:00:xx and flood all switch ports.",
+          "TTL=1 prevents link-local multicast from crossing Layer 3 boundaries; routed streams require TTL > 1."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "13.1-q1",
+          "source": "encor_v8_quiz",
+          "question": "An IPv6 enabled device sends a data packet with the destination address of FF02::1. What is the target of this packet?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "all IPv6 DHCP servers",
+            "B": "all IPv6 enabled nodes on the local link",
+            "C": "all IPv6 configured routers on the local link",
+            "D": "all IPv6 configured routers across the network"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "FF02::1 is the IPv6 link-local All-Nodes multicast address (scope 2 = link-local). Every IPv6-enabled interface on that local link listens to and processes packets sent to FF02::1.",
+          "why_others_fail": {
+            "A": "All IPv6 DHCPv6 relay agents and servers listen to FF02::1:2 (link-local) or FF05::1:3 (site-local), not FF02::1.",
+            "C": "All IPv6 routers on the local link listen to FF02::2, whereas FF02::1 targets all IPv6 nodes (both hosts and routers).",
+            "D": "FF02::/16 has a link-local scope (the '2' nibble), so packets sent to FF02::1 are never routed across the wider network."
+          }
+        },
+        {
+          "id": "13.1-q2",
+          "source": "encor_v8_quiz",
+          "question": "What is the hexadecimal representation of the first 24 bits of any multicast MAC address?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "01:00:5E",
+            "B": "00:E1:12",
+            "C": "01:5E:01",
+            "D": "00:1E:12"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "IANA allocated the Ethernet OUI 01:00:5E for IPv4 multicast MAC addresses, fixing the first 25 bits to 01:00:5E (with bit 25 set to 0) and mapping the low-order 23 bits of the Class D IPv4 address into the remaining MAC bits.",
+          "why_others_fail": {
+            "B": "00:E1:12 has the I/G (Individual/Group) bit set to 0 (even first octet 0x00), making it a unicast MAC prefix rather than a multicast MAC.",
+            "C": "01:5E:01 swaps the second and third octets; the IEEE/IANA IPv4 multicast prefix is strictly 01:00:5E.",
+            "D": "00:1E:12 has bit 0 of the first byte equal to 0, indicating a unicast MAC address rather than a multicast frame."
+          }
+        },
+        {
+          "id": "13.1-q3",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following transmission methods is multicast known for?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "One-to-one",
+            "B": "One-to-all",
+            "C": "One-for-all",
+            "D": "All-for-one",
+            "E": "One-to-many"
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "IP multicast uses a one-to-many (or many-to-many) delivery model in which a source transmits a single packet stream that routers and switches replicate only toward interested receivers.",
+          "why_others_fail": {
+            "A": "One-to-one describes unicast communication between a single sender and a single receiver.",
+            "B": "One-to-all describes broadcast communication, which forces every host in the subnet to receive and process the frame.",
+            "C": "One-for-all is not a standard IP network transmission paradigm.",
+            "D": "All-for-one is not a standard IP network transmission paradigm."
+          }
+        },
+        {
+          "id": "13.1-q4",
+          "source": "encor_v8_dikta",
+          "question": "Which protocols are essential to multicast operation? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Open Shortest Path First (OSPF)",
+            "B": "Protocol Independent Multicast (PIM)",
+            "C": "Internet Group Management Protocol (IGMP)",
+            "D": "Auto-RP and BSR"
+          },
+          "correct_options": [
+            "B",
+            "C"
+          ],
+          "why_correct": "IP multicast relies on IGMP between end hosts and first-hop routers to signal group membership at Layer 2/subnet edges, and PIM between Layer 3 routers to build loop-free multicast distribution trees.",
+          "why_others_fail": {
+            "A": "OSPF is a unicast IGP; while PIM consults the unicast RIB (which OSPF may populate), PIM is protocol-independent and works with any IGP or static routes.",
+            "D": "Auto-RP and BSR are optional RP discovery mechanisms for PIM-SM; static RP or SSM can operate without them."
+          }
+        },
+        {
+          "id": "13.1-q5",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following multicast address ranges match the administratively scoped block? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "239.0.0.0 to 239.255.255.255",
+            "B": "232.0.0.0 to 232.255.255.255",
+            "C": "224.0.0.0 to 224.0.0.255",
+            "D": "239.0.0.0/8",
+            "E": "224.0.1.0/24"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "IANA reserves 239.0.0.0/8 (239.0.0.0 through 239.255.255.255) as the administratively scoped (private) multicast address block for internal enterprise use, analogous to RFC 1918 unicast space.",
+          "why_others_fail": {
+            "B": "232.0.0.0 to 232.255.255.255 (232.0.0.0/8) is reserved for Source-Specific Multicast (SSM), not general administratively scoped groups.",
+            "C": "224.0.0.0 to 224.0.0.255 (224.0.0.0/24) is the link-local control block (TTL=1, never routed), such as 224.0.0.1 and 224.0.0.13.",
+            "E": "224.0.1.0/24 falls within the globally routable internetwork control block (e.g., Auto-RP 224.0.1.39/.40), not the private 239.0.0.0/8 block."
+          }
+        },
+        {
+          "id": "13.1-q6",
+          "source": "encor_v8_dikta",
+          "question": "The first 24 bits of a multicast MAC address always start with ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "01:5E:00",
+            "B": "01:00:53",
+            "C": "01:00:5E",
+            "D": "01:05:E0",
+            "E": "none of the above"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Every IPv4 Layer 2 multicast MAC address begins with the fixed 24-bit OUI 01:00:5E (plus the 25th bit forced to 0), with the remaining 23 bits copied from the low-order 23 bits of the IPv4 Class D address.",
+          "why_others_fail": {
+            "A": "01:5E:00 misorders the second and third bytes of the IANA multicast OUI.",
+            "B": "01:00:53 uses 0x53 instead of 0x5E in the third octet.",
+            "D": "01:05:E0 shifts the hex nibbles across the second and third octets instead of 01:00:5E.",
+            "E": "01:00:5E is the exact standard 24-bit prefix, so 'none of the above' is incorrect."
+          }
+        },
+        {
+          "id": "13.1-q7",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer deploys two multicast applications using group addresses 224.1.1.5 and 239.129.1.5 on the same Layer 2 VLAN with IGMP snooping enabled. Which Layer 2 MAC address behavior occurs for both streams?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both groups map to 01:00:5e:01:01:05, causing the switch to forward frames for both groups to ports joined to either group.",
+            "B": "224.1.1.5 maps to 01:00:5e:01:01:05 while 239.129.1.5 maps to 01:00:5e:81:01:05, keeping L2 forwarding completely isolated.",
+            "C": "Because 239.129.1.5 is administratively scoped, the Layer 2 switch drops its frames unless PIM-DM is enabled.",
+            "D": "IGMP snooping rewrites the 25th bit of the destination MAC address to 1 so the 32 overlapping IP groups remain unique."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "IPv4 multicast-to-MAC mapping preserves only the lower 23 bits of the 32-bit Class D IP address (forcing the 25th MAC bit to 0). Both 224.1.1.5 and 239.129.1.5 share the exact same lower 23 bits (0x010105, ignoring bits 4-8 including the 128 bit of the second octet), so both map to 01:00:5e:01:01:05 (32:1 overlap).",
+          "why_others_fail": {
+            "B": "The 25th bit of an IPv4 multicast MAC address is always fixed at 0, so the second MAC octet can never exceed 0x7f (never 0x81).",
+            "C": "Layer 2 switches forward 239.0.0.0/8 frames normally by MAC address; administrative scoping applies to Layer 3 domain boundaries.",
+            "D": "Switches never rewrite destination multicast MAC addresses; the 32:1 overlap is an architectural property of IEEE/IANA IPv4 multicast MAC mapping."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "13.2",
+      "title": "IGMP (v2/v3) & IGMP Snooping",
+      "page_range": {
+        "book": "343-348",
+        "pdf": "396-401"
+      },
+      "exam_domain": "3.3.d IGMP v2/v3 (30% Infrastructure)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "IGMPv2 Membership Reports, Queries, Leave Group & Querier Election",
+        "IGMPv3 Source-Specific Multicast (SSM) Include/Exclude",
+        "IGMP Snooping & Switch Multicast Filtering Mechanics"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Apartment Intercom Check-Ins vs. Package Hallway Monitors",
+          "story": "Think of **IGMP** as the building's front-desk concierge asking tenants on the intercom every 60 seconds: 'Is anyone still watching the sports channel?' In **IGMPv2**, the first tenant who yells 'Yes, Channel 5!' silences the others on that floor (**report suppression**) so the concierge only hears one reply, and when the last person leaves they buzz `Leave`. In **IGMPv3**, tenants can be picky: 'Send me Channel 5 *only* from Broadcaster A (`INCLUDE`), or from everyone *except* Broadcaster B (`EXCLUDE`).' Meanwhile, **IGMP Snooping** is the hallway switch listening quietly to those intercom replies so it sends the TV feed ONLY to Apartment 4B instead of flooding every door on the floor."
+        },
+        "what_it_is": "Internet Group Management Protocol (IGMP) operates between end hosts and their first-hop multicast router to dynamically register and prune group memberships. IGMPv2 adds fast Leave processing and deterministic Querier election, IGMPv3 introduces source filtering (`INCLUDE`/`EXCLUDE`) required for Source-Specific Multicast (SSM), and Layer 2 IGMP Snooping allows switches to forward multicast frames exclusively to ports with interested receivers.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Receiver / Joins 239.1.1.1)\"] -->|\"IGMPv2 Report (239.1.1.1) or IGMPv3 (224.0.0.22)\"| S1[\"S1 (IGMP Snooping: 01:00:5e:01:01:01 -> Port 1)\"]\n    PC2[\"PC2 (No Join / Silent)\"] -.->|\"Multicast Traffic Pruned\"| S1\n    S1 -->|\"Forwards Reports ONLY out mrouter Port\"| R1[\"R1 (PIM Router & Lowest-IP IGMP Querier / 224.0.0.1)\"]\n    R1 -->|\"Leave Check: 224.0.0.2 Leave -> Group-Specific Query\"| S1",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. IGMP Protocol Overview & Version Comparison\n\nThe **Internet Group Management Protocol (IGMP)** runs directly over IPv4 (**IP Protocol 2**, `TTL = 1`) between end hosts (receivers) and their first-hop multicast router (Last-Hop Router, or LHR). IGMP allows hosts to dynamically signal which multicast groups they want to join or leave.\n\n| Feature | IGMPv1 (RFC 1112) | IGMPv2 (RFC 2236) | IGMPv3 (RFC 3376) |\n|---|---|---|---|\n| **Report Destination** | Group IP (`239.x.x.x`) | Group IP (`239.x.x.x`) | **`224.0.0.22`** (All IGMPv3 Routers) |\n| **Report Suppression** | Yes (hosts listen & suppress) | Yes (hosts listen & suppress) | **No** (all hosts report to `224.0.0.22`) |\n| **Explicit Leave Message** | No (silent 3-min timeout) | **Yes** (`224.0.0.2` All-Routers) | Yes (empty `INCLUDE {}` or `TO_IN{}` record) |\n| **Querier Election** | Relied on PIM DR | **Lowest IPv4 address** wins | **Lowest IPv4 address** wins |\n| **Source Filtering (SSM)** | No (`*, G` only) | No (`*, G` only) | **Yes** (`INCLUDE` / `EXCLUDE` source lists) |\n| **Leave Latency** | ~180 seconds | ~2 seconds (Group-Specific Query) | ~2 seconds |\n\n---\n\n### 2. IGMPv2 Mechanics, Querier Election & Leave Latency\n\nIGMPv2 is the baseline version on legacy enterprise VLANs and operates using four message types:\n\n1. **General Membership Query (`224.0.0.1`):** Sent by the elected **IGMP Querier** every **60 seconds** (`ip igmp query-interval`). Contains a **Max Response Time** field (default **10 seconds**, `ip igmp query-max-response-time`). Each interested host starts a random jitter timer between `0` and `10s` to prevent report storms.\n2. **Membership Report (`Group Address`):** The first host whose random timer expires sends a Membership Report directly to the group IP (`239.x.x.x`). Because other hosts on the same LAN also listen to `239.x.x.x`, they **suppress** their own reports for that group (**Report Suppression**). The router only needs to know *at least one* receiver exists on the subnet.\n3. **Querier Election:** If multiple multicast routers share a multi-access subnet, all routers initially send General Queries. When a router hears a General Query from a neighbor with a **lower IPv4 address**, it stops sending queries and starts the **Other Querier Present Interval** (`2 * query-interval + 0.5 * max-response-time` = **125 seconds** default). If the Querier fails and 125 seconds elapse without a query, remaining routers re-elect the lowest IP.\n4. **Leave Group (`224.0.0.2`) & Group-Specific Query:** When a host exits an application, it sends an IGMPv2 Leave message to `224.0.0.2` (All-Routers). The Querier immediately sends **2 Group-Specific Queries** (default **1 second** apart, `ip igmp last-member-query-interval 1000` ms) addressed to the specific group IP. If no remaining host replies within **~2 seconds**, the router removes the interface from the group's Outgoing Interface List (OIL).\n\n---\n\n### 3. IGMPv3 & Source-Specific Multicast (SSM) Signaling\n\n**IGMPv3 (RFC 3376)** is mandatory for **Source-Specific Multicast (SSM)** in `232.0.0.0/8` because IGMPv2 can only express interest in `(*, G)` (\"any source sending to `G`\").\n\n- **Dedicated Destination (`224.0.0.22`):** All IGMPv3 Membership Reports are sent to `224.0.0.22` (All IGMPv3-Capable Routers) rather than the group IP. Because other hosts do not listen to `224.0.0.22`, **report suppression is eliminated**, allowing switches and routers to track exact per-host `(S, G)` state.\n- **Filter Modes (`INCLUDE` vs. `EXCLUDE`):**\n  - **`INCLUDE {S1, S2}`:** Receive traffic *only* from listed sources `S1` and `S2` for group `G` (standard SSM behavior).\n  - **`EXCLUDE {S1}`:** Receive traffic from *all* sources *except* `S1`. An **`EXCLUDE {}`** (empty exclude list) is the IGMPv3 equivalent of an ASM `(*, G)` join!\n  - **Leaving in IGMPv3:** A host sends a `CHANGE_TO_INCLUDE_MODE {}` (empty include list) record to `224.0.0.22`.\n- **Backward Compatibility:** If an IGMPv2 host joins the same subnet and sends a v2 report, the IGMPv3 router automatically falls back to **IGMPv2 compatibility mode** for that specific group (`Host Compatibility Mode: v2`).\n\n---\n\n### 4. IGMP Snooping & Switch Multicast Filtering Mechanics\n\nWithout **IGMP Snooping** (enabled by default on Cisco Catalyst IOS-XE switches), a Layer 2 switch floods every multicast frame out **all ports in the VLAN** because multicast MACs (`01:00:5e:xx:xx:xx`) are never learned as source MACs in the standard CAM table.\n\n**How IGMP Snooping Works:**\n1. **mrouter Port Discovery:** The switch intercepts PIMv2 Hellos (`224.0.0.13`) and IGMP General Queries (`224.0.0.1`) to identify **multicast router (`mrouter`) ports**—ports leading toward upstream L3 routers.\n2. **Host Port Learning:** The switch intercepts IGMP Membership Reports (both L2 multicast MAC and L3 IP payload) from hosts and programs the CAM table so frames for that multicast MAC are forwarded *only* to interested host ports and `mrouter` ports.\n3. **Report Suppression & Proxy Reporting:** Because snooping intercepts host reports, the switch prevents host A's report from reaching host B, then forwards a single aggregated report out the `mrouter` port. (Note: **IGMPv3 `224.0.0.22`** is also snooped by modern switches.)\n4. **Isolated L2 VLAN Trap (IGMP Snooping Querier):** If a VLAN has **no Layer 3 SVI / PIM router**, no device sends periodic IGMP General Queries. IGMP snooping entries age out after ~260 seconds and multicast breaks or floods! You must enable an **IGMP Snooping Querier** (`ip igmp snooping querier`) on the switch so it emits General Queries on behalf of the VLAN.\n5. **Immediate-Leave (`Fast-Leave`):** `ip igmp snooping vlan <id> immediate-leave` bypasses the 2-second Group-Specific Query delay and prunes the port immediately upon receiving a Leave. **Trap:** Only enable Immediate-Leave on **single-host access ports**; on a port connected to a downstream switch or hub with multiple receivers, the first host leaving will cut off all other receivers on that port!\n\n---\n\n### 5. Cisco IOS-XE Configuration & Verification\n\n```ios\n! --- Router (LHR / Querier) Configuration ---\nip multicast-routing\n\ninterface GigabitEthernet0/0/1\n description Receiver VLAN 20 Gateway\n ip address 10.20.20.1 255.255.255.0\n ip pim sparse-mode\n ip igmp version 3\n ip igmp query-interval 60\n ip igmp query-max-response-time 5\n ! Static join for testing (router processes packets) vs static-group (fast-switched)\n ip igmp static-group 232.1.1.10 source 10.10.10.50\n\n! --- Switch (IGMP Snooping & Isolated VLAN 99 Querier) ---\nip igmp snooping\nip igmp snooping vlan 99 querier\nip igmp snooping vlan 99 querier address 10.99.99.254\nip igmp snooping vlan 20 immediate-leave\n```\n\n```ios\nR1# show ip igmp interface GigabitEthernet0/0/1\nGigabitEthernet0/0/1 is up, line protocol is up\n  Internet address is 10.20.20.1/24\n  IGMP is enabled on interface\n  Current IGMP host version is 3\n  Current IGMP router version is 3\n  IGMP query interval is 60 seconds\n  IGMP configured query interval is 60 seconds\n  IGMP querier timeout is 125 seconds\n  IGMP max query response time is 5 seconds\n  Last member query count is 2\n  Last member query response interval is 1000 ms\n  Inbound IGMP access group is not set\n  IGMP activity: 14 joins, 2 leaves\n  Multicast routing is enabled on interface\n  IGMP querying router is 10.20.20.1 (this system)\n\nR1# show ip igmp groups\nIGMP Connected Group Membership\nGroup Address    Interface                Uptime    Expires   Last Reporter   Group Accounted\n232.1.1.10       GigabitEthernet0/0/1     00:08:14  stopped   10.20.20.25\n224.0.1.40       GigabitEthernet0/0/1     01:14:02  00:02:11  10.20.20.1\n\nSW1# show ip igmp snooping mrouter\nVlan    ports\n----    -----\n  20    Gi1/0/48(dynamic)\n\nSW1# show ip igmp snooping groups\nVlan      Group                    Type        Version     Port List\n-----------------------------------------------------------------------\n20        232.1.1.10               igmp        v3          Gi1/0/5, Gi1/0/48\n```",
+        "exam_traps": [
+          "IGMPv2 Querier Election Trap: The router with the LOWEST IPv4 address wins IGMP Querier election (opposite of PIM DR, where the HIGHEST IP wins tie-breaks).",
+          "IGMPv3 Destination Trap: IGMPv3 reports go to 224.0.0.22 (All IGMPv3 Routers), NOT the target group IP, eliminating report suppression.",
+          "Isolated VLAN Snooping Trap: Without an L3 SVI/PIM router sending General Queries, IGMP snooping cannot maintain group memberships unless you configure 'ip igmp snooping vlan <id> querier'.",
+          "Immediate-Leave Multi-Host Trap: Enabling 'immediate-leave' on a trunk or port with multiple receivers drops the stream for all remaining hosts as soon as the first host sends a Leave.",
+          "ip igmp join-group vs. static-group Trap: 'ip igmp join-group' forces the router CPU to process-switch the multicast traffic, whereas 'ip igmp static-group' fast-switches it in hardware."
+        ],
+        "key_takeaways": [
+          "IGMP uses IP Protocol 2 with TTL=1; IGMPv2 uses 224.0.0.1 (Queries), 224.0.0.2 (Leaves), and Group-Specific Queries for ~2s leave latency.",
+          "IGMPv2 elects the lowest IPv4 address as Querier; standby routers wait 125s (Other Querier Present) before taking over.",
+          "IGMPv3 sends reports to 224.0.0.22 with INCLUDE/EXCLUDE source lists, enabling SSM (S, G) and disabling report suppression.",
+          "IGMP Snooping inspects L3 IGMP payloads to map multicast MACs to host ports and discovers mrouter ports via PIM Hellos and IGMP Queries.",
+          "Use 'ip igmp snooping vlan <id> querier' in pure Layer 2 VLANs with no L3 gateway, and restrict 'immediate-leave' to single-host access ports."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "13.2-q1",
+          "source": "encor_v8_quiz",
+          "question": "IGMP snooping examines traffic at which OSI layer(s)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Layer 2",
+            "B": "Layer 3",
+            "C": "Layer 2 and Layer 3",
+            "D": "Layer 2, Layer 3, and Layer 4"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "IGMP snooping operates on Layer 2 switches by inspecting Layer 2 multicast MAC frames and peering into the encapsulated Layer 3 IGMP Membership Reports/Leaves (IP Protocol 2) to map multicast groups to specific switch ports.",
+          "why_others_fail": {
+            "A": "Inspecting only Layer 2 headers cannot distinguish IGMP Joins/Leaves from data or tell which IPv4 group a host requested (especially given the 32:1 MAC overlap).",
+            "B": "A Layer 2 switch forwards frames using Layer 2 CAM/multicast MAC tables in addition to inspecting the Layer 3 IGMP payload.",
+            "D": "IGMP runs directly over IP (IP Protocol 2) with no Layer 4 TCP or UDP header, so Layer 4 inspection is not involved."
+          }
+        },
+        {
+          "id": "13.2-q2",
+          "source": "encor_v8_quiz",
+          "question": "What is the default maximum response time for a general membership query message sent to the all-host group address 224.0.0.1 in an attached subnet?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "5 seconds",
+            "B": "8 seconds",
+            "C": "10 seconds",
+            "D": "12 seconds"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In IGMPv2/v3, General Membership Queries sent to 224.0.0.1 carry a Max Response Time field defaulting to 10 seconds (100 tenths of a second), spreading host Membership Reports randomly across that window to avoid bursts.",
+          "why_others_fail": {
+            "A": "5 seconds is half the RFC 2236 default Max Response Time.",
+            "B": "8 seconds is not the default IGMP General Query Max Response Time.",
+            "D": "12 seconds exceeds the RFC 2236 default Max Response Time of 10 seconds."
+          }
+        },
+        {
+          "id": "13.2-q3",
+          "source": "encor_v8_quiz",
+          "question": "Which version of IGMP supports Source Specific Multicast (SSM)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IGMPv1",
+            "B": "IGMPv2",
+            "C": "IGMPv3"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "IGMPv3 (RFC 3376) introduces INCLUDE and EXCLUDE source-filtering lists in Membership Reports (sent to 224.0.0.22), allowing receivers to specify the exact source S for an (S, G) SSM channel.",
+          "why_others_fail": {
+            "A": "IGMPv1 supports only (*, G) joins with no source filtering and no explicit Leave message.",
+            "B": "IGMPv2 adds explicit Leave messages and Querier election, but still only signals (*, G) without source lists unless aided by router-side SSM mapping."
+          }
+        },
+        {
+          "id": "13.2-q4",
+          "source": "encor_v8_quiz",
+          "question": "What message type would a receiver in a multicast environment send in order to receive a specific multicast feed?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IGMP include",
+            "B": "IGMP exclude",
+            "C": "IGMP join",
+            "D": "IGMP Version 2 specific query"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "To start receiving a specific multicast group stream, a receiver sends an IGMP Membership Report (commonly called an IGMP Join) to signal group interest to its local first-hop router.",
+          "why_others_fail": {
+            "A": "INCLUDE is a filter mode inside an IGMPv3 Membership Report rather than a standalone message type across general multicast.",
+            "B": "EXCLUDE is a filter mode inside an IGMPv3 Membership Report rather than the standard join message name.",
+            "D": "An IGMPv2 Group-Specific Query is sent by the Querier router after receiving a Leave message, not by a receiver wanting to join."
+          }
+        },
+        {
+          "id": "13.2-q5",
+          "source": "encor_v8_quiz",
+          "question": "Which two statements describe IGMP? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IGMPv2 supports multicast source filtering.",
+            "B": "IGMPv3 provides support for SSM.",
+            "C": "Multicast flooding on a LAN segment can be mitigated by using IGMP snooping.",
+            "D": "An IGMPv2 router will only allow IGMPv2 hosts to execute a join request.",
+            "E": "IGMPv1 only supports queries sent to a predefined group."
+          },
+          "correct_options": [
+            "B",
+            "C"
+          ],
+          "why_correct": "IGMPv3 supports source filtering (INCLUDE/EXCLUDE) needed for native SSM, and IGMP snooping lets Layer 2 switches inspect IGMP control traffic to forward multicast only out interested member and mrouter ports.",
+          "why_others_fail": {
+            "A": "IGMPv2 has no source-filtering capability; source filtering was introduced in IGMPv3.",
+            "D": "IGMPv2 routers are backward compatible with IGMPv1 hosts and accept IGMPv1 membership reports.",
+            "E": "IGMPv1 sends general queries to the All-Hosts address 224.0.0.1, which is not unique to IGMPv1."
+          }
+        },
+        {
+          "id": "13.2-q6",
+          "source": "encor_v8_dikta",
+          "question": "What does a host need to do to start receiving multicast traffic?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Send an IGMP join",
+            "B": "Send an unsolicited membership report",
+            "C": "Send an unsolicited membership query",
+            "D": "Send an unsolicited group specific query"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Rather than waiting up to 60 seconds for the next periodic General Query, a host immediately sends an unsolicited IGMP Membership Report upon joining a multicast group.",
+          "why_others_fail": {
+            "A": "While colloquially called an 'IGMP join', the actual IGMP protocol packet type defined in the RFC is an unsolicited Membership Report.",
+            "C": "Membership Queries are sent by multicast routers (the IGMP Querier), never by end-host receivers.",
+            "D": "Group-Specific Queries are sent by the Querier router in response to a Leave Group message, not by joining hosts."
+          }
+        },
+        {
+          "id": "13.2-q7",
+          "source": "encor_v8_dikta",
+          "question": "What is the main difference between IGMPv2 and IGMPv3?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IGMPv3’s max response time is 10 seconds by default.",
+            "B": "IGMPv3 sends periodic IGMP membership queries.",
+            "C": "IGMPv3 introduced a new IGMP membership report with source filtering support.",
+            "D": "IGMPv3 can only work with SSM, while IGMPv2 can only work with PIM-SM/DM."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "IGMPv3 retains IGMPv2 capabilities while introducing the Version 3 Membership Report (sent to 224.0.0.22) carrying INCLUDE/EXCLUDE source-filtering records for SSM.",
+          "why_others_fail": {
+            "A": "A 10-second default Max Response Time already existed in IGMPv2.",
+            "B": "Periodic IGMP Membership Queries are standard in IGMPv1, IGMPv2, and IGMPv3.",
+            "D": "IGMPv3 is fully backward compatible with IGMPv2/PIM-SM (using EXCLUDE with a null source list to represent (*, G))."
+          }
+        },
+        {
+          "id": "13.2-q8",
+          "source": "encor_v8_dikta",
+          "question": "True or false: IGMPv3 was designed to work exclusively with SSM and is not backward compatible with PIM-SM.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. IGMPv3 is backward compatible with IGMPv2 and PIM-SM: a host joining a standard (*, G) shared tree simply sends an IGMPv3 EXCLUDE{} (empty exclude list) report, and IGMPv3 routers fall back to v2 per group when legacy hosts exist.",
+          "why_others_fail": {
+            "A": "IGMPv3 is NOT restricted to SSM; it seamlessly supports both PIM-SSM (INCLUDE mode) and legacy PIM-SM/DM (*, G) groups."
+          }
+        },
+        {
+          "id": "13.2-q9",
+          "source": "encor_v8_dikta",
+          "question": "How can you avoid flooding of multicast frames in a Layer 2 network?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Disable unknown multicast flooding",
+            "B": "Enable multicast storm control",
+            "C": "Enable IGMP snooping",
+            "D": "Enable control plane policing"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Enabling IGMP snooping (RFC 4541) lets a Layer 2 switch intercept IGMP Reports/Leaves and build a per-VLAN port list so multicast frames are forwarded only to interested host ports and mrouter ports instead of flooding the VLAN.",
+          "why_others_fail": {
+            "A": "Disabling unknown multicast flooding without IGMP snooping would drop legitimate multicast streams because the switch wouldn't learn which ports want each group.",
+            "B": "Multicast storm control merely rate-limits/drops multicast traffic above a threshold without selectively forwarding to interested receivers.",
+            "D": "Control Plane Policing (CoPP) protects the router/switch CPU from excessive control-plane packets and does not filter L2 data-plane multicast flooding."
+          }
+        },
+        {
+          "id": "13.2-q10",
+          "source": "encor_v1_2_generated",
+          "question": "An isolated Layer 2 VLAN contains a multicast video server and several receivers on two Catalyst switches, with no Layer 3 SVI or PIM router present in that VLAN. When IGMP snooping is left at its default enabled state, multicast video fails after initial joins age out. Which two facts explain the root cause and fix? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Without an L3 PIM router, no device sends periodic IGMP General Queries, causing IGMP snooping entries to time out.",
+            "B": "Configure 'ip igmp snooping querier' on one switch so periodic queries refresh host memberships and establish an mrouter port.",
+            "C": "Configure 'ip pim dr-priority 200' on the access switch SVI to force lowest-IP IGMP Querier election.",
+            "D": "Disable IGMP snooping globally because IGMPv3 uses 224.0.0.22 and bypasses Layer 2 snooping.",
+            "E": "Configure 'ip igmp version 3' on the server NIC so the switch learns mrouter ports via PIM Hellos."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "IGMP snooping relies on periodic IGMP General Queries from a multicast router to trigger host Membership Reports and refresh forwarding entries. In an L2-only VLAN with no L3 router, enabling 'ip igmp snooping querier' on a Catalyst switch generates those periodic queries so snooping tables stay populated.",
+          "why_others_fail": {
+            "C": "PIM DR priority controls PIM Designated Router election (highest priority/IP), not IGMP Querier election (lowest IP), and requires an L3 PIM interface.",
+            "D": "Disabling IGMP snooping floods multicast out every port in the VLAN; IGMP snooping fully inspects IGMPv3 reports sent to 224.0.0.22.",
+            "E": "End hosts never send PIM Hellos, and changing the host IGMP version does not generate periodic IGMP Queries."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "13.2-lab1",
+          "title": "IGMPv3 Host Signaling & Isolated L2 IGMP Snooping Querier",
+          "difficulty": "Intermediate",
+          "scenario": "On campus distribution router R1 (connected to VLAN 20 receivers via GigabitEthernet0/0/1, IP 10.20.20.1/24) and access switch S1 (serving isolated server/receiver VLAN 99 with NO Layer 3 SVI or PIM router), configure IGMPv3 on R1's receiver interface with a tightened 5-second query max-response time and static group join for testing, and configure S1 so IGMP snooping in VLAN 99 stays operational without an L3 router.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (VLAN 20 Receiver)\"] -->|\"IGMPv3 Report 224.0.0.22\"| S1[\"S1 (Access Switch / IGMP Snooping + VLAN 99 Querier)\"]\n    S1 -->|\"mrouter Port Trunk\"| R1[\"R1 (Gi0/0/1 10.20.20.1/24 / IGMPv3 Querier)\"]\n    PC2[\"PC2 (VLAN 99 Isolated Receiver)\"] -->|\"VLAN 99 Access Port\"| S1",
+          "task_requirements": [
+            "Enable IP multicast routing globally on R1 (`ip multicast-routing`).",
+            "On R1 `GigabitEthernet0/0/1`, enable PIM sparse mode, set IGMP version 3 (`ip igmp version 3`), set the query max-response time to 5 seconds (`ip igmp query-max-response-time 5`), and statically join `239.20.20.20` (`ip igmp static-group 239.20.20.20`) for test verification.",
+            "On switch S1, ensure IGMP snooping is enabled globally (`ip igmp snooping`) and configure an IGMP snooping querier specifically for VLAN 99 (`ip igmp snooping vlan 99 querier` and `ip igmp snooping querier address 10.99.99.254`) so snooping entries do not age out in the L2-only VLAN."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1:",
+              "ip multicast-routing",
+              "interface GigabitEthernet0/0/1",
+              " ip address 10.20.20.1 255.255.255.0",
+              " ip pim sparse-mode",
+              " ip igmp version 3",
+              " ip igmp query-max-response-time 5",
+              " ip igmp static-group 239.20.20.20",
+              "! On S1:",
+              "ip igmp snooping",
+              "ip igmp snooping querier address 10.99.99.254",
+              "ip igmp snooping vlan 99 querier"
+            ],
+            "required_syntax_elements": [
+              "ip multicast-routing",
+              "ip igmp version 3",
+              "ip igmp query-max-response-time 5",
+              "ip igmp static-group 239.20.20.20",
+              "ip igmp snooping",
+              "ip igmp snooping vlan 99 querier"
+            ],
+            "verification_commands": [
+              "show ip igmp interface GigabitEthernet0/0/1",
+              "show ip igmp groups",
+              "show ip igmp snooping vlan 99",
+              "show ip igmp snooping querier vlan 99"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `ip multicast-routing` or `ip pim sparse-mode` on R1 Gi0/0/1, which prevents IGMP querier operation on the router interface.",
+              "Using `ip igmp join-group` instead of `ip igmp static-group` when only fast-switched/CEF forwarding without CPU process-level punt is intended (note both if mentioned, but prefer `static-group` as requested).",
+              "Forgetting `ip igmp snooping vlan 99 querier` on S1, leaving VLAN 99 without periodic queries so snooping timers expire."
+            ],
+            "grading_instructions": "Award full credit if R1 enables multicast routing, PIM, IGMPv3, 5-second max response time, and static-group on Gi0/0/1, and S1 enables IGMP snooping plus the VLAN 99 snooping querier with a valid source IP. Deduct 25% for missing `ip igmp version 3` or missing the VLAN 99 snooping querier."
+          }
+        }
+      ]
+    },
+    {
+      "id": "13.3",
+      "title": "PIM Distribution Trees, Dense Mode, Sparse Mode & RPF",
+      "page_range": {
+        "book": "349-362",
+        "pdf": "402-415"
+      },
+      "exam_domain": "3.3.d RPF check, PIM SM, SSM, Bidir",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Source Trees (S, G) vs. Shared Trees (*, G)",
+        "PIM Dense Mode (Flood & Prune, Graft, State Refresh)",
+        "PIM Sparse Mode (Shared Tree Join, Source Registration, SPT Switchover)",
+        "Reverse Path Forwarding (RPF) Check & PIM Designated Router / Assert",
+        "v1.2 Blueprint Additions: Source-Specific Multicast (SSM) & Bidirectional PIM (Bidir-PIM)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Centralized Package Hub vs. Direct Express Delivery with One-Way Street Checks",
+          "story": "Think of **PIM Dense Mode** as mailing flyers to every house in town every 3 minutes and waiting for annoyed residents to mail back 'Stop sending this!' (**Flood & Prune**). **PIM Sparse Mode** instead sets up a single central post office (the **Rendezvous Point**): recipients send a `(*,G)` request to the RP, and when a sender starts shipping, its local post office puts the first box in a private envelope (**PIM Register**) to the RP so both sides meet. Once the recipient's router sees the sender's real address, it opens a direct express shortcut (**SPT Switchover**). Before forwarding any box, every router runs a strict anti-loop check (**RPF**): 'Did this multicast box arrive on the exact road I would take to drive *back* to the sender?' If not, shred it immediately!"
+        },
+        "what_it_is": "Protocol Independent Multicast (PIM, IP Protocol 103, `224.0.0.13`) builds loop-free L3 multicast distribution trees using whatever unicast routing table (`RIB`) already exists. ENCOR v1.2 spans Reverse Path Forwarding (RPF) loop prevention, PIM-DM flood-and-prune, PIM-SM shared-to-source tree switchover, Source-Specific Multicast (SSM), and Bidirectional PIM (Bidir-PIM).",
+        "diagram_mermaid": "flowchart LR\n    S[\"Source S (10.1.1.10)\"] --> R1[\"R1 (First-Hop DR)\"]\n    R1 -->|\"1. Unicast PIM Register to RP\"| R2[\"R2 (RP / Rendezvous Point)\"]\n    R2 -->|\"2. Shared Tree (*,G) Down to Receiver DR\"| R3[\"R3 (Last-Hop DR)\"]\n    PC1[\"PC1 (Receiver / IGMP Join)\"] -->|\"IGMP Join -> Triggers (*,G) Join to R2\"| R3\n    R3 -->|\"3. SPT Switchover: Direct (S,G) Join + RPF Check to R1\"| R1\n    R3 -.->|\"Prunes (S,G,rpt) off Shared Tree\"| R2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. PIM Distribution Trees: `(S, G)` vs. `(*, G)` & Terminology\n\n**Protocol Independent Multicast (PIM)** uses **IP Protocol 103** and sends Hellos to **`224.0.0.13`** every **30 seconds** (Holdtime = **105 seconds**). PIM is *protocol-independent* because it does not run its own routing updates—it relies on the existing unicast RIB (OSPF, EIGRP, IS-IS, BGP, or static routes) to perform **Reverse Path Forwarding (RPF)** checks.\n\n| Tree Type | Notation | Root of Tree | Latency / Path | Router Memory State |\n|---|---|---|---|---|\n| **Source Tree (SPT)** | `(S, G)` | Source `S` | **Optimal** (shortest path) | `O(S * G)` (scales per source) |\n| **Shared Tree (RPT)** | `(*, G)` | Rendezvous Point (`RP`) | **Suboptimal** (dog-legs via RP) | `O(G)` (one entry per group) |\n\n**Essential PIM Terminology:**\n- **Incoming Interface (IIF):** The single interface facing the source `S` (for `(S,G)`) or the RP (for `(*,G)`), validated by RPF.\n- **Outgoing Interface List (OIL):** All interfaces with downstream receivers or downstream PIM Joins.\n- **First-Hop Router (FHR) / Last-Hop Router (LHR):** FHR connects directly to Source `S`; LHR connects directly to Receivers.\n- **Key `show ip mroute` Flags:** `S` (Sparse), `D` (Dense), `C` (Connected), `L` (Local), `T` (SPT-bit set, forwarding on `(S,G)`), `R` (RP-bit set, pruned on `(*,G)`), `J` (Join SPT), `s` (SSM group), `B` (Bidir group).\n\n---\n\n### 2. PIM Dense Mode (PIM-DM, RFC 3973)\n\nPIM-DM assumes every subnet wants traffic (\"push\" model) and operates via **Flood and Prune**:\n1. **Flood:** When source `S` transmits, traffic floods to every PIM-DM neighbor passing RPF.\n2. **Prune:** Routers with no downstream receivers and no connected hosts send a **PIM Prune** upstream, placing the interface in Pruned state for **3 minutes** (180 seconds), after which traffic floods again!\n3. **State Refresh:** Cisco IOS enables State Refresh by default (60s) so pruned branches stay pruned without periodic re-flooding.\n4. **Graft & Graft-Ack:** If a receiver later joins a pruned branch, the LHR sends a **PIM Graft** upstream (acknowledged by **Graft-Ack**) to immediately reopen forwarding without waiting 3 minutes.\n5. **PIM Assert:** On a multi-access LAN with two upstream routers forwarding the same `(S,G)`, both detect duplicate packets on the shared interface and exchange **PIM Assert** messages. The winner stays forwarding; the loser prunes. Tie-breaker: **1) Lowest Administrative Distance** to source `S` -> **2) Lowest Unicast Metric** -> **3) Highest IPv4 Address**.\n\n---\n\n### 3. PIM Sparse Mode (PIM-SM, RFC 7761) End-to-End Mechanics\n\nPIM-SM uses a **\"pull\" model**—routers only forward multicast when explicitly requested via PIM Joins.\n\n1. **Shared Tree Join (`(*, G)`):** Receiver sends an IGMP Report to its LHR. The LHR's **PIM Designated Router (DR)** sends a `(*, G)` **PIM Join** hop-by-hop toward the **RP** (refreshing every 60s). Every router along the path adds the incoming interface to its `(*, G)` OIL.\n2. **Source Registration (FHR -> RP):** When Source `S` starts sending, the FHR's **PIM DR** encapsulates the first multicast packets inside **unicast PIM Register** messages (`IP Protocol 103`) directly to the **RP's IP**.\n   - The RP decapsulates the Register and forwards packets down the `(*, G)` shared tree to receivers.\n   - Simultaneously, the RP sends an `(S, G)` **PIM Join** hop-by-hop back toward Source `S` to build a native multicast `(S, G)` SPT from FHR to RP.\n   - Once native `(S, G)` packets arrive at the RP, the RP sends a unicast **PIM Register-Stop** to the FHR DR, ending unicast encapsulation.\n3. **SPT Switchover (Last-Hop Router):** On Cisco IOS-XE, the default SPT threshold is **`0 kbps`** (`ip pim spt-threshold 0`). Immediately after receiving the *first* packet via the RP, the LHR sends an `(S, G)` **PIM Join** directly toward Source `S` (bypassing the RP) and sends an `(S, G)` **Prune with the RPT-bit set (`R`)** up the shared tree toward the RP so traffic is not duplicated. Setting `ip pim spt-threshold infinity` forces receivers to stay permanently on the `(*, G)` shared tree.\n\n---\n\n### 4. Reverse Path Forwarding (RPF) & Designated Router (DR)\n\n**RPF Check:** Multicast has no loop-prevention mechanism like Spanning Tree; it relies strictly on **RPF** to drop looped packets. When a multicast packet for `(S, G)` arrives on interface `X`, the router looks up `S` (for `(S,G)`) or the `RP` (for `(*,G)`) in the unicast RIB:\n- **Pass:** The unicast route's outgoing interface equals `X` (the arriving interface).\n- **Fail:** The packet arrived on any other interface -> **silently dropped**!\n- **Asymmetric Routing Fix (`ip mroute`):** If unicast traffic takes Path A (e.g., primary link) but multicast must arrive on Path B (e.g., dedicated GRE tunnel or secondary WAN), configure a static multicast route: `ip mroute <source> <mask> <RPF-neighbor-or-interface>`. `ip mroute` affects **only** the RPF check and never alters unicast forwarding!\n\n**PIM Designated Router (DR):** On a multi-access LAN, the **PIM DR** is responsible for sending PIM Registers (at the FHR) and PIM Joins (at the LHR).\n- Election: **Highest DR Priority** (default **`1`**, configurable via `ip pim dr-priority <0-4294967295>`) -> tie-breaker **Highest IPv4 Address**.\n- Note that PIM DR is independent of the IGMP Querier (which elects the *lowest* IP)!\n\n---\n\n### 5. ENCOR v1.2: Source-Specific Multicast (SSM) & Bidirectional PIM (Bidir-PIM)\n\n**Source-Specific Multicast (SSM, `232.0.0.0/8`):**\n- Eliminates **RPs, Shared Trees (`*, G`), Source Registration, and MSDP** entirely!\n- Requires **IGMPv3** (`224.0.0.22`) so receivers specify `INCLUDE {S}` for group `G`.\n- The LHR DR immediately sends an `(S, G)` PIM Join directly toward Source `S` from packet zero (`s` flag in `show ip mroute`).\n- Enabled globally on IOS-XE via **`ip pim ssm default`** (covers `232.0.0.0/8`) or `ip pim ssm range <acl>`.\n\n**Bidirectional PIM (Bidir-PIM, RFC 5015):**\n- Designed for **many-to-many** applications (trading floors, video conferencing) where `O(S * G)` state would exhaust router memory.\n- Maintains **only `(*, G)` state** (`B` flag in `show ip mroute`)—never creates `(S, G)` trees, never sends PIM Registers, and never performs SPT switchover!\n- Traffic flows **bidirectionally** up and down the shared tree. To prevent loops without RPF checks on upstream packets, every multi-access link elects a single **Designated Forwarder (DF)** per RP using **DF Offer / Winner / Backoff** messages (winner has the **best unicast metric to the RP**, tie-break highest IP). Only the DF forwards upstream packets toward the RP.\n\n---\n\n### 6. Cisco IOS-XE Configuration & Verification\n\n```ios\nip multicast-routing\n! Enable SSM for 232.0.0.0/8 and Bidir-PIM support\nip pim ssm default\nip pim bidir-enable\n\ninterface GigabitEthernet0/0/0\n description Core Link\n ip address 10.1.12.2 255.255.255.0\n ip pim sparse-mode\n ip pim dr-priority 100\n\n! Keep receivers on Shared Tree if needed (default is 0 kbps = immediate SPT switchover)\nip pim spt-threshold infinity\n\n! Fix asymmetric RPF failure over GRE tunnel\nip mroute 172.16.10.0 255.255.255.0 Tunnel0\n```\n\n```ios\nR2# show ip rpf 172.16.10.50\nRPF information for ? (172.16.10.50)\n  RPF interface: Tunnel0\n  RPF neighbor: ? (10.255.1.1)\n  RPF route/mask: 172.16.10.0/24\n  RPF type: mroute\n  Doing distance-preferred lookups across tables\n\nR2# show ip mroute 232.1.1.10\n(172.16.10.50, 232.1.1.10), 00:05:12/00:02:58, flags: sTI\n  Incoming interface: Tunnel0, RPF nbr 10.255.1.1, Mroute\n  Outgoing interface list:\n    GigabitEthernet0/0/1, Forward/Sparse, 00:05:12/00:02:58\n\nR2# show ip pim interface df\n* implies this system is the Designated Forwarder\nInterface                RP               DF Winner        Metric     Uptime\nGigabitEthernet0/0/0     10.255.0.1       10.1.12.1        2          00:42:10\nGigabitEthernet0/0/1    *10.255.0.1       10.20.20.1       1          00:42:10\n```",
+        "exam_traps": [
+          "PIM DR vs. IGMP Querier Trap: PIM DR elects HIGHEST priority (default 1) then HIGHEST IP; IGMP Querier elects LOWEST IP. Two different routers on the same LAN can hold these two roles simultaneously.",
+          "PIM Assert vs. PIM DR Trap: PIM Assert elects a forwarder using 1) Lowest AD -> 2) Lowest Metric -> 3) Highest IP. DR election uses Priority -> Highest IP.",
+          "SPT Switchover Default Trap: Cisco IOS-XE defaults to 'ip pim spt-threshold 0', meaning the LHR switches from (*,G) to (S,G) immediately after the very first packet.",
+          "Asymmetric RPF Drop Trap: Unicast routing asymmetry silently breaks multicast via RPF failure unless 'ip mroute' overrides the RPF lookup (without affecting unicast routing).",
+          "SSM Prerequisite Trap: PIM-SSM (232.0.0.0/8) requires IGMPv3 on receivers/LHRs and 'ip pim ssm default'; it uses NO RP and NO (*,G) shared trees.",
+          "Bidir-PIM Loop Prevention Trap: Bidir-PIM has no (S,G) state and uses a per-link Designated Forwarder (DF) elected by best metric to the RP to prevent loops."
+        ],
+        "key_takeaways": [
+          "PIM uses IP Protocol 103 (224.0.0.13) and relies on the unicast RIB for Reverse Path Forwarding (RPF) loop prevention.",
+          "PIM-DM floods and prunes (3-min timer, Graft/Graft-Ack, State Refresh); PIM-SM pulls via (*,G) Shared Tree, unicast PIM Register, and SPT switchover.",
+          "Use 'ip mroute <src> <mask> <nbr/intf>' to resolve RPF failures caused by asymmetric paths or GRE tunnels.",
+          "SSM (232.0.0.0/8) builds (S,G) trees directly via IGMPv3 without an RP; enable with 'ip pim ssm default'.",
+          "Bidir-PIM scales many-to-many multicast using only (*,G) state and Designated Forwarder (DF) election on every link."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "13.3-q1",
+          "source": "encor_v8_quiz",
+          "question": "What is a benefit of shared trees over source trees when comparing multicast distribution trees?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Shared trees receive traffic from all sources that send traffic to the multicast group.",
+            "B": "They require fewer multicast entries.",
+            "C": "They can allow multiple sources in an IP multicast group.",
+            "D": "They can be pruned."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Shared trees (*, G) root at a single Rendezvous Point per group rather than per (source, group) pair, keeping multicast routing table state at O(G) instead of O(S * G).",
+          "why_others_fail": {
+            "A": "Receiving traffic from all sources via the RP is a shared-tree operational characteristic that can create suboptimal paths, not a state-reduction benefit over source trees.",
+            "C": "Both shared trees and source trees can support multiple sources in a multicast group (source trees simply build one (S, G) tree per sender).",
+            "D": "Both shared trees and source trees support pruning when receivers leave."
+          }
+        },
+        {
+          "id": "13.3-q2",
+          "source": "encor_v8_quiz",
+          "question": "Which two statements about Protocol Independent Multicast (PIM) are true? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "PIM does not require an IGP protocol to be configured in the network.",
+            "B": "PIM should be configured only on the first and the last hop routers in the multicast tree.",
+            "C": "PIM should be configured on the device that hosts the source of the muticast traffic.",
+            "D": "PIM sparse mode is most useful when there are few senders, many receivers, and the volume of multicast traffic is high.",
+            "E": "PIM is a multicast routing protocol that makes packet-forwarding decisions independent of the unicast IP routing protocol that is running in the network.",
+            "F": "Three of the forwarding modes for PIM are PIM dense mode (PIM-DM), PIM sparse mode (PIMSM), and PIM sparse-dense mode."
+          },
+          "correct_options": [
+            "E",
+            "F"
+          ],
+          "why_correct": "PIM is protocol-independent because it relies on whatever unicast routing table (RIB) already exists (OSPF, EIGRP, IS-IS, BGP, or static) for RPF checks, and supports PIM-DM, PIM-SM, and PIM sparse-dense mode (alongside SSM and Bidir-PIM).",
+          "why_others_fail": {
+            "A": "PIM does not run its own unicast topology computation; it requires an underlying unicast RIB (via an IGP, BGP, or static routes) to perform RPF checks.",
+            "B": "PIM must be enabled on EVERY Layer 3 router interface along the multicast path from source to receivers, not just first- and last-hop routers.",
+            "C": "End hosts/servers running applications do not run PIM; PIM runs on Layer 3 routers (the first-hop router attached to the source subnet runs PIM).",
+            "D": "PIM-DM (not PIM-SM) is suited to dense receivers everywhere, whereas PIM-SM scales efficiently when receivers are sparsely distributed."
+          }
+        },
+        {
+          "id": "13.3-q3",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following best describe SPT and RPT? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RPT is a source tree where the rendezvous point is the root of the tree.",
+            "B": "SPT is a source tree where the source is the root of the tree.",
+            "C": "RPT is a shared tree where the rendezvous point is the root of the tree.",
+            "D": "SPT is a shared tree where the source is the root of the tree."
+          },
+          "correct_options": [
+            "B",
+            "C"
+          ],
+          "why_correct": "An SPT (Shortest Path Tree / Source Tree) is rooted at the actual multicast Source S ((S, G)), whereas an RPT (Rendezvous Point Tree / Shared Tree) is rooted at the Rendezvous Point ((*, G)).",
+          "why_others_fail": {
+            "A": "An RPT is a shared tree, not a source tree.",
+            "D": "An SPT is a source tree, not a shared tree."
+          }
+        },
+        {
+          "id": "13.3-q4",
+          "source": "encor_v8_dikta",
+          "question": "What does an LHR do after it receives an IGMP join from a receiver?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It sends a PIM register message toward the RP.",
+            "B": "It sends a PIM join toward the RP.",
+            "C": "It sends a PIM register message toward the source.",
+            "D": "It sends a PIM join message toward the source."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Upon receiving an IGMP Membership Report from a directly attached receiver, the Last-Hop Router (LHR) creates (*, G) state and sends a PIM (*, G) Join upstream toward the Rendezvous Point (RP).",
+          "why_others_fail": {
+            "A": "PIM Register messages are sent by the First-Hop Router (FHR) when a source begins sending, not by the LHR.",
+            "C": "The LHR sends Joins (not Registers) upstream, and initially joins the RP rather than the source (until SPT switchover).",
+            "D": "In standard PIM-SM, the LHR initially joins the shared tree toward the RP because it does not yet know the source's IP (direct (S, G) Joins happen later during SPT switchover, or immediately only in SSM)."
+          }
+        },
+        {
+          "id": "13.3-q5",
+          "source": "encor_v8_dikta",
+          "question": "What does an FHR do when an attached source becomes active and there are no interested receivers?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It unicasts register messages to the RP and stops after a register stop from the RP.",
+            "B": "It unicasts encapsulated register messages to the RP and stops after a register stop from the RP.",
+            "C": "It waits for the RP to send register message indicating that there are interested receivers.",
+            "D": "It multicasts encapsulated register messages to the RP and stops after a register stop from the RP.",
+            "E": "It unicasts encapsulated register messages to the RP until there are interested receivers."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When an attached source transmits, the FHR encapsulates the initial multicast packets in unicast PIM Register messages to the RP; if no receivers exist for that group, the RP immediately replies with a PIM Register-Stop so the FHR stops registering.",
+          "why_others_fail": {
+            "A": "The FHR must encapsulate the multicast packet inside a unicast PIM Register packet (not send bare unencapsulated register notifications) so the RP can inspect/forward the stream.",
+            "C": "The FHR proactively sends PIM Registers as soon as the source transmits; the RP does not initiate Register messages.",
+            "D": "PIM Register messages are strictly unicast to the RP's IP address, never multicast.",
+            "E": "When there are no receivers, the RP sends Register-Stop immediately so the FHR enters Register-Suppression state (periodically sending Null-Register probes) instead of continuously encapsulating data."
+          }
+        },
+        {
+          "id": "13.3-q6",
+          "source": "encor_v8_dikta",
+          "question": "True or false: When PIM is configured in dense mode, it is mandatory to choose one or more routers to operate as rendezvous points (RPs)",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. PIM Dense Mode (PIM-DM) uses implicit flood-and-prune (S, G) source trees without any Rendezvous Point; RPs are mandatory only in PIM Sparse Mode (PIM-SM) and Bidir-PIM.",
+          "why_others_fail": {
+            "A": "PIM-DM never uses an RP; configuring an RP is unnecessary in pure dense mode."
+          }
+        },
+        {
+          "id": "13.3-q7",
+          "source": "encor_v1_2_generated",
+          "question": "A multicast receiver on R3 joins group 239.10.10.10 from Source 10.1.1.10. R2 receives the (10.1.1.10, 239.10.10.10) multicast stream on GigabitEthernet0/1, but R2's unicast OSPF routing table points to 10.1.1.0/24 out GigabitEthernet0/0 (via an asymmetric WAN link that does not run PIM). What happens at R2, and how do you fix it without altering unicast routing?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "R2 drops the multicast packets due to an RPF check failure; fix it by configuring a static 'ip mroute 10.1.1.0 255.255.255.0 <Gi0/1-neighbor>' pointing toward GigabitEthernet0/1.",
+            "B": "R2 forwards the packets normally because PIM ignores the unicast RIB when an interface has 'ip pim sparse-mode' enabled.",
+            "C": "R2 drops the packets due to a PIM Assert failure; fix it by raising 'ip pim dr-priority' on GigabitEthernet0/1.",
+            "D": "R2 encapsulates the packets in a PIM Register to the RP; fix it by setting 'ip pim spt-threshold infinity' on R2."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "PIM performs an RPF check on every incoming multicast packet, verifying that it arrived on the exact interface the unicast RIB uses to reach Source S. When unicast and multicast paths are asymmetric, R2 drops the stream on RPF failure; configuring a static 'ip mroute' overrides the RPF lookup strictly for multicast without changing unicast routing.",
+          "why_others_fail": {
+            "B": "PIM depends directly on the unicast RIB (or static mroute/MBGP) for loop-free RPF verification and never ignores RPF.",
+            "C": "PIM Assert resolves duplicate forwarders on the same multi-access LAN, whereas an incoming-vs-RIB interface mismatch is an RPF failure.",
+            "D": "PIM Register is sent only by the First-Hop Router toward the RP and cannot rescue an RPF failure on an intermediate router."
+          }
+        },
+        {
+          "id": "13.3-q8",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise deploys Source-Specific Multicast (SSM) using group 232.5.5.5 for an IPTV broadcast from server 172.16.10.50. Which two statements accurately describe the control-plane and tree-building behavior of PIM-SSM on Cisco IOS-XE? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "No Rendezvous Point (RP) or (*, G) shared tree is required; the Last-Hop Router sends (S, G) Joins directly along the RPF path toward 172.16.10.50.",
+            "B": "Receivers must signal group membership using IGMPv3 INCLUDE(172.16.10.50, 232.5.5.5) (or router-side SSM mapping) so the LHR learns the source IP.",
+            "C": "The First-Hop Router encapsulates initial packets into PIM Register messages to the RP until SPT switchover completes.",
+            "D": "Configuring 'ip pim ssm default' automatically activates Bidirectional PIM on 232.0.0.0/8 without IGMPv3.",
+            "E": "PIM-SSM maintains only (*, G) shared-tree state and uses Designated Forwarder (DF) election to prevent loops."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "PIM-SSM (RFC 4607, default 232.0.0.0/8 via 'ip pim ssm default') eliminates RPs, shared trees, and PIM Registers entirely. Receivers use IGMPv3 INCLUDE(S, G) reports so the Last-Hop Router builds a direct (S, G) Shortest Path Tree toward the specified source S.",
+          "why_others_fail": {
+            "C": "PIM Register encapsulation to an RP occurs only in PIM-SM (ASM), never in PIM-SSM.",
+            "D": "'ip pim ssm default' enables SSM (not Bidir-PIM) for 232.0.0.0/8, and SSM requires IGMPv3 (or SSM mapping).",
+            "E": "Maintaining only (*, G) state with DF election describes Bidirectional PIM (Bidir-PIM), whereas SSM builds only (S, G) source trees."
+          }
+        },
+        {
+          "id": "13.3-q9",
+          "source": "encor_v1_2_generated",
+          "question": "A financial trading firm has 5,000 market-data publishers all transmitting to 200 multicast groups (many-to-many). To prevent exhausting router hardware multicast TCAM with millions of (S, G) entries, the architect deploys Bidirectional PIM (Bidir-PIM). How does Bidir-PIM forward traffic and prevent loops?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It maintains only (*, G) shared-tree state, never performs SPT switchover or PIM Register encapsulation, and elects a single Designated Forwarder (DF) per link based on lowest unicast metric to the RP.",
+            "B": "It immediately switches every sender to an (S, G) shortest-path tree after the first packet (`spt-threshold 0`) and relies on PIM Assert messages on every link.",
+            "C": "It eliminates the RP completely and requires IGMPv3 INCLUDE records from all 5,000 publishers.",
+            "D": "It floods every publisher's packets throughout the domain in dense mode every 3 minutes and prunes downstream links."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Bidir-PIM (RFC 5015) scales many-to-many multicast by maintaining ONLY (*, G) shared-tree state (O(G), never creating (S, G) entries or triggering SPT switchover/Registers). Because sources transmit upstream directly onto the shared tree toward the RP, every multi-access link elects one Designated Forwarder (DF) with the lowest unicast metric to the RP (highest IP tie-breaker) to forward upstream traffic loop-free.",
+          "why_others_fail": {
+            "B": "Immediate SPT switchover creates (S, G) state in PIM-SM, which is the exact TCAM scalability problem Bidir-PIM avoids.",
+            "C": "Bidir-PIM strictly requires an RP as the root of the bidirectional shared tree; eliminating the RP describes SSM or PIM-DM.",
+            "D": "3-minute flood-and-prune describes PIM Dense Mode, not Bidir-PIM."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "13.3-lab1",
+          "title": "PIM Sparse Mode, Asymmetric RPF Fix (ip mroute) & Immediate SPT Switchover",
+          "difficulty": "Advanced",
+          "scenario": "Video source PC1 (10.1.1.10/24) connects to first-hop router R1 (Gi0/0/0), which links to core router R2 over two paths: Gi0/0/1 (OSPF cost 10, unicast best path, NO PIM) and Gi0/0/2 (OSPF cost 100, subnet 10.12.2.0/30, R1=.1, R2=.2, PIM-enabled). Receiver PC2 connects to R2's Gi0/0/3 (10.2.2.1/24). Configure PIM-SM across R1 and R2 with static RP 10.255.255.2 (R2 Loopback0), fix the RPF failure on R2 without changing OSPF unicast routing, and confirm immediate SPT switchover.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.1.1.10 / Source)\"] --> R1[\"R1 (FHR)\"]\n    R1 -->|\"Gi0/0/1 (OSPF Cost 10 / No PIM)\"| R2[\"R2 (RP 10.255.255.2 / LHR)\"]\n    R1 -->|\"Gi0/0/2 10.12.2.1 -> .2 (OSPF Cost 100 / PIM-SM)\"| R2\n    R2 -->|\"Gi0/0/3 (10.2.2.0/24)\"| PC2[\"PC2 (Receiver)\"]",
+          "task_requirements": [
+            "Enable `ip multicast-routing` on both R1 and R2 and configure `ip pim sparse-mode` on R1 (`Gi0/0/0`, `Gi0/0/2`) and R2 (`Loopback0`, `Gi0/0/2`, `Gi0/0/3`), leaving `Gi0/0/1` without PIM.",
+            "Configure Static RP `ip pim rp-address 10.255.255.2` on both R1 and R2.",
+            "Resolve the asymmetric RPF failure on R2 for source subnet `10.1.1.0/24` so R2 expects multicast from R1's PIM interface `10.12.2.1` (`ip mroute 10.1.1.0 255.255.255.0 10.12.2.1`) without modifying OSPF costs.",
+            "Ensure SPT switchover occurs immediately after the first packet (`ip pim spt-threshold 0` default, or verify explicitly)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1 & R2:",
+              "ip multicast-routing",
+              "ip pim rp-address 10.255.255.2",
+              "! On R1 interfaces Gi0/0/0 and Gi0/0/2:",
+              "ip pim sparse-mode",
+              "! On R2 interfaces Loopback0, Gi0/0/2, Gi0/0/3:",
+              "ip pim sparse-mode",
+              "! On R2 (Asymmetric RPF fix):",
+              "ip mroute 10.1.1.0 255.255.255.0 10.12.2.1"
+            ],
+            "required_syntax_elements": [
+              "ip multicast-routing",
+              "ip pim sparse-mode",
+              "ip pim rp-address 10.255.255.2",
+              "ip mroute 10.1.1.0 255.255.255.0 10.12.2.1"
+            ],
+            "verification_commands": [
+              "show ip rpf 10.1.1.10",
+              "show ip mroute",
+              "show ip pim neighbor",
+              "show ip pim rp mapping"
+            ],
+            "common_mistakes_to_penalize": [
+              "Modifying OSPF cost or adding a unicast `ip route` instead of `ip mroute`, which violates the requirement to leave unicast routing untouched.",
+              "Enabling `ip pim sparse-mode` on `Gi0/0/1` or forgetting `ip pim sparse-mode` on R2 `Loopback0` (the RP interface).",
+              "Configuring `ip mroute` pointing to R2's own local IP `10.12.2.2` instead of upstream R1 neighbor `10.12.2.1`."
+            ],
+            "grading_instructions": "Verify `ip multicast-routing`, identical `ip pim rp-address 10.255.255.2` on R1/R2, `ip pim sparse-mode` on all active multicast/RP interfaces (excluding Gi0/0/1), and the exact `ip mroute 10.1.1.0 255.255.255.0 10.12.2.1` on R2. Deduct 30% if unicast routing is altered or `ip mroute` points to the wrong next-hop."
+          }
+        },
+        {
+          "id": "13.3-lab2",
+          "title": "ENCOR v1.2 Lab: PIM-SSM (232.0.0.0/8) & Bidir-PIM DF Configuration",
+          "difficulty": "Advanced",
+          "scenario": "Configure router R1 (connected to IPTV receivers on Gi0/0/1 and core link Gi0/0/0 toward source router R2) to support Source-Specific Multicast (SSM) on the standard 232.0.0.0/8 range without any RP, while simultaneously enabling Bidirectional PIM (Bidir-PIM) for many-to-many trading group 239.50.0.0/16 using RP 10.255.255.2.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (SSM Receiver 232.1.1.1 + Bidir 239.50.1.1)\"] --> R1[\"R1 (LHR / IGMPv3 + PIM-SM + Bidir)\"]\n    R1 -->|\"Gi0/0/0 (Core Link / Bidir DF Election)\"| R2[\"R2 (RP 10.255.255.2 / Source Link)\"]\n    R2 --> PC2[\"PC2 (Multicast Source / Trading Peer)\"]",
+          "task_requirements": [
+            "Enable `ip multicast-routing` and `ip pim sparse-mode` on R1 `Gi0/0/0`, `Gi0/0/1` and R2 `Loopback0`, `Gi0/0/0`.",
+            "Enable IGMPv3 (`ip igmp version 3`) on receiver-facing `Gi0/0/1` of R1 (required for native SSM `(S, G)` signaling).",
+            "Activate default SSM (`ip pim ssm default`) globally on both R1 and R2 for `232.0.0.0/8`.",
+            "Enable Bidir-PIM globally (`ip pim bidir-enable`) on both routers and bind ACL `ACL_BIDIR` (`permit 239.50.0.0 0.0.255.255`) to RP `10.255.255.2` using the `bidir` keyword (`ip pim rp-address 10.255.255.2 ACL_BIDIR bidir`)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip multicast-routing",
+              "ip pim ssm default",
+              "ip pim bidir-enable",
+              "ip access-list standard ACL_BIDIR",
+              " permit 239.50.0.0 0.0.255.255",
+              "ip pim rp-address 10.255.255.2 ACL_BIDIR bidir",
+              "interface GigabitEthernet0/0/1",
+              " ip pim sparse-mode",
+              " ip igmp version 3"
+            ],
+            "required_syntax_elements": [
+              "ip pim ssm default",
+              "ip pim bidir-enable",
+              "bidir",
+              "ip igmp version 3",
+              "ip pim sparse-mode"
+            ],
+            "verification_commands": [
+              "show ip pim rp mapping",
+              "show ip pim interface df",
+              "show ip mroute 232.1.1.1",
+              "show ip mroute 239.50.1.1"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `ip igmp version 3` on R1's receiver interface, breaking native SSM `(S, G)` host joins.",
+              "Omitting `ip pim bidir-enable` or the `bidir` keyword on `ip pim rp-address`, causing IOS-XE to treat `239.50.0.0/16` as regular PIM-SM instead of Bidir-PIM.",
+              "Configuring an RP for `232.0.0.0/8` instead of `ip pim ssm default`."
+            ],
+            "grading_instructions": "Confirm global `ip pim ssm default`, `ip pim bidir-enable`, ACL-scoped `ip pim rp-address ... bidir`, `ip pim sparse-mode` on transit/access interfaces, and `ip igmp version 3` on the receiver LAN interface. Deduct 20% for each missing v1.2 feature (`ssm`, `bidir-enable`, `bidir` keyword, or `igmp version 3`)."
+          }
+        }
+      ]
+    },
+    {
+      "id": "13.4",
+      "title": "Rendezvous Points (Static, Auto-RP, BSR) & MSDP",
+      "page_range": {
+        "book": "363-367",
+        "pdf": "416-420"
+      },
+      "exam_domain": "3.3.d PIM SM & MSDP (30% Infrastructure)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Static RP Configuration",
+        "Cisco Auto-RP (Candidate RPs 224.0.1.39 & Mapping Agents 224.0.1.40)",
+        "PIMv2 Bootstrap Router (BSR)",
+        "v1.2 Blueprint Addition: Multicast Source Discovery Protocol (MSDP) & Anycast RP"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Finding the City's Central Ticket Booth Across Multiple Neighborhoods",
+          "story": "In PIM Sparse Mode, every router needs to agree on the exact address of the Rendezvous Point (RP)—the central ticket booth. **Static RP** means manually taping the booth's address to every lamppost. **Auto-RP** uses loudspeakers (`224.0.1.39` & `.40`) to announce the booth dynamically, creating a hilarious chicken-and-egg puzzle: how do routers hear a multicast announcement before they know where the RP is? **BSR** solves this cleanly by passing the booth address hand-to-hand inside PIM link-local messages. Finally, **MSDP** is the hotline connecting ticket booths in *different cities* (or redundant twin booths via **Anycast RP**): whenever a local performer takes the stage, Booth A telephones Booth B (`Source-Active` on TCP 639) so fans in City B immediately know where to find the show."
+        },
+        "what_it_is": "PIM-SM and Bidir-PIM routers must consistently discover the Rendezvous Point (RP) IP for each multicast group range via Static RP configuration, Cisco Auto-RP, or standards-based PIMv2 Bootstrap Router (BSR). To share active source information between independent PIM-SM domains—or across redundant Anycast RPs within one domain—networks deploy Multicast Source Discovery Protocol (MSDP, TCP port 639), a key ENCOR v1.2 blueprint topic.",
+        "diagram_mermaid": "flowchart LR\n    S[\"Source S (10.1.1.10)\"] -->|\"PIM Register to Closest Anycast RP (10.255.255.1/32)\"| R1[\"R1 (RP1 / Anycast 10.255.255.1, Originator Lo1 10.255.0.1)\"]\n    R1 <-->|\"MSDP TCP 639: Source-Active (S, G, 10.255.0.1) + Peer-RPF Check\"| R2[\"R2 (RP2 / Anycast 10.255.255.1, Originator Lo1 10.255.0.2)\"]\n    PC1[\"PC1 (Receiver)\"] -->|\"(*,G) Join to Closest RP -> Direct (S,G) Join\"| R2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### 1. RP Discovery Mechanisms Compared\n\nEvery PIM-SM and Bidir-PIM domain (except SSM) requires routers to know the IP address of the **Rendezvous Point (RP)** for each group range.\n\n| Mechanism | Protocol / Transport | Discovery Address | Election Tie-Breaker | Key IOS-XE Trap / Prerequisite |\n|---|---|---|---|---|\n| **Static RP** | Manual CLI | N/A | Manual (`override` beats dynamic) | Every router must match identically; no dynamic failover unless paired with Anycast RP |\n| **Cisco Auto-RP** | Cisco Proprietary (UDP 496) | `224.0.1.39` (C-RP) & `224.0.1.40` (MA) | **Highest IPv4 Address** | Chicken-and-egg Sparse Mode problem: requires **`ip pim autorp listener`** (or sparse-dense-mode) |\n| **PIMv2 BSR** | Open Standard (RFC 5059, PIMv2) | `224.0.0.13` (hop-by-hop flood) | BSR: Highest Priority -> Highest IP<br>RP: Longest Mask -> **Lowest Priority value** -> Hash -> Highest IP | Needs **`ip pim bsr-border`** on edge interfaces to prevent leaking across domains |\n| **Anycast RP + MSDP** | PIM + TCP Port 639 (MSDP) | Loopback peering | Closest IGP metric to shared `/32` | Multiple RPs share one `/32` IP; MSDP exchanges `(S, G)` Source-Active (`SA`) messages |\n\n---\n\n### 2. Static RP Configuration & the `override` Keyword\n\nStatic RP (`ip pim rp-address <ip> [<acl>] [override]`) is simple and deterministic, with zero control-plane discovery overhead:\n- If an ACL is omitted, the RP serves all ASM groups (`224.0.0.0/4` excluding SSM `232.0.0.0/8`).\n- **Dynamic Precedence Trap:** By default, dynamically learned RPs (via Auto-RP or BSR) **override** a Static RP! If you want a Static RP to take precedence over Auto-RP/BSR (for example, during migration or to prevent rogue RP injection), you **must** append the **`override`** keyword.\n\n---\n\n### 3. Cisco Auto-RP (Candidate RPs & Mapping Agents)\n\nAuto-RP splits RP advertisement into two roles using routable multicast groups:\n1. **Candidate RPs (C-RPs):** Configured with `ip pim send-rp-announce <intf> scope <ttl> [group-list <acl>]`. C-RPs send RP-Announce packets every 60s to **`224.0.1.39`** (`Cisco-RP-Announce`).\n2. **Mapping Agents (MAs):** Configured with `ip pim send-rp-discovery <intf> scope <ttl>`. MAs join `224.0.1.39`, collect all C-RP announcements, elect the **highest IP** per group range, and flood RP-Mapping packets to **`224.0.1.40`** (`Cisco-RP-Discovery`).\n\n**The Chicken-and-Egg Problem:** Because `224.0.1.39` and `224.0.1.40` are multicast groups, pure **Sparse Mode** routers cannot forward them until they *already* know the RP!\n- **Legacy Fix (`ip pim sparse-dense-mode`):** Falls back to Dense Mode when no RP is known. **Security Trap:** If the RP fails, *all* enterprise multicast groups suddenly fall back to Dense Mode flooding!\n- **Modern Fix (`ip pim autorp listener`):** Keeps interfaces in pure `ip pim sparse-mode` while flooding **only** `224.0.1.39` and `224.0.1.40` in Dense Mode.\n\n---\n\n### 4. PIMv2 Bootstrap Router (BSR, RFC 5059)\n\nBSR is the vendor-neutral IETF standard and avoids Auto-RP's chicken-and-egg problem by flooding **Bootstrap Messages (`BSMs`)** hop-by-hop using link-local **`224.0.0.13`** (with an RPF check on the BSR IP so BSMs never loop).\n\n1. **BSR Election:** Candidate BSRs (`ip pim bsr-candidate <intf> [<hash-len>] [<priority>]`) flood BSMs. The router with the **highest BSR priority** (default `0`) wins; tie-breaker is **highest IPv4 address**.\n2. **C-RP Advertisement:** Candidate RPs (`ip pim rp-candidate <intf> [group-list <acl>] [priority <0-255>]`) send **unicast** C-RP-Adv messages directly to the elected BSR.\n3. **RP Selection on All Routers:** The BSR distributes the full RP-Set inside BSMs to all PIM routers. Every router independently selects the active RP for a group using this exact order:\n   1. Longest group prefix mask\n   2. **Lowest numeric RP priority value** (in IOS-XE, default `0` or `192` depending on version; `0` beats `10`)\n   3. Highest PIM hash value (uses `hash-mask-length`, e.g., `30` to load-share groups)\n   4. Highest IPv4 address\n4. **Domain Isolation:** Configure **`ip pim bsr-border`** on WAN/ISP-facing interfaces to drop inbound and outbound BSMs and prevent external RP hijacking.\n\n---\n\n### 5. ENCOR v1.2: Anycast RP & Multicast Source Discovery Protocol (MSDP)\n\nStatic RP, Auto-RP, and BSR each elect a single active RP per group, creating slow failover and suboptimal paths across large campuses or multiple ASes. **Anycast RP with MSDP** solves both:\n\n- **Anycast RP:** Two or more RPs (e.g., `RP1` and `RP2`) share the **exact same `/32` Loopback IP** (e.g., `10.255.0.100/32`) advertised into OSPF/IS-IS. Every router automatically uses the **IGP-closest RP** (`10.255.0.100`), achieving sub-second IGP failover and geographic load sharing.\n- **Why MSDP is Required:** If Source `S` registers with `RP1` (closer to `S`), and Receiver `R` joins `RP2` (closer to `R`), `RP2` has no idea `S` exists!\n- **MSDP (RFC 3618, TCP Port 639):** Each RP also has a **unique Loopback IP** (e.g., `10.255.1.1` and `10.255.1.2`) used to form a **TCP port 639 MSDP peering** (`ip msdp peer <unique-ip> connect-source Loopback1`).\n  - When `RP1` learns a new active source via PIM Register, it sends an MSDP **Source-Active (`SA`)** message containing `(S, G)` and the `Originator-ID` (`ip msdp originator-id Loopback1`) to `RP2`.\n  - If `RP2` has `(*, G)` receivers, `RP2` immediately sends an `(S, G)` PIM Join directly toward Source `S`!\n  - **Inter-Domain MSDP RPF:** When MSDP is used between different BGP ASes, `SA` messages undergo an **MSDP RPF check** against the BGP/MBGP table; `ip msdp mesh-group` disables SA flooding loops within a full-mesh Anycast RP cluster.\n\n---\n\n### 6. Cisco IOS-XE Configuration & Verification\n\n```ios\n! --- BSR + BSR Border Example ---\nip pim bsr-candidate Loopback1 30 100\nip pim rp-candidate Loopback1 group-list 239_GROUPS priority 10\ninterface GigabitEthernet0/0/0\n ip pim sparse-mode\n ip pim bsr-border\n\n! --- Anycast RP + MSDP Example (RP1) ---\ninterface Loopback0\n description Shared Anycast RP IP\n ip address 10.255.0.100 255.255.255.255\n ip pim sparse-mode\ninterface Loopback1\n description Unique MSDP Peering IP\n ip address 10.255.1.1 255.255.255.255\n ip pim sparse-mode\n\nip pim rp-address 10.255.0.100 override\nip msdp peer 10.255.1.2 connect-source Loopback1\nip msdp originator-id Loopback1\n```\n\n```ios\nR1# show ip pim rp mapping\nPIM Group-to-RP Mappings\nThis system is the Bootstrap Router (v2)\n\nGroup(s) 239.0.0.0/8\n  RP 10.255.0.100 (?), v2\n    Info source: 10.255.1.1 (?), via bootstrap, priority 10, holdtime 150\n         Uptime: 00:18:22, expires: 00:02:14\n\nRP1# show ip msdp summary\nMSDP Peer Status Summary\nPeer Address     AS    State    Uptime/  Reset    SA    Peer Name\n                                Downtime Count    Count\n10.255.1.2       65001 Up       01:12:05 0        4     RP2\n\nRP1# show ip msdp sa-cache\nMSDP Source-Active Cache - 1 entries\n(10.10.10.50, 239.1.1.10), RP 10.255.1.2, BGP/AS 65001, 00:04:12/00:05:31, Peer 10.255.1.2\n```",
+        "exam_traps": [
+          "Static RP Override Trap: Dynamic RPs (Auto-RP or BSR) beat a Static RP by default unless you configure 'ip pim rp-address <ip> override'.",
+          "Auto-RP Sparse-Mode Trap: Auto-RP uses multicast 224.0.1.39/40, which fails in pure sparse-mode without 'ip pim autorp listener' (preferable over 'sparse-dense-mode', which risks Dense Mode flooding if the RP dies).",
+          "BSR Priority Inversion Trap: In PIMv2 BSR, the elected BSR uses HIGHEST priority, whereas the active RP per group uses LOWEST numeric priority value (0 beats 10).",
+          "BSR Border Trap: Forgetting 'ip pim bsr-border' on external/WAN interfaces leaks BSR Bootstrap Messages across administrative boundaries.",
+          "Anycast RP + MSDP Loopback Trap: MSDP peers MUST use unique Loopback IPs (via 'connect-source' and 'ip msdp originator-id'), never the shared Anycast RP /32 address."
+        ],
+        "key_takeaways": [
+          "Static RP requires identical config across all routers; add 'override' to preempt Auto-RP or BSR.",
+          "Auto-RP is Cisco-proprietary (224.0.1.39 C-RP, 224.0.1.40 Mapping Agent, highest IP wins) and requires 'ip pim autorp listener' in sparse-mode domains.",
+          "BSR is open-standard (RFC 5059), floods Bootstrap Messages hop-by-hop via 224.0.0.13, and isolates domains with 'ip pim bsr-border'.",
+          "Anycast RP shares a single /32 RP IP across multiple routers for IGP-speed failover and load sharing.",
+          "MSDP (TCP port 639) synchronizes active (S,G) sources via Source-Active (SA) messages between Anycast RPs or separate PIM domains."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "13.4-q1",
+          "source": "encor_v8_quiz",
+          "question": "What is the IP address for the Cisco-RP-discovery multicast group?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "224.0.0.1",
+            "B": "224.0.1.39",
+            "C": "224.0.1.40",
+            "D": "224.1.1.1"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco Auto-RP uses two reserved globally routable multicast addresses: 224.0.1.39 (Cisco-RP-Announce) for Candidate RPs and 224.0.1.40 (Cisco-RP-Discovery) for Mapping Agents to advertise the winning RP mappings.",
+          "why_others_fail": {
+            "A": "224.0.0.1 is the link-local All-Hosts address used by IGMP General Queries.",
+            "B": "224.0.1.39 is Cisco-RP-Announce (sent by Candidate RPs to Mapping Agents), not Cisco-RP-Discovery.",
+            "D": "224.1.1.1 is an example/user multicast group address, not a reserved Auto-RP control address."
+          }
+        },
+        {
+          "id": "13.4-q2",
+          "source": "encor_v8_quiz",
+          "question": "Which IP address does the BSR mechanism use to send all BSR messages?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "224.0.0.10",
+            "B": "224.0.0.14",
+            "C": "224.0.0.15",
+            "D": "224.0.0.13"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "PIMv2 Bootstrap Router (BSR) exchanges hop-by-hop flooded BSR and C-RP advertisements inside PIMv2 link-local control messages sent to 224.0.0.13 (All-PIM-Routers) with TTL=1.",
+          "why_others_fail": {
+            "A": "224.0.0.10 is the link-local multicast address reserved for EIGRP.",
+            "B": "224.0.0.14 is RSVP encapsulation, not PIMv2 BSR.",
+            "C": "224.0.0.15 is All-CBT-Routers, not PIMv2."
+          }
+        },
+        {
+          "id": "13.4-q3",
+          "source": "encor_v8_quiz",
+          "question": "For configuring IP multicast routing, what is the purpose of the global configuration mode command `ip pim send-rp-announce 10.1.1.1`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "enables IP multicast routing with router ID 10.1.1.1",
+            "B": "assigns the role of rendezvous point mapping agent to the router with IP address 10.1.1.1",
+            "C": "announces the candidacy of the router with IP address 10.1.1.1 as the rendezvous point for all multicast groups",
+            "D": "enables protocol independent multicast (PIM) with router ID 10.1.1.1"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "The global command 'ip pim send-rp-announce <interface|ip> scope <ttl>' configures a router in Cisco Auto-RP to advertise itself as a Candidate RP (via 224.0.1.39) for all multicast groups (unless restricted with group-list).",
+          "why_others_fail": {
+            "A": "Enabling IP multicast routing globally is done with 'ip multicast-routing', and PIM does not use an explicit router ID command like OSPF.",
+            "B": "The Auto-RP Mapping Agent role is configured with 'ip pim send-rp-discovery', not 'ip pim send-rp-announce'.",
+            "D": "Enabling PIM on interfaces uses 'ip pim sparse-mode' or 'ip pim dense-mode' in interface configuration mode."
+          }
+        },
+        {
+          "id": "13.4-q4",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is a group-to-RP mapping mechanism developed by Cisco?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "BSR",
+            "B": "Static RP",
+            "C": "Auto-RP",
+            "D": "Phantom RP",
+            "E": "Anycast-RP"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Auto-RP is Cisco's proprietary protocol (using 224.0.1.39 and 224.0.1.40) for dynamic group-to-RP discovery.",
+          "why_others_fail": {
+            "A": "BSR (Bootstrap Router, RFC 5059) is an open IETF PIMv2 standard, not Cisco-proprietary.",
+            "B": "Static RP is a manual configuration supported across all vendors rather than a Cisco-developed dynamic discovery mechanism.",
+            "D": "Phantom RP is a Bidir-PIM redundancy design technique using mismatched subnet masks on loopbacks, not a general Cisco group-to-RP discovery protocol.",
+            "E": "Anycast-RP is a redundancy architecture (paired with MSDP or RFC 4610) rather than a group-to-RP discovery protocol."
+          }
+        },
+        {
+          "id": "13.4-q5",
+          "source": "encor_v1_2_generated",
+          "question": "Two independent enterprises running PIM-SM in AS 65001 (RP1 = 192.0.2.1) and AS 65002 (RP2 = 198.51.100.1) need receivers in AS 65002 to discover active multicast sources in AS 65001 without leaking internal BSR elections. Which protocol and transport/loop-prevention mechanism accomplishes this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MSDP over TCP port 639 exchanging Source-Active (SA) messages validated by a Peer-RPF check toward the originating RP, paired with 'ip pim bsr-border' on AS edge links.",
+            "B": "PIM-DM flooding over IP Protocol 103 with 'ip pim autorp listener' enabled on the inter-AS BGP peering link.",
+            "C": "IGMPv3 Membership Reports sent to 224.0.0.22 across the eBGP WAN link to register remote sources.",
+            "D": "BGP MVPN Type-1 routes on UDP port 496 replacing PIM-SM across both domains."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Multicast Source Discovery Protocol (MSDP, RFC 3618) establishes unicast TCP port 639 peering between RPs in separate PIM-SM domains to exchange Source-Active (SA) messages announcing (S, G, Originating-RP). Incoming SAs are checked via Peer-RPF against the originating RP to prevent loops, while 'ip pim bsr-border' prevents BSR messages from leaking across the AS boundary.",
+          "why_others_fail": {
+            "B": "Auto-RP is a Cisco intra-domain RP discovery mechanism and would leak/conflict across independent AS boundaries rather than discovering external sources cleanly.",
+            "C": "224.0.0.22 is link-local (TTL=1) and IGMP only operates between hosts and first-hop routers, never between inter-domain RPs.",
+            "D": "UDP 496 is used by Cisco Auto-RP, not MSDP or BGP MVPN."
+          }
+        },
+        {
+          "id": "13.4-q6",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures Anycast RP with MSDP on R1 and R2 by assigning Loopback0 = 10.255.255.1/32 on both routers and advertising it into OSPF. However, when R1 and R2 attempt to peer MSDP using Loopback0, active sources registered on R1 are never learned by R2. What is missing from the configuration?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Each RP must have a unique second Loopback (e.g., 10.255.0.1/32 and 10.255.0.2/32) used for 'ip msdp peer ... connect-source' and 'ip msdp originator-id', because MSDP peering and Peer-RPF fail if both RPs share the same IP.",
+            "B": "The shared Anycast RP Loopback0 must be configured with 'ip pim sparse-dense-mode' and 'ip pim bsr-border' so MSDP SAs flood via 224.0.1.39.",
+            "C": "MSDP requires 'ip pim ssm default' on Loopback0 so the shared RP can forward (S, G) SA messages over UDP 639.",
+            "D": "Anycast RP only works with Bidir-PIM and cannot synchronize PIM-SM source registrations."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In MSDP Anycast RP, routers share the identical Anycast RP /32 Loopback for PIM-SM source registration and (*, G) joins so IGP directs traffic to the closest RP. However, MSDP requires a unique per-RP IP address (e.g., Loopback1) for 'connect-source' and 'ip msdp originator-id Loopback1' so TCP 639 peering establishes and Peer-RPF validation succeeds.",
+          "why_others_fail": {
+            "B": "MSDP uses unicast TCP port 639, not Auto-RP multicast 224.0.1.39.",
+            "C": "MSDP runs over TCP 639 (not UDP) and applies to PIM-SM (SSM has no RPs).",
+            "D": "MSDP Anycast RP is specifically designed for PIM-SM RP redundancy/load-sharing; Bidir-PIM uses Phantom RP instead of MSDP."
+          }
+        },
+        {
+          "id": "13.4-q7",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures Cisco Auto-RP with a Candidate RP ('ip pim send-rp-announce Loopback0 scope 16') and a Mapping Agent ('ip pim send-rp-discovery Loopback0 scope 16'), and enables 'ip pim sparse-mode' on all router interfaces. Afterward, downstream routers show an empty 'show ip pim rp mapping' table. What single global command resolves this chicken-and-egg failure?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ip pim autorp listener",
+            "B": "ip pim bsr-border",
+            "C": "ip pim spt-threshold infinity",
+            "D": "ip igmp snooping querier"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Auto-RP sends announcements on multicast groups 224.0.1.39 and 224.0.1.40. When all interfaces run strictly 'ip pim sparse-mode', routers need an RP to receive those multicast groups—yet they haven't learned the RP yet! Configuring 'ip pim autorp listener' globally allows 224.0.1.39 and 224.0.1.40 to flood in dense mode while keeping all other groups in sparse mode.",
+          "why_others_fail": {
+            "B": "'ip pim bsr-border' blocks PIMv2 BSR messages at domain boundaries and has no effect on Auto-RP.",
+            "C": "'ip pim spt-threshold infinity' keeps PIM-SM receivers on the (*, G) shared tree instead of switching to SPT, which requires an RP to already exist.",
+            "D": "'ip igmp snooping querier' generates Layer 2 IGMP queries in switch VLANs lacking an L3 router and does not fix Auto-RP sparse-mode flooding."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "13.4-lab1",
+          "title": "ENCOR v1.2 Lab: PIMv2 BSR Edge Isolation & Anycast RP with MSDP Synchronization",
+          "difficulty": "Advanced",
+          "scenario": "Enterprise AS 65001 runs PIM-SM with two redundant Anycast RPs (R1 and R2) sharing Loopback0 `10.255.255.1/32` advertised in OSPF. R1's unique router ID loopback is `Loopback1 10.255.0.1/32`, and R2's is `Loopback1 10.255.0.2/32`. R1 also serves as Candidate BSR/RP for internal groups while connecting via `Gi0/0/1` to external partner AS 65002 (`198.51.100.2`). Configure Anycast RP + MSDP synchronization between R1 and R2, plus BSR with boundary protection on R1.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (Anycast Lo0 10.255.255.1 / Originator Lo1 10.255.0.1 / C-BSR)\"] <-->|\"MSDP TCP 639 (SA Sync)\"| R2[\"R2 (Anycast Lo0 10.255.255.1 / Originator Lo1 10.255.0.2)\"]\n    R1 -->|\"Gi0/0/1 (ip pim bsr-border)\"| R3[\"R3 (External AS 65002)\"]",
+          "task_requirements": [
+            "On R1 and R2, configure `Loopback0` (`10.255.255.1/32`) and unique `Loopback1` (`10.255.0.1/32` on R1, `10.255.0.2/32` on R2) with `ip pim sparse-mode`.",
+            "Configure MSDP peering between R1 and R2 sourced from `Loopback1` and set `ip msdp originator-id Loopback1` on both RPs.",
+            "Configure R1 as Candidate BSR (`ip pim bsr-candidate Loopback0 0 100`) and Candidate RP (`ip pim rp-candidate Loopback0 priority 10`).",
+            "Prevent internal BSR control messages from leaking across R1's external interface `Gi0/0/1` using `ip pim bsr-border`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1:",
+              "ip multicast-routing",
+              "interface Loopback0",
+              " ip address 10.255.255.1 255.255.255.255",
+              " ip pim sparse-mode",
+              "interface Loopback1",
+              " ip address 10.255.0.1 255.255.255.255",
+              " ip pim sparse-mode",
+              "ip msdp peer 10.255.0.2 connect-source Loopback1",
+              "ip msdp originator-id Loopback1",
+              "ip pim bsr-candidate Loopback0 0 100",
+              "ip pim rp-candidate Loopback0 priority 10",
+              "interface GigabitEthernet0/0/1",
+              " ip pim sparse-mode",
+              " ip pim bsr-border",
+              "! On R2 (symmetric MSDP):",
+              "ip msdp peer 10.255.0.1 connect-source Loopback1",
+              "ip msdp originator-id Loopback1"
+            ],
+            "required_syntax_elements": [
+              "ip msdp peer",
+              "connect-source Loopback1",
+              "ip msdp originator-id Loopback1",
+              "ip pim bsr-candidate Loopback0",
+              "ip pim rp-candidate Loopback0",
+              "ip pim bsr-border"
+            ],
+            "verification_commands": [
+              "show ip msdp summary",
+              "show ip msdp sa-cache",
+              "show ip pim bsr-router",
+              "show ip pim rp mapping"
+            ],
+            "common_mistakes_to_penalize": [
+              "Peering MSDP using the shared Anycast Loopback0 (`10.255.255.1`) instead of unique `Loopback1` addresses, or omitting `ip msdp originator-id Loopback1` (breaks Peer-RPF).",
+              "Omitting `ip pim bsr-border` on R1 `Gi0/0/1`, allowing BSR messages to cross the AS boundary.",
+              "Using Auto-RP commands (`send-rp-announce`) instead of PIMv2 BSR commands (`bsr-candidate` / `rp-candidate`)."
+            ],
+            "grading_instructions": "Full credit requires shared Anycast Lo0 + unique Lo1 MSDP peering with `originator-id Loopback1` on both R1/R2, BSR candidate commands on R1, and `ip pim bsr-border` on R1 Gi0/0/1. Deduct 30% if MSDP peers/originates from the shared Anycast IP."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1570 @@
+{
+  "chapter_id": "26",
+  "part": "Part VIII — Security",
+  "title": "Network Device Access Control and Infrastructure Security",
+  "page_range": {
+    "book": "778-825",
+    "pdf": "831-878"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "5.1.a Lines & local auth",
+      "5.1.b AAA",
+      "5.2.a ACLs",
+      "5.2.b CoPP"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter15_Network_Security.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "26.1",
+      "title": "Access Control Lists (ACLs)",
+      "page_range": {
+        "book": "781-787",
+        "pdf": "834-840"
+      },
+      "exam_domain": "5.2.a Configure and verify ACLs (20% Security)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Numbered & Named Standard/Extended ACLs (Top-Down First-Match, Implicit Deny)",
+        "Port ACLs (PACLs) & VLAN ACLs (VACLs / VLAN Access Maps)",
+        "PACL, VACL, and Router ACL (RACL) Processing Order"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Airport Security Gates, Neighborhood Checkpoints & Customs",
+          "story": "Consider a traveler driving from a residential neighborhood to an international terminal. As soon as your car pulls onto the campus driveway, a parking-lot guard checks only your license plate or vehicle type before letting you onto the pavement (Port ACL / PACL at Layer 2 ingress). Next, while driving inside your local neighborhood loop—even if you never leave the district—mobile patrol officers inspect traffic moving between houses in the same zone (VLAN ACL / VACL filtering intra-VLAN traffic).\n\nFinally, if you try to cross the bridge onto the highway toward another city, toll-plaza customs agents inspect your passport, trunk, and destination (Router ACL / RACL on the SVI or routed interface). Every guard reads their rule clipboard strictly from top to bottom, acts on the very first matching line, and automatically turns away anyone who fails to match any rule at the bottom (implicit deny any)."
+        },
+        "what_it_is": "Access Control Lists (ACLs) provide stateless packet filtering using ordered sequences of permit and deny Access Control Entries (ACEs) evaluated top-down with an implicit deny at the end. On multilayer Catalyst switches, filtering can be enforced at the Layer 2 physical port (PACL), across an entire VLAN including bridged intra-VLAN flows (VACL), or at a Layer 3 interface/SVI boundary (RACL).",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Ingress Host)\"] --> PACL_IN[\"S1: Ingress PACL (L2 Port In Only)\"]\n    subgraph S1[\"S1 (Multilayer Switch TCAM Pipeline)\"]\n        PACL_IN --> VACL_IN[\"Ingress VACL (VLAN Map - No Direction)\"]\n        VACL_IN --> RACL_IN[\"Ingress RACL (SVI / L3 In)\"]\n        RACL_IN --> CEF[\"L3 Routing / Switching Lookup\"]\n        CEF --> RACL_OUT[\"Egress RACL (SVI / L3 Out)\"]\n        RACL_OUT --> VACL_OUT[\"Egress VACL (VLAN Map)\"]\n    end\n    VACL_OUT --> R1[\"R1 (Next-Hop Router / Egress Path)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### ACL Fundamentals: Standard, Extended, and Named Syntax\nAccess Control Lists (ACLs) on Cisco IOS-XE are ordered sets of **Access Control Entries (ACEs)** evaluated strictly **top-down, first-match**. As soon as a packet matches an ACE, evaluation stops and that entry's `permit` or `deny` action is executed; every ACL ends with an **implicit `deny any`** (or `deny ip any any`) that drops unmatched packets unless an explicit `permit` precedes it.\n\n| ACL Type | Number Range | Match Criteria | Recommended Placement | Use Cases |\n|---|---|---|---|---|\n| **Numbered Standard** | `1–99`, `1300–1999` | Source IPv4 address only | **Closest to destination** | VTY `access-class`, NAT, route-maps, simple source filtering |\n| **Numbered Extended** | `100–199`, `2000–2699` | Src/Dst IP, L4 protocol (TCP/UDP/ICMP), ports, TCP flags (`established`), DSCP/ToS | **Closest to source** | Granular data-plane filtering, QoS classification, CoPP |\n| **Named Standard / Extended** | Alphanumeric name | Same as numbered equivalent | Same as numbered equivalent | Production deployments (self-documenting, sequence-number editing) |\n\nStandard ACLs use **wildcard masks** where `0` means *must match* and `1` means *ignore (don't care)*. For example, `172.16.0.0 0.0.15.255` matches `172.16.0.0` through `172.16.15.255`. Because standard ACLs cannot inspect destination IPs or Layer 4 ports, placing them close to the source would inadvertently block legitimate traffic to other destinations. Extended ACLs inspect source, destination, protocol, and ports, so placing them **closest to the source** drops unwanted traffic before it consumes transit bandwidth.\n\nNamed ACLs (`ip access-list standard|extended <NAME>`) are strongly preferred in modern IOS-XE because they support **sequence numbers** (`10`, `20`, `30`) for targeted insertion or deletion (`no 20`, `15 permit ...`) and resequencing (`ip access-list resequence <NAME> 10 10`) without tearing down the entire ACL. When an ACE is added without an explicit sequence number, IOS-XE appends it at `last_seq + 10`.\n\n```ios\n! Standard Named ACL for VTY management\nip access-list standard VTY-MGMT\n 10 permit 10.10.99.0 0.0.0.255\n 20 deny   any log\n\n! Extended Named ACL placed inbound on SVI Vlan10 (closest to source)\nip access-list extended V10-TO-SERVERS\n 10 permit tcp 10.10.10.0 0.0.0.255 host 10.10.20.50 eq 443\n 20 permit udp 10.10.10.0 0.0.0.255 host 10.10.20.50 eq domain\n 30 deny   ip  10.10.10.0 0.0.0.255 10.10.20.0 0.0.0.255 log\n 40 permit ip  any any\n\ninterface Vlan10\n ip access-group V10-TO-SERVERS in\n```\n\n> **Exam Note on `established` and Reflexive Filtering:** An extended ACL can include `permit tcp any any established` to allow return TCP segments that have the `ACK` or `RST` flag set (meaning the TCP handshake was already initiated). While useful for stateless return filtering, `established` does not track UDP or ICMP state and can be spoofed by crafted packets with the `ACK` bit set—use Zone-Based Firewall (`inspect`) for true stateful inspection. Also remember that `log` forces matching packets to be punted to the CPU for syslog generation; never append `log` to high-volume `permit` ACEs or a flood could overwhelm the Route Processor.\n\n---\n\n### Port ACLs (PACLs) and VLAN ACLs (VACLs)\nWhile **Router ACLs (RACLs)** filter routed Layer 3 traffic on physical routed ports (`no switchport`) or SVIs (`interface VlanX`) in either `in` or `out` direction, Catalyst multilayer switches also support Layer 2 filtering via **PACLs** and **VACLs**.\n\n#### Port ACLs (PACLs)\nA **PACL** is applied directly to a **Layer 2 switchport** (`switchport` mode access or trunk) using `ip access-group <ACL> in` or `mac access-group <MAC_ACL> in`.\n- **Direction constraint:** PACLs support **inbound (`in`) filtering only** on L2 ports; outbound (`out`) is rejected by IOS-XE.\n- **Scope:** Filters all traffic entering that specific physical port (both intra-VLAN bridged frames and frames destined for an SVI).\n- **L2 vs L3:** You can apply an IPv4 ACL (standard or extended) for IP packets, a MAC ACL for non-IP Ethernet frames (such as ARP or legacy protocols), or both (depending on platform `prefer port` or `merge` mode).\n\n```ios\ninterface GigabitEthernet1/0/10\n switchport mode access\n switchport access vlan 10\n ip access-group V10-TO-SERVERS in\n```\n\n#### VLAN ACLs (VACLs / VLAN Access Maps)\nA **VACL** filters **all** packets bridged *within* a VLAN (intra-VLAN, e.g., Host A to Host B in VLAN 10) as well as traffic *entering or leaving* the VLAN via an SVI. Unlike RACLs and PACLs, VACLs have **no `in` or `out` direction keyword**—they apply globally to the specified VLAN(s).\n\nA VACL uses a `vlan access-map` construct that mirrors route-map logic:\n1. Reference an IP or MAC ACL using `match ip address <ACL>` (or `match mac address <MAC_ACL>`).\n2. Specify `action forward`, `action drop`, or `action redirect <interface>`.\n3. **Critical Rule:** Inside the referenced ACL, `permit` means *\"this packet matches this VACL sequence\"* (it does **not** mean forward!). A `deny` inside the ACL simply skips that sequence and moves to the next sequence.\n4. **Implicit Drop:** If a packet matches no sequence in the `vlan access-map`, it is **dropped** at the end. Always add a trailing `action forward` sequence with no `match` clause if unmatched traffic should be allowed.\n5. Apply the map to one or more VLANs with `vlan filter <MAP_NAME> vlan-list <VLAN_IDs>`.\n\n```ios\n! ACLs only CLASSIFY traffic for the VACL\nip access-list extended BLOCK-PEER-SMB\n permit tcp 10.10.10.0 0.0.0.255 10.10.10.0 0.0.0.255 eq 445\n\nvlan access-map V10-ISOLATION 10\n match ip address BLOCK-PEER-SMB\n action drop\nvlan access-map V10-ISOLATION 20\n action forward\n\nvlan filter V10-ISOLATION vlan-list 10\n```\n\n---\n\n### PACL, VACL, and RACL Interaction Order\nWhen a Catalyst multilayer switch receives a packet on a Layer 2 port in VLAN 10 and routes it via `interface Vlan10` to `interface Vlan20` (and out an egress L2 port in VLAN 20), hardware **TCAM (Ternary Content-Addressable Memory)** evaluates ACLs in a strict, deterministic pipeline:\n\n| Stage | ACL Type | Direction / Scope | Action if Dropped |\n|---|---|---|---|\n| **1. Ingress L2 Port** | **Ingress PACL** | `in` on ingress physical switchport | Dropped before reaching VLAN/SVI |\n| **2. Ingress VLAN** | **Ingress VACL** | `vlan filter` on ingress VLAN (VLAN 10) | Dropped before SVI routing |\n| **3. Ingress L3 SVI** | **Ingress RACL** | `ip access-group ... in` on `Vlan10` | Dropped before L3 routing lookup |\n| **4. L3 Forwarding** | *Routing Lookup* | FIB / adjacency lookup (`Vlan10` -> `Vlan20`) | N/A |\n| **5. Egress L3 SVI** | **Egress RACL** | `ip access-group ... out` on `Vlan20` | Dropped after routing, before L2 egress |\n| **6. Egress VLAN** | **Egress VACL** | `vlan filter` on egress VLAN (VLAN 20) | Dropped before egress switchport |\n\nNotice there is **no Egress PACL** on standard Catalyst Layer 2 switchports. Furthermore, if two hosts communicate **intra-VLAN** (same subnet, no SVI routing), the packet only traverses **Ingress PACL -> Ingress VACL** (the SVI RACLs are never touched because no Layer 3 routing occurs). On platforms supporting `vlan filter` + PACL simultaneously, `authentication` or `port-security` does not bypass PACL/VACL TCAM lookups.\n\n---\n\n### Verification & Troubleshooting\nUse the following commands to verify ACL hit counts, sequence numbers, and VACL bindings:\n\n```ios\nSwitch# show access-lists V10-TO-SERVERS\nExtended IP access list V10-TO-SERVERS\n    10 permit tcp 10.10.10.0 0.0.0.255 host 10.10.20.50 eq 443 (142 matches)\n    20 permit udp 10.10.10.0 0.0.0.255 host 10.10.20.50 eq domain (38 matches)\n    30 deny ip 10.10.10.0 0.0.0.255 10.10.20.0 0.0.0.255 log (5 matches)\n    40 permit ip any any (1024 matches)\n\nSwitch# show vlan access-map V10-ISOLATION\nVlan access-map \"V10-ISOLATION\"  10\n  Match clauses:\n    ip  address: BLOCK-PEER-SMB\n  Action:\n    drop\nVlan access-map \"V10-ISOLATION\"  20\n  Match clauses:\n  Action:\n    forward\n\nSwitch# show vlan filter\nVLAN Map V10-ISOLATION is filtering VLANs:\n  10\n```\n\n- **Zero match counters?** Check interface direction (`in` vs `out`), verify `vlan filter` includes the target VLAN, and remember that locally originated router/switch traffic (such as control-plane pings or SSH initiated *from* the switch) is **not** filtered by outbound RACLs on the same device—only transit traffic is filtered by outbound RACLs.",
+        "exam_traps": [
+          "Putting `deny` inside an ACL referenced by a VACL expecting it to drop traffic: In a VACL, the ACL only identifies traffic (`permit` = matches the clause); the `action drop` or `action forward` inside the `vlan access-map` determines whether matching traffic is dropped or forwarded.",
+          "Forgetting a catch-all `action forward` sequence at the end of a `vlan access-map`: Just like ACLs, a `vlan access-map` has an implicit drop at the end if no sequence matches.",
+          "Applying `ip access-group <ACL> out` on a Layer 2 switchport: PACLs on Layer 2 ports support inbound (`in`) filtering only, whereas RACLs on L3 interfaces/SVIs support both `in` and `out`.",
+          "Mixing up PACL/VACL/RACL order: A packet entering a routed SVI hits Ingress PACL -> Ingress VACL -> Ingress RACL before routing, and Egress RACL -> Egress VACL after routing.",
+          "Confusing standard ACL placement with extended ACL placement: Standard ACLs (`1–99`, `1300–1999`) match source IP only and belong closest to the destination; extended ACLs (`100–199`, `2000–2699`) match L3/L4 headers and belong closest to the source."
+        ],
+        "key_takeaways": [
+          "All IOS ACLs are evaluated top-down, first-match, with an implicit `deny any` at the bottom.",
+          "Standard ACLs match source IP only (place near destination); Extended ACLs match L3/L4 headers (place near source); Named ACLs enable sequence-number editing (`10`, `20`, `no 20`).",
+          "PACLs filter inbound traffic only (`in`) on L2 physical switchports; VACLs filter all intra-VLAN and inter-VLAN traffic with no direction keyword; RACLs filter routed traffic on L3 ports/SVIs (`in` and `out`).",
+          "In VACLs, `permit` in the referenced ACL selects packets for that map sequence's `action` (`forward`, `drop`, or `redirect`), and a trailing `action forward` sequence is required to permit unmatched traffic.",
+          "Multilayer switch ACL evaluation order is: Ingress PACL -> Ingress VACL -> Ingress RACL -> Routing -> Egress RACL -> Egress VACL.",
+          "Verify ACL hit counts with `show access-lists` and VACL bindings with `show vlan access-map` and `show vlan filter`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "26.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator configures an ACL with the command `R1(config)# access-list 1 permit 172.16.0.0 0.0.15.255`. Which two IP addresses will match this ACL statement? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "172.16.0.255",
+            "B": "172.16.15.36",
+            "C": "172.16.16.12",
+            "D": "172.16.31.24",
+            "E": "172.16.65.21"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "The wildcard mask `0.0.15.255` fixes the first two octets (`172.16`) and allows the third octet to vary across `0–15` (all 4 low-order bits are `1`) and the fourth octet across `0–255`, matching `172.16.0.0` through `172.16.15.255`. Both `172.16.0.255` and `172.16.15.36` fall inside this range.",
+          "why_others_fail": {
+            "C": "`172.16.16.12` has third octet `16` (`00010000`), which sets the 16s bit (`0` in the wildcard mask `00001111`), so it does not match.",
+            "D": "`172.16.31.24` has third octet `31`, which exceeds the `0–15` range permitted by wildcard `0.0.15.255`.",
+            "E": "`172.16.65.21` has third octet `65`, which lies far outside `172.16.0.0–172.16.15.255`."
+          }
+        },
+        {
+          "id": "26.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which ACL would be processed first if all were applied on a device?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Inbound PACL on a switch port in VLAN 10",
+            "B": "Inbound VACL on VLAN 10",
+            "C": "Inbound ACL on the VLAN 10 SVI",
+            "D": "Outbound VACL on VLAN 20",
+            "E": "Outbound ACL on the VLAN 20 SVI"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "On a Catalyst multilayer switch, traffic entering an L2 switchport and routed through an SVI traverses ACLs in hardware TCAM in strict order: 1) Inbound PACL on the L2 port, 2) Inbound VACL on the ingress VLAN, 3) Inbound RACL on the ingress SVI, then routing, 4) Outbound RACL on the egress SVI, 5) Outbound VACL on the egress VLAN.",
+          "why_others_fail": {
+            "B": "The inbound VACL on VLAN 10 runs second, immediately after the physical port's inbound PACL.",
+            "C": "The inbound RACL on the VLAN 10 SVI runs third, only after the packet passes both the ingress PACL and ingress VACL.",
+            "D": "The outbound VACL on VLAN 20 runs after L3 routing and outbound RACL evaluation.",
+            "E": "The outbound RACL on the VLAN 20 SVI runs only after ingress PACL/VACL/RACL and the L3 routing lookup."
+          }
+        },
+        {
+          "id": "26.1-q03",
+          "source": "encor_v8_dikta",
+          "question": "Which command is used to apply an ACL to an interface?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ip access-group {access-list-number | name} {in|out}",
+            "B": "ip access-class {access-list-number | name} {in|out}",
+            "C": "ip access-list {access-list-number | name} {in|out}"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`ip access-group {access-list-number | name} {in | out}` binds a standard or extended IPv4 ACL directly to an interface (Layer 3 interface/SVI for RACLs, or inbound Layer 2 switchport for PACLs).",
+          "why_others_fail": {
+            "B": "`access-class` (without the `ip` prefix) is used on terminal/VTY lines to restrict remote management logins, not on router interfaces.",
+            "C": "`ip access-list` is a global configuration command used to create or edit a named standard or extended ACL, not to apply it to an interface."
+          }
+        },
+        {
+          "id": "26.1-q04",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer configures a VACL on Catalyst switch SW1 to block Telnet (TCP port 23) between hosts within VLAN 10 while allowing all other VLAN 10 traffic. After applying the configuration below, ALL traffic in VLAN 10 stops working. What caused the outage?\n\n`ip access-list extended BLOCK-TELNET`\n` deny tcp any any eq 23`\n`vlan access-map VACL-V10 10`\n` match ip address BLOCK-TELNET`\n` action drop`\n`vlan filter VACL-V10 vlan-list 10`",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The ACL uses `deny` instead of `permit` to select Telnet, and the `vlan access-map` lacks a trailing `action forward` sequence for unmatched traffic.",
+            "B": "VACLs require the `in` keyword on `vlan filter VACL-V10 vlan-list 10 in` to avoid dropping return traffic.",
+            "C": "Extended ACLs cannot be referenced inside a `vlan access-map`; only standard ACLs are supported.",
+            "D": "VACLs only filter inter-VLAN routed traffic and drop intra-VLAN frames whenever an SVI exists."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In a `vlan access-map`, an ACL's `permit` statement identifies which packets match the `match ip address` clause (a `deny` in the ACL simply skips the match clause), so sequence 10 matches nothing and falls through to the implicit drop at the end of the `vlan access-map` because no trailing `action forward` sequence (e.g., sequence 20) was configured.",
+          "why_others_fail": {
+            "B": "VACLs have no direction keyword (`in` or `out`)—`vlan filter <map> vlan-list <vlans>` inspects all traffic entering or bridged within the VLAN.",
+            "C": "VACLs fully support extended IP ACLs (`ip access-list extended`) as well as MAC ACLs in `match` statements.",
+            "D": "VACLs specifically filter both intra-VLAN bridged traffic and inter-VLAN traffic without requiring or depending on an SVI."
+          }
+        },
+        {
+          "id": "26.1-q05",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer attempts to restrict outbound Layer 2 traffic leaving switchport `GigabitEthernet1/0/5` (configured with `switchport mode access`) using `ip access-group OUT-FILTER out`, but the IOS-XE CLI rejects the command. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Port ACLs (PACLs) applied to Layer 2 switchports support inbound (`in`) filtering only.",
+            "B": "Access ports only support standard numbered ACLs (1–99), not named ACLs.",
+            "C": "Layer 2 switchports require `mac access-group` for IPv4 filtering.",
+            "D": "`ip access-group` is only valid on trunk ports, not access ports."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "On Catalyst switches, Port ACLs (PACLs) applied directly to Layer 2 interfaces (`switchport`) are supported strictly in the inbound (`in`) direction; outbound (`out`) IP ACLs (`ip access-group ... out`) are supported only on Layer 3 routed interfaces and SVIs (RACLs).",
+          "why_others_fail": {
+            "B": "Named standard and extended IP ACLs are fully supported as inbound PACLs on Layer 2 switchports.",
+            "C": "MAC ACLs filter non-IP EtherTypes; IPv4 traffic on L2 switchports is filtered with `ip access-group <name> in`.",
+            "D": "PACLs are supported on both Layer 2 access ports and Layer 2 trunk ports in the inbound direction."
+          }
+        },
+        {
+          "id": "26.1-q06",
+          "source": "encor_v1_2_generated",
+          "question": "A packet arrives on Catalyst switch port `Gi1/0/1` (assigned to VLAN 10), is routed by `interface Vlan10` to `interface Vlan20`, and exits port `Gi1/0/2` (assigned to VLAN 20). If PACLs, VACLs, and RACLs are all configured, in what exact order are they evaluated?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Ingress RACL -> Ingress VACL -> Ingress PACL -> Routing -> Egress VACL -> Egress RACL",
+            "B": "Ingress PACL -> Ingress VACL -> Ingress RACL -> Routing -> Egress RACL -> Egress VACL",
+            "C": "Ingress VACL -> Ingress PACL -> Ingress RACL -> Routing -> Egress RACL -> Egress PACL",
+            "D": "Ingress PACL -> Ingress RACL -> Ingress VACL -> Routing -> Egress VACL -> Egress RACL"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "On a Catalyst multilayer switch, inbound packets are evaluated from Layer 2 up to Layer 3 before routing (Ingress PACL -> Ingress VACL -> Ingress RACL), and after the routing lookup, outbound packets are evaluated from Layer 3 down to Layer 2 (Egress RACL -> Egress VACL).",
+          "why_others_fail": {
+            "A": "This reverses both the ingress and egress evaluation order; L2 port and VLAN policies must be evaluated before the L3 SVI on ingress.",
+            "C": "PACLs are evaluated before VACLs on ingress, and Layer 2 switchports do not support Egress PACLs.",
+            "D": "Ingress VACLs are evaluated before Ingress RACLs (L2 VLAN before L3 SVI), and Egress RACLs are evaluated before Egress VACLs."
+          }
+        },
+        {
+          "id": "26.1-q07",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures a VACL to drop Telnet (`TCP 23`) traffic within VLAN 30 while allowing all other traffic. After applying `vlan filter V30-MAP vlan-list 30`, all traffic in VLAN 30 stops working. What is the most likely cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "ip access-list extended TELNET-MATCH\n permit tcp any any eq 23\n!\nvlan access-map V30-MAP 10\n match ip address TELNET-MATCH\n action drop\n!\nvlan filter V30-MAP vlan-list 30",
+          "options": {
+            "A": "The ACL `TELNET-MATCH` used `permit` instead of `deny`, which caused the VACL to drop everything.",
+            "B": "The `vlan filter` command requires an `in` direction keyword to avoid dropping return traffic.",
+            "C": "The `vlan access-map V30-MAP` is missing a trailing sequence (e.g., `20`) with `action forward`, so the implicit drop at the end of the map drops all non-Telnet traffic.",
+            "D": "VACLs cannot match Layer 4 TCP ports and require a MAC ACL instead."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "A `vlan access-map` has an implicit drop at the end if no sequence matches. Sequence 10 matches and drops Telnet, and because there is no sequence 20 with `action forward` (and no match clause), all other VLAN 30 traffic hits the implicit drop.",
+          "why_others_fail": {
+            "A": "Using `permit` in the referenced ACL is the correct way to select traffic for `action drop` in a VACL.",
+            "B": "`vlan filter` has no `in` or `out` direction keyword; VACLs filter all traffic entering or traversing the VLAN.",
+            "D": "VACLs support extended IPv4 ACLs that match Layer 4 TCP/UDP ports."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "26.1-lab-1",
+          "title": "Configure and Verify Named Extended RACL on SVI",
+          "difficulty": "Intermediate",
+          "scenario": "Campus distribution switch S1 routes between User VLAN 10 (`10.10.10.0/24` on `Vlan10`) and Server VLAN 20 (`10.10.20.0/24` on `Vlan20`). Security policy requires permitting hosts in VLAN 10 to initiate HTTPS (`443`) and DNS (`53/udp`) to the server `10.10.20.50`, permitting return established TCP traffic from other servers only when initiated by VLAN 20, and explicitly denying and logging all other traffic from VLAN 10 to VLAN 20 while permitting Internet-bound traffic.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (VLAN 10: 10.10.10.10/24)\"] --> S1[\"S1 (Catalyst L3 Switch: SVI Vlan10 & Vlan20)\"]\n    S1 --> PC2[\"PC2 (Server: 10.10.20.50/24)\"]\n    S1 --> R1[\"R1 (Upstream Gateway: 10.10.99.1)\"]",
+          "task_requirements": [
+            "Create a named extended IPv4 ACL `V10-TO-SERVERS` on S1.",
+            "Permit TCP port `443` and UDP port `53` from `10.10.10.0/24` to host `10.10.20.50`.",
+            "Deny and log (`log`) all other IP traffic from `10.10.10.0/24` destined to `10.10.20.0/24`.",
+            "Permit all remaining IP traffic (such as Internet traffic via R1) so the implicit deny does not break general connectivity.",
+            "Apply `V10-TO-SERVERS` inbound (`in`) on `interface Vlan10` (closest to the source)."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended V10-TO-SERVERS",
+              " permit tcp 10.10.10.0 0.0.0.255 host 10.10.20.50 eq 443",
+              " permit udp 10.10.10.0 0.0.0.255 host 10.10.20.50 eq 53",
+              " deny ip 10.10.10.0 0.0.0.255 10.10.20.0 0.0.0.255 log",
+              " permit ip any any",
+              "interface Vlan10",
+              " ip access-group V10-TO-SERVERS in"
+            ],
+            "required_syntax_elements": [
+              "ip access-list extended V10-TO-SERVERS",
+              "0.0.0.255",
+              "host 10.10.20.50",
+              "eq 443",
+              "eq 53",
+              "deny ip",
+              "log",
+              "permit ip any any",
+              "ip access-group V10-TO-SERVERS in"
+            ],
+            "verification_commands": [
+              "show access-lists V10-TO-SERVERS",
+              "show ip interface Vlan10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using subnet mask `255.255.255.0` instead of wildcard mask `0.0.0.255`.",
+              "Omitting the trailing `permit ip any any` ACE, causing Internet traffic from VLAN 10 to hit the implicit deny.",
+              "Using `access-class` instead of `ip access-group` on `interface Vlan10`."
+            ],
+            "grading_instructions": "Verify top-down ACE ordering places the specific host permits before the VLAN-20 deny+log rule and ends with `permit ip any any`, and confirm `ip access-group V10-TO-SERVERS in` is bound to `interface Vlan10`."
+          }
+        },
+        {
+          "id": "26.1-lab-2",
+          "title": "Configure Intra-VLAN Filtering Using a Catalyst VACL",
+          "difficulty": "Advanced",
+          "scenario": "Hosts PC1 (`10.20.30.11`) and PC2 (`10.20.30.12`) reside in the same VLAN 30 on switch S1. Because intra-VLAN traffic never traverses a Layer 3 SVI, a Router ACL cannot filter it. Configure a VLAN Access Control List (VACL) on S1 to drop Telnet (TCP 23) and ICMP Echo traffic between hosts inside VLAN 30 while forwarding all other VLAN 30 traffic normally.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (VLAN 30: 10.20.30.11)\"] -->|\"Gi1/0/1 (Access VLAN 30)\"| S1[\"S1 (Catalyst Switch - VACL VLAN 30)\"]\n    S1 -->|\"Gi1/0/2 (Access VLAN 30)\"| PC2[\"PC2 (VLAN 30: 10.20.30.12)\"]",
+          "task_requirements": [
+            "Create extended ACL `ACL-BLOCK-MGMT` matching (`permit`) TCP port `23` and ICMP any-to-any.",
+            "Create `vlan access-map VACL-V30 10` matching `ACL-BLOCK-MGMT` with `action drop`.",
+            "Create `vlan access-map VACL-V30 20` with `action forward` to permit all remaining VLAN 30 traffic.",
+            "Apply `VACL-V30` globally to VLAN 30 using `vlan filter`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended ACL-BLOCK-MGMT",
+              " permit tcp any any eq 23",
+              " permit icmp any any",
+              "vlan access-map VACL-V30 10",
+              " match ip address ACL-BLOCK-MGMT",
+              " action drop",
+              "vlan access-map VACL-V30 20",
+              " action forward",
+              "vlan filter VACL-V30 vlan-list 30"
+            ],
+            "required_syntax_elements": [
+              "ip access-list extended",
+              "permit tcp any any eq 23",
+              "permit icmp any any",
+              "vlan access-map VACL-V30 10",
+              "match ip address",
+              "action drop",
+              "vlan access-map VACL-V30 20",
+              "action forward",
+              "vlan filter VACL-V30 vlan-list 30"
+            ],
+            "verification_commands": [
+              "show vlan access-map VACL-V30",
+              "show vlan filter",
+              "show access-lists ACL-BLOCK-MGMT"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `deny` instead of `permit` inside `ACL-BLOCK-MGMT` (which prevents the `vlan access-map` from matching those packets).",
+              "Omitting `vlan access-map VACL-V30 20` with `action forward`, which drops all non-Telnet/ICMP VLAN 30 traffic.",
+              "Attempting to add `in` or `out` to `vlan filter`."
+            ],
+            "grading_instructions": "Confirm `ACL-BLOCK-MGMT` uses `permit` statements to select Telnet and ICMP, sequence 10 uses `action drop`, sequence 20 provides a catch-all `action forward`, and `vlan filter` targets `vlan-list 30`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "26.2",
+      "title": "Terminal Lines, Passwords, RBAC & VTY Hardening",
+      "page_range": {
+        "book": "788-802",
+        "pdf": "841-855"
+      },
+      "exam_domain": "5.1.a Configure and verify lines and local user authentication",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Password Types (Type 0, 5, 7, 8, 9) & service password-encryption",
+        "Local Username/Password & Line Authentication",
+        "Privilege Levels & Role-Based Access Control (RBAC Parser Views)",
+        "Controlling VTY Access (access-class, transport input ssh, EXEC/Absolute Timeouts)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Bank Vault Door vs. Dual-Custody Safe-Deposit Keys",
+          "story": "Securing remote administrative access to a router is like securing a bank's back-office vault. First, you replace the unlocked screen door with a reinforced steel door that only accepts armored badges (SSHv2 via `transport input ssh`) and only opens for managers arriving from the security wing (`access-class` ACL on VTY lines). If a manager leaves the vault open and walks away for lunch, an automatic timer locks the door after a few minutes (`exec-timeout`).\n\nSecond, you stop writing the vault combination on a sticky note or using a childish decoder ring (Type 0 plaintext and Type 7 reversible Vigenere obfuscation) and instead store irreversible cryptographic fingerprints (Type 8 PBKDF2-SHA256 or Type 9 scrypt). Finally, instead of giving every junior teller the master key to the entire bank (`privilege 15`), Role-Based Access Control (RBAC Parser Views) hands each specialist a custom key ring that unlocks only their exact drawers—for example, letting a NOC engineer run `show` commands without ever viewing or changing security settings."
+        },
+        "what_it_is": "Device management plane security hardens console, AUX, and VTY access using strong password hashing, local or AAA user authentication, privilege/RBAC authorization, and strict transport controls. Understanding Cisco IOS password storage types (0, 5, 7, 8, 9), privilege levels vs. CLI Parser Views, and VTY line restrictions is essential for ENCOR 5.1.a.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"Admin PC1 (Trusted Mgmt Subnet)\"] -->|\"SSHv2 (TCP 22)\"| ACL[\"R1 VTY: access-class MGMT-ACL in\"]\n    subgraph R1[\"R1 (VTY Hardening & RBAC Parser)\"]\n        ACL --> SSH[\"transport input ssh + exec-timeout 5 0\"]\n        SSH --> AUTH[\"login local (Type 8 PBKDF2 / Type 9 scrypt)\"]\n        AUTH --> RBAC[\"RBAC Parser View (Root / Standard / Superview) or Priv 0-15\"]\n    end\n    RBAC --> CMD[\"Authorized CLI Commands Only\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Password Types and Password Encryption\nCisco IOS-XE supports multiple password hashing and obfuscation formats, identified by a numeric **type** prefix in the running configuration:\n\n| Type | Algorithm / Format | Security Level | CLI Trigger |\n|---|---|---|---|\n| **Type 0** | Plaintext (unencrypted) | None — visible to anyone reading `show running-config` | Default `password <pw>` without encryption |\n| **Type 4** | SHA-256 (deprecated/removed) | Weak (unsalted; removed in modern IOS-XE due to bug) | Legacy IOS 15.x |\n| **Type 5** | Salted MD5 (`$1$...`) | Legacy / weak against modern GPU cracking | `enable secret` / `username ... secret` (default on older IOS) |\n| **Type 7** | Vigenère cipher (proprietary) | **Trivial to reverse** (obfuscation only, NOT hashing) | `service password-encryption` on Type 0 passwords |\n| **Type 8** | PBKDF2-SHA256 (`$8$...`) | Strong — configurable iterations | `username <user> algorithm-type sha256 secret <pw>` |\n| **Type 9** | scrypt (`$9$...`) | **Strongest** — memory-hard & CPU-hard | `username <user> algorithm-type scrypt secret <pw>` or `enable algorithm-type scrypt secret <pw>` |\n\nA classic exam misconception is that `service password-encryption` secures `enable secret` or `username ... secret`. In reality, `service password-encryption` **only** converts plaintext **Type 0** passwords (such as `line vty` passwords or `username ... password`) into reversible **Type 7** strings. Always use `secret` with `algorithm-type scrypt` (Type 9) or `sha256` (Type 8) for local credentials and enable passwords.\n\n```ios\nR1(config)# service password-encryption\nR1(config)# enable algorithm-type scrypt secret CcieEnable!99\nR1(config)# username netadmin privilege 15 algorithm-type scrypt secret Adm1nS3cr3t!\n```\n\n---\n\n### Terminal Lines: Local Password vs. Local Username Authentication\nCisco IOS-XE devices expose three primary terminal line types:\n- **`line con 0`**: Physical RS-232/USB console port for out-of-band local recovery.\n- **`line vty 0 4` (and `5 15`)**: Virtual Teletype lines for remote SSH/Telnet management.\n- **`line aux 0`**: Legacy analog modem auxiliary port. Because `aux 0` is rarely used today, it should be explicitly disabled (`no exec` and `transport input none`) so an attacker with physical access cannot attach a modem or console cable to bypass VTY controls.\n\n#### Line Local Password Authentication (`login`)\nUsing `login` with a line `password` requires only a shared password (no username) and is discouraged for production because it provides no individual user accountability:\n\n```ios\nline con 0\n password 0 ConsolePass123\n login\n```\nVerify with `show running-config | section line con` (which shows `password 7 ...` if `service password-encryption` is enabled).\n\n#### Line Local Username and Password Authentication (`login local`)\nUsing `login local` instructs the line to prompt for both a **username** and **password**, validating them against the local `username` database:\n\n```ios\nusername ops1 privilege 1 algorithm-type scrypt secret OpsPass!23\nline vty 0 4\n login local\n```\nVerify active sessions and line authentication settings with `show users` and `show line vty 0 4`.\n\n---\n\n### Privilege Levels and Role-Based Access Control (RBAC)\nTraditional IOS-XE **privilege levels** span **`0` through `15`**:\n- **Level 0**: Minimal commands (`disable`, `enable`, `exit`, `help`, `logout`).\n- **Level 1**: Default User EXEC (`>`).\n- **Level 15**: Full Privileged EXEC (`#`) and configuration access.\n- **Levels 2–14**: Custom administrator-defined levels.\n\nPrivilege levels are **hierarchical**: a user at level 10 automatically inherits all commands at levels 0–10, and `privilege exec level <N> <command>` moves commands up or down. You can also set a separate enable password per level (`enable secret level 5 <pw>`).\n\nFor strict **least-privilege, non-hierarchical** access control, IOS-XE provides **Role-Based Access Control (RBAC)** using **CLI Parser Views**:\n1. Enable AAA (`aaa new-model`)—required for parser views.\n2. Enter **Root View** from privileged EXEC using `enable view` (authenticate with the `enable secret`).\n3. Create a **Standard View** (`parser view <NAME>`), assign a view secret, and explicitly permit commands (`commands exec include ...`, `commands configure include ...`).\n4. Optionally combine multiple standard views into a **Superview** (`parser view <SUPER> superview`) using `view <STANDARD_VIEW>`.\n\n```ios\naaa new-model\n! From EXEC prompt: R1# enable view\nR1(config)# parser view NOC-JUNIOR\nR1(config-view)# secret 0 ViewPass!99\nR1(config-view)# commands exec include show ip interface brief\nR1(config-view)# commands exec include show interfaces\nR1(config-view)# commands exec include ping\nR1(config-view)# exit\nR1(config)# username junior1 view NOC-JUNIOR secret JrPass!99\n```\n\nVerify active views and defined permissions with `show parser view` and `show parser view all`.\n\n---\n\n### Controlling Access to VTY Lines & Timeouts\nHardening VTY lines requires four complementary controls:\n\n1. **VTY Access Control (`access-class`)**: Restrict which management subnets can connect to VTY lines using a Standard or Extended ACL applied with `access-class <ACL> in` (never `ip access-group`). If management traffic arrives inside a dedicated management VRF (e.g., `Mgmt-vrf`), append `vrf-also` (`access-class VTY-MGMT in vrf-also`)—without `vrf-also`, VRF-sourced SSH connections are silently rejected!\n2. **Transport Input (`transport input`)**: Control which protocols are permitted inbound on VTY lines. Always set `transport input ssh` (disabling cleartext Telnet). To completely disable a line (such as `aux 0` or unused VTYs), use `transport input none`.\n3. **Enabling SSHv2**: Requires a hostname, an IP domain name (`ip domain name corp.local`), an RSA keypair of at least **2048 bits** (`crypto key generate rsa modulus 2048`), and `ip ssh version 2`.\n4. **EXEC Timeout vs. Absolute Timeout**:\n   - **`exec-timeout <minutes> <seconds>`**: Idle timeout. Logs out a session after inactivity. **`exec-timeout 0 0` disables the timeout completely (infinite session)**—a major security risk and common exam trap. Best practice is `exec-timeout 5 0` or `10 0`.\n   - **`absolute-timeout <minutes>`**: Hard maximum session duration regardless of activity (e.g., `absolute-timeout 60` forces re-authentication every 60 minutes even if the admin is actively typing).\n\n```ios\nhostname R1\nip domain name corp.example\ncrypto key generate rsa modulus 2048\nip ssh version 2\nip ssh time-out 60\nip ssh authentication-retries 3\n\nip access-list standard VTY-MGMT\n permit 10.10.99.0 0.0.0.255\n deny   any log\n\nline con 0\n exec-timeout 5 0\n logging synchronous\n login local\n\nline aux 0\n no exec\n transport input none\n\nline vty 0 15\n access-class VTY-MGMT in vrf-also\n transport input ssh\n exec-timeout 5 0\n absolute-timeout 60\n login local\n```\n\n#### Verification Commands\n```ios\nR1# show ip ssh\nSSH Enabled - version 2.0\nAuthentication timeout: 60 secs; Authentication retries: 3\nMinimum expected Diffie Hellman key size : 2048 bits\n\nR1# show line vty 0 4\n   Tty Line Typ     Tx/Rx    A Modem  Roty AccO AccI  Uses  Noise Overruns  Int\n*     2 VTY              -   -      -    -    -   10     1      0    0/0      -\n\nR1# show ssh\nConnection Version Mode Encryption  Hmac         State                 Username\n0          2.0     IN   aes256-gcm  hmac-sha2-256 Session started      netadmin\n```",
+        "exam_traps": [
+          "Thinking `service password-encryption` secures `enable secret` or `username ... secret`: `service password-encryption` ONLY turns plaintext Type 0 passwords into weak, reversible Type 7 strings; `secret` uses Type 5, 8, or 9 depending on `algorithm-type`.",
+          "Applying `ip access-group` instead of `access-class` on a VTY line: VTY lines use `access-class <ACL> in` (NOT `ip access-group`), and require `vrf-also` if management arrives over a non-global VRF.",
+          "Forgetting `exec-timeout 0 0` means NEVER timeout (infinite idle session), whereas `exec-timeout 5 0` logs out an idle session after 5 minutes and 0 seconds, and `absolute-timeout <min>` terminates the session unconditionally even while active.",
+          "Thinking you can enter a Parser View directly without entering Root View first (`enable view`): Creating a `parser view` requires activating the root view with `enable view` using the enable secret.",
+          "Leaving `line aux 0` enabled with default settings: Always harden `line aux 0` with `no exec` and `transport input none`."
+        ],
+        "key_takeaways": [
+          "IOS password Type 0 is plaintext and Type 7 is easily reversible; always use Type 8 (PBKDF2-SHA256) or Type 9 (scrypt) via `algorithm-type ... secret`.",
+          "`login local` authenticates line users against local `username` database entries, while `transport input ssh` disables insecure Telnet on VTY lines.",
+          "Privilege levels (0–15) are hierarchical, whereas RBAC CLI Parser Views (Root View, Standard View, Superview) enforce strict least-privilege non-hierarchical command authorization.",
+          "Hardening VTY lines requires `access-class <ACL> in [vrf-also]`, `transport input ssh`, `ip ssh version 2` (with >=2048-bit RSA keys), and finite `exec-timeout` / `absolute-timeout` values.",
+          "Disable the legacy auxiliary port with `line aux 0`, `no exec`, and `transport input none`.",
+          "Verify SSH and VTY state with `show ip ssh`, `show ssh`, `show line vty 0 4`, and `show parser view`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "26.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which command uses the MD5 hashing algorithm to configure a secure encrypted password?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "enable password {password}",
+            "B": "enable secret {password}",
+            "C": "service password-encryption",
+            "D": "username {username} password {password}"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`enable secret {password}` stores the privileged EXEC password using a salted MD5 one-way hash (Type 5) by default in classic IOS configurations.",
+          "why_others_fail": {
+            "A": "`enable password` stores the password in plaintext (Type 0), or weak Type 7 obfuscation if `service password-encryption` is enabled.",
+            "C": "`service password-encryption` applies the reversible Type 7 Vigenere cipher to plaintext `password` lines, not MD5 hashing.",
+            "D": "`username {username} password {password}` stores a plaintext Type 0 (or Type 7 with `service password-encryption`) credential rather than an MD5 hash; `username ... secret` is required for hashing."
+          }
+        },
+        {
+          "id": "26.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which two password types are considered insecure and should be avoided whenever possible? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "type 0",
+            "B": "type 5",
+            "C": "type 7",
+            "D": "type 8",
+            "E": "type 9"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Type 0 stores credentials in unencrypted cleartext, and Type 7 uses a weak, symmetric Vigenere cipher (`service password-encryption`) that can be decoded instantaneously with trivial scripts. Both should be avoided in favor of Type 8 (PBKDF2-SHA256) or Type 9 (scrypt).",
+          "why_others_fail": {
+            "B": "Type 5 uses salted MD5 one-way hashing; while legacy compared to Type 8/9, it is far stronger than Type 0/7 and is not reversible.",
+            "D": "Type 8 uses strong PBKDF2-SHA256 iterated salted hashing (NIST recommended) and is secure.",
+            "E": "Type 9 uses memory-hard scrypt hashing, providing the strongest available local password protection in IOS-XE."
+          }
+        },
+        {
+          "id": "26.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "What IOS privilege levels are available to assign for custom user-level privileges?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "levels 1 through 15",
+            "B": "levels 0, 1, and 15",
+            "C": "levels 2 through 14",
+            "D": "levels 0 and 1"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco IOS defines 16 privilege levels (0–15). Levels 0 (basic session commands), 1 (User EXEC), and 15 (Privileged EXEC) are predefined, leaving levels 2 through 14 available for custom command-privilege assignments.",
+          "why_others_fail": {
+            "A": "Levels 1 and 15 are predefined system privilege levels (User EXEC and Privileged EXEC) rather than open custom levels.",
+            "B": "Levels 0, 1, and 15 are the three predefined levels, not the custom-assignable range.",
+            "D": "Levels 0 and 1 are both predefined restricted levels; custom levels start at 2."
+          }
+        },
+        {
+          "id": "26.2-q04",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following password types is the weakest?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Type 5",
+            "B": "Type 7",
+            "C": "Type 8",
+            "D": "Type 9"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Among hashed/encrypted IOS types, Type 7 uses a proprietary, reversible Vigenere obfuscation algorithm that can be decoded back to plaintext in milliseconds, making it far weaker than Type 5, Type 8, or Type 9.",
+          "why_others_fail": {
+            "A": "Type 5 uses one-way salted MD5 hashing, which cannot be trivially reversed like Type 7.",
+            "C": "Type 8 uses strong PBKDF2-SHA256 iterated hashing, which is much stronger than Type 7 and Type 5.",
+            "D": "Type 9 uses memory-hard scrypt hashing, the strongest local password storage format in IOS-XE."
+          }
+        },
+        {
+          "id": "26.2-q05",
+          "source": "encor_v8_dikta",
+          "question": "What type of encryption does the command service password encryption provide?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Type 0 encryption",
+            "B": "Type 5 encryption",
+            "C": "Type 7 encryption"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Enabling `service password-encryption` converts plaintext (Type 0) passwords in the running configuration (such as line or legacy `password` statements) into Type 7 Vigenere-obfuscated strings.",
+          "why_others_fail": {
+            "A": "Type 0 represents unencrypted plaintext passwords before `service password-encryption` is applied.",
+            "B": "Type 5 MD5 hashing is produced by `enable secret` or `username ... secret`, not by `service password-encryption`."
+          }
+        },
+        {
+          "id": "26.2-q06",
+          "source": "encor_v8_dikta",
+          "question": "What is the difference between the line configuration command login and the line configuration command login local? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The login command is used to enable line password authentication.",
+            "B": "The login command is used to enable username-based authentication.",
+            "C": "The login local command is used to enable line and username-based authentication.",
+            "D": "The login local command is used to enable username-based authentication."
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "Under line configuration mode, `login` checks a single shared password configured directly on the line (`password <pw>`), whereas `login local` authenticates users against local `username <name> secret <pw>` database entries.",
+          "why_others_fail": {
+            "B": "The standalone `login` command requires a line-level password and does not prompt for a local username.",
+            "C": "`login local` checks only the local username/password database and ignores any line-level `password` setting."
+          }
+        },
+        {
+          "id": "26.2-q07",
+          "source": "encor_v8_dikta",
+          "question": "Which of these commands are available to a user logged in with privilege level 0? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "disable",
+            "B": "enable",
+            "C": "show",
+            "D": "configure terminal",
+            "E": "exit",
+            "F": "logout"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "E",
+            "F"
+          ],
+          "why_correct": "Cisco IOS privilege level 0 is the minimal restricted tier that includes only five commands: `disable`, `enable`, `exit`, `help`, and `logout`.",
+          "why_others_fail": {
+            "C": "`show` commands begin at privilege level 1 (User EXEC) and above, not level 0.",
+            "D": "`configure terminal` requires privilege level 15 (Privileged EXEC) by default."
+          }
+        },
+        {
+          "id": "26.2-q08",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following options can be used to only allow inbound SSH access to the vty lines of a router? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "line vty 0 4\n  transport output ssh",
+            "B": "line vty 0 4\n  transport input all",
+            "C": "line vty 0 4\n  transport input ssh",
+            "D": "ip access-list extended SSH\n  permit tcp any any eq 22\nline vty 0 4\n  access-class SSH in"
+          },
+          "correct_options": [
+            "C",
+            "D"
+          ],
+          "why_correct": "Configuring `transport input ssh` under `line vty 0 4` disables Telnet and permits only inbound SSH sessions on the VTY lines. Likewise, matching TCP port 22 in an extended ACL (`permit tcp any any eq 22`) and applying `access-class SSH in` restricts inbound VTY connections to SSH.",
+          "why_others_fail": {
+            "A": "`transport output ssh` controls outbound SSH connections initiated *from* the router's VTY lines, not inbound access *to* the router.",
+            "B": "`transport input all` enables all supported protocols (including insecure Telnet and rlogin) rather than restricting inbound access to SSH only."
+          }
+        },
+        {
+          "id": "26.2-q09",
+          "source": "encor_v1_2_generated",
+          "question": "An administrator is implementing Cisco IOS Role-Based Access Control (RBAC) Parser Views on a router so junior NOC engineers can run only `show ip interface brief` and `show ip route` without inheriting unrelated privilege-level commands. Which prerequisite step is required before creating a `parser view`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Enable the root view with `enable view` after configuring `enable secret`.",
+            "B": "Configure `privilege exec level 5 show` on all VTY lines first.",
+            "C": "Disable `aaa new-model` because RBAC Parser Views cannot coexist with AAA.",
+            "D": "Create a superview first, because standard CLI views can only exist inside a superview."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Creating or modifying CLI Parser Views requires entering the Root View by running `enable view` from Privileged EXEC (which authenticates against `enable secret`), because only the Root View holds permission to define `parser view <name>` policies.",
+          "why_others_fail": {
+            "B": "RBAC Parser Views replace hierarchical privilege levels (0–15) with non-hierarchical command allowlists and do not require `privilege exec level` commands.",
+            "C": "RBAC Parser Views work alongside `aaa new-model` (and can even be assigned via RADIUS/TACACS+ `cli-view-name` AVPairs).",
+            "D": "Standard CLI views are created independently first; a superview merely combines existing standard CLI views."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "26.2-lab-1",
+          "title": "Harden VTY Lines with SSHv2, Type 9 Scrypt & Access-Class",
+          "difficulty": "Intermediate",
+          "scenario": "Branch router R1 currently permits unencrypted Telnet logins and stores legacy plaintext passwords. Harden remote administrative access so only SSHv2 connections from the NOC subnet `10.10.50.0/24` are accepted on VTY lines 0 through 4, authenticated against a Type 9 scrypt local administrator account, with a 5-minute idle timeout and disabled AUX port.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (NOC Admin: 10.10.50.10/24)\"] -->|\"SSHv2 (TCP 22)\"| R1[\"R1 (Edge Router: VTY 0 4 + AUX 0)\"]",
+          "task_requirements": [
+            "Set hostname `R1`, IP domain name `corp.local`, generate a `2048`-bit RSA key pair, and enforce `ip ssh version 2`.",
+            "Create local user `netadmin` with privilege `15` and `algorithm-type scrypt` secret `C1sc0Secure!26`.",
+            "Create standard ACL `NOC-VTY-ACL` permitting `10.10.50.0/24` and logging denied attempts (`deny any log`).",
+            "Configure `line vty 0 4` to enforce `access-class NOC-VTY-ACL in`, `transport input ssh`, `login local`, and `exec-timeout 5 0`.",
+            "Disable EXEC and transport protocols on `line aux 0`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "hostname R1",
+              "ip domain-name corp.local",
+              "crypto key generate rsa modulus 2048",
+              "ip ssh version 2",
+              "username netadmin privilege 15 algorithm-type scrypt secret C1sc0Secure!26",
+              "ip access-list standard NOC-VTY-ACL",
+              " permit 10.10.50.0 0.0.0.255",
+              " deny any log",
+              "line vty 0 4",
+              " access-class NOC-VTY-ACL in",
+              " transport input ssh",
+              " login local",
+              " exec-timeout 5 0",
+              "line aux 0",
+              " no exec",
+              " transport input none"
+            ],
+            "required_syntax_elements": [
+              "ip domain-name",
+              "crypto key generate rsa modulus 2048",
+              "ip ssh version 2",
+              "algorithm-type scrypt secret",
+              "access-class NOC-VTY-ACL in",
+              "transport input ssh",
+              "login local",
+              "exec-timeout 5 0",
+              "transport input none"
+            ],
+            "verification_commands": [
+              "show ip ssh",
+              "show running-config | section line vty",
+              "show running-config | include username"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `ip access-group` instead of `access-class` under `line vty`.",
+              "Using `password` instead of `algorithm-type scrypt secret` (resulting in insecure Type 0/7 storage).",
+              "Forgetting `ip domain-name` or generating an RSA modulus smaller than 768/2048 bits (which prevents `ip ssh version 2`)."
+            ],
+            "grading_instructions": "Verify Type 9 (`$9$`) credential creation, SSHv2 with >=2048-bit RSA keys, `access-class ... in` bound to VTY, `transport input ssh`, `login local`, finite `exec-timeout 5 0`, and AUX port lockdown."
+          }
+        },
+        {
+          "id": "26.2-lab-2",
+          "title": "Configure RBAC CLI Parser View for Junior NOC Engineers",
+          "difficulty": "Advanced",
+          "scenario": "To enforce least-privilege administration on R1 without using hierarchical privilege levels, configure a Cisco IOS Role-Based Access Control (RBAC) CLI Parser View named `NOC-MONITOR` that allows operators to execute only `show ip interface brief`, `show ip route`, and `ping`, and assign it to local user `nocuser`.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Junior NOC: nocuser)\"] -->|\"SSH CLI Session\"| R1[\"R1 (RBAC Root View -> NOC-MONITOR View)\"]",
+          "task_requirements": [
+            "Configure `enable secret` (if not present) and activate the Root View (`enable view`) in Privileged EXEC.",
+            "Create `parser view NOC-MONITOR` with view secret `ViewPass!26`.",
+            "Include EXEC commands `show ip interface brief`, `show ip route`, and `ping` inside `NOC-MONITOR`.",
+            "Create local user `nocuser` with `view NOC-MONITOR` and `algorithm-type sha256 secret NocPass!26`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "enable algorithm-type sha256 secret RootPass!26",
+              "enable view",
+              "configure terminal",
+              "parser view NOC-MONITOR",
+              " secret ViewPass!26",
+              " commands exec include show ip interface brief",
+              " commands exec include show ip route",
+              " commands exec include ping",
+              " exit",
+              "username nocuser view NOC-MONITOR algorithm-type sha256 secret NocPass!26"
+            ],
+            "required_syntax_elements": [
+              "enable view",
+              "parser view NOC-MONITOR",
+              "secret",
+              "commands exec include show ip interface brief",
+              "commands exec include show ip route",
+              "commands exec include ping",
+              "username nocuser view NOC-MONITOR"
+            ],
+            "verification_commands": [
+              "show parser view all",
+              "show parser view NOC-MONITOR"
+            ],
+            "common_mistakes_to_penalize": [
+              "Attempting to run `parser view` without first entering Root View (`enable view`).",
+              "Granting broad `commands exec include all show` when only specific diagnostic `show` commands were requested.",
+              "Using `privilege 15` instead of `view NOC-MONITOR` on the `username` entry."
+            ],
+            "grading_instructions": "Confirm `enable view` prerequisite, exact `commands exec include` scoping inside `parser view NOC-MONITOR`, and binding of `view NOC-MONITOR` to `username nocuser`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "26.3",
+      "title": "Authentication, Authorization, and Accounting (AAA)",
+      "page_range": {
+        "book": "803-809",
+        "pdf": "856-862"
+      },
+      "exam_domain": "5.1.b Configure and verify authentication and authorization using AAA",
+      "practical_applicable": true,
+      "topics_covered": [
+        "TACACS+ (TCP 49, Full Packet Encryption, Separate A/A/A) vs. RADIUS (UDP 1812/1813, Password-Only Encryption, Combined AuthN+AuthZ)",
+        "Configuring & Verifying AAA Method Lists (aaa new-model, fallback local)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Detailed Notary Audit Log vs. Fast Stadium Ticket Scanner",
+          "story": "Comparing TACACS+ and RADIUS is like comparing a high-security bank executive audit desk with a high-speed stadium turnstile. At the executive desk (TACACS+), every conversation happens inside a private soundproof room (full packet encryption over reliable TCP 49). The guard verifies your identity (Authentication), then separately checks each file folder or button you try to press (per-command Authorization), and writes down every single command you ran (Accounting).\n\nAt the stadium turnstile (RADIUS), speed and scale for thousands of fans (802.1X/VPN endpoints) matter most. You flash your encrypted barcode over a quick loudspeaker check (UDP 1812, encrypting only the password field) and the scanner both confirms who you are and stamps your seat section in a single trip (combined Authentication + Authorization), while logging entry/exit totals over a separate channel (UDP 1813)."
+        },
+        "what_it_is": "AAA separates identity verification (Authentication), permission enforcement (Authorization), and session/command logging (Accounting) using centralized servers such as Cisco ISE. ENCOR 5.1.b contrasts TACACS+ (optimized for device administration) with RADIUS (optimized for network access) and focuses on resilient IOS-XE `aaa new-model` method lists with safe local fallbacks.",
+        "diagram_mermaid": "sequenceDiagram\n    participant PC1 as Admin PC1\n    participant R1 as R1 - NAS / aaa new-model\n    participant AAA as AAA Server - Cisco ISE\n    Note over PC1,AAA: TACACS+ Flow - TCP 49, Entire Packet Body Encrypted\n    PC1->>R1: SSH Admin Login\n    R1->>AAA: TACACS+ AuthN Start\n    AAA-->>R1: TACACS+ AuthN PASS\n    PC1->>R1: CLI Command e.g. configure terminal\n    R1->>AAA: TACACS+ Separate Per-Command AuthZ\n    AAA-->>R1: TACACS+ AuthZ PERMIT\n    R1->>AAA: TACACS+ Acct Start-Stop Log\n    Note over PC1,AAA: RADIUS Flow - UDP 1812/1813, Password-Only Encrypted\n    R1->>AAA: RADIUS Access-Request UDP 1812\n    AAA-->>R1: RADIUS Access-Accept - Combined AuthN + AuthZ\n    R1->>AAA: RADIUS Accounting-Request UDP 1813\n    Note over R1,AAA: Fallback to local ONLY on server ERROR/Timeout, NEVER on FAIL",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### AAA Architecture: Authentication, Authorization, and Accounting\n**AAA (Authentication, Authorization, and Accounting)** centralizes device administration and network access control:\n- **Authentication**: Verifies *who* you are (credentials, MFA, certificates).\n- **Authorization**: Determines *what* you are allowed to do (EXEC shell, privilege level, per-command execution, downloadable ACLs).\n- **Accounting**: Logs *what* you did and *when* (session start/stop, commands executed, configuration changes).\n\n---\n\n### TACACS+ vs. RADIUS Comparison\nCisco ENCOR tests the architectural differences between **TACACS+** (device administration) and **RADIUS** (network access/802.1X/VPN) extensively:\n\n| Feature | TACACS+ | RADIUS |\n|---|---|---|\n| **Standard** | Cisco-developed (RFC 8907) | Open IETF standard (RFC 2865 / 2866) |\n| **Transport & Ports** | **TCP port 49** (reliable, connection-oriented) | **UDP ports 1812** (AuthN/Z) & **1813** (Acct) *(legacy: 1645/1646)* |\n| **Packet Encryption** | **Entire payload encrypted** (header cleartext, body encrypted) | **Password attribute only** encrypted (usernames, IPs, AV pairs cleartext) |\n| **A / A / A Separation** | **Modular / Separate** (Authentication, Authorization, Accounting are independent steps) | **Combined AuthN + AuthZ** (Authorization attributes returned inside `Access-Accept`) |\n| **Command Authorization** | **Full per-command** authorization & accounting | **Not supported** (no granular CLI command-by-command authorization) |\n| **Primary Use Case** | Network device CLI administration (routers, switches, firewalls) | Network endpoint access (802.1X, MAB, wireless, VPN) |\n\nBecause TACACS+ uses TCP 49 and separates each AAA function, an administrator's every CLI command can be individually authorized against Cisco ISE before execution and logged in accounting records. RADIUS uses connectionless UDP, encrypts only the password field, and bundles authorization attributes inside the initial `Access-Accept` packet, making it lightweight and ideal for high-volume endpoint authentication (802.1X, MAB, wireless, and remote-access VPN).\n\n---\n\n### Configuring AAA for Network Device Access Control\nEnabling AAA begins with `aaa new-model`, which immediately changes how IOS-XE handles line authentication. Always configure a local fallback user and console safety net before applying AAA to VTY lines.\n\n#### 1. Define Server and Server Group (Modern Syntax)\nIOS-XE uses `tacacs server <NAME>` (or `radius server <NAME>`) instead of the deprecated `tacacs-server host` command:\n\n```ios\naaa new-model\nusername emergency-admin privilege 15 algorithm-type scrypt secret Fallback#99\n\ntacacs server ISE-PRI\n address ipv4 10.10.99.10\n key TacacsSharedKey!\n timeout 5\n\ntacacs server ISE-SEC\n address ipv4 10.10.99.12\n key TacacsSharedKey!\n timeout 5\n\naaa group server tacacs+ TACACS-GRP\n server name ISE-PRI\n server name ISE-SEC\n ip tacacs source-interface Loopback0\n```\n\n#### 2. Configure Method Lists (`default` vs. Named)\nAAA method lists define an ordered sequence of authentication, authorization, or accounting methods:\n- **`default` list**: Automatically applies to all lines unless overridden.\n- **Named list** (e.g., `VTY-AUTH`): Applied explicitly under `line vty 0 15` (`login authentication VTY-AUTH`, `authorization exec VTY-AUTH`).\n\n```ios\n! Authentication: Try TACACS+ group first, fall back to local database ONLY if server is unreachable\naaa authentication login VTY-AUTH group TACACS-GRP local\naaa authentication login CON-AUTH local\n\n! Authorization: Authorize EXEC shell and every privilege-15 + config command via TACACS+\naaa authorization exec VTY-AUTH group TACACS-GRP local\naaa authorization commands 15 VTY-CMD group TACACS-GRP local\naaa authorization config-commands\n\n! Accounting: Log EXEC sessions and all level-15 commands (start-stop)\naaa accounting exec default start-stop group TACACS-GRP\naaa accounting commands 15 default start-stop group TACACS-GRP\n\nline con 0\n login authentication CON-AUTH\n\nline vty 0 15\n login authentication VTY-AUTH\n authorization exec VTY-AUTH\n authorization commands 15 VTY-CMD\n transport input ssh\n```\n\n> **Critical Fallback Behavior (`ERROR` vs. `FAIL`):** In `aaa authentication login VTY-AUTH group TACACS-GRP local`, IOS-XE **only** falls back to `local` when the TACACS+ server returns an **`ERROR`** (network unreachable, timeout, or bad shared secret). If the server is reachable and returns an explicit **`FAIL`** (wrong username or password), authentication immediately fails and **never** falls back to `local`.\n\nFor RADIUS device access (if used instead of TACACS+):\n```ios\nradius server RAD-PRI\n address ipv4 10.10.99.11 auth-port 1812 acct-port 1813\n key RadiusSharedKey!\n\naaa group server radius RAD-GRP\n server name RAD-PRI\n```\n\nNote that if you use `aaa authentication login default group TACACS-GRP local` instead of a named list, it applies to **all** lines (including `con 0` and `aux 0`) unless overridden. Using named lists on VTYs while keeping `CON-AUTH local` on the console ensures physical console recovery never stalls waiting for unreachable TACACS+ servers.\n\n---\n\n### Verifying and Testing AAA Configuration\nIOS-XE provides built-in `test aaa` and `show aaa` commands so you can validate server reachability and credentials **before** logging out of your active session:\n\n```ios\nR1# test aaa group TACACS-GRP netadmin Adm1nS3cr3t! new-code\nUser successfully authenticated\n\nR1# show aaa servers\nTACACS+: Columns: Hostname/IP, Port, Priority, State, Response Time\n  ISE-PRI (10.10.99.10)  49  0  UP  4ms\n  ISE-SEC (10.10.99.12)  49  1  UP  6ms\n\nR1# show aaa sessions\nTotal sessions since last reload: 14\nSession Id: 4012\nUnique Id: 4012\nUser Name: netadmin\nIP Address: 10.10.99.50\nIdle Time: 0\nCT Call Handle: 0\n```\n\nWhen troubleshooting failed logins, use `debug aaa authentication`, `debug aaa authorization`, and `debug tacacs` (in a lab or carefully scoped session) to distinguish between `REJECT/FAIL` (bad credentials or missing ISE authorization policy) and `ERROR` (timeout, wrong shared key, or missing `ip tacacs source-interface` routing).\n\n---\n\n### Advanced AAA Method Options, Dead-Time & Server-Group Resilience\nIn enterprise deployments with redundant Cisco ISE Policy Service Nodes (PSNs), you must tune server-group failover and understand every AAA method keyword:\n\n| Method Keyword | Behavior | Operational Risk / Best Practice |\n|---|---|---|\n| `group <NAME>` | Queries servers in the named group in order | Prefer named groups over legacy `tacacs+` / `radius` global keywords |\n| `local` | Checks local `username` database **only if** prior group returned `ERROR` | Essential fallback for out-of-band / WAN outage recovery |\n| `local-case` | Same as `local`, but enforces case-sensitive username matching | Useful when integrating with case-sensitive identity stores |\n| `enable` | Prompts for the `enable` / `enable secret` password | Weakest fallback (no individual user accountability) |\n| `none` | **Bypasses authentication or authorization completely** | Dangerous on login; occasionally used on `authorization exec` for console recovery |\n| `if-authenticated` | Succeeds if the user already passed the `login` authentication phase | Common safe fallback on `authorization commands 15` so admins aren't blocked during a TACACS+ outage |\n\nTo prevent a dead primary TACACS+ server from adding a 5-second timeout delay to every single CLI command, configure **server-group deadtime** and periodic accounting updates:\n\n```ios\naaa group server tacacs+ TACACS-GRP\n server name ISE-PRI\n server name ISE-SEC\n deadtime 15\n ip tacacs source-interface Loopback0\n\naaa accounting update periodic 5\n```\n\nWith `deadtime 15`, if `ISE-PRI` fails to respond, IOS-XE marks it `DEAD` for 15 minutes and sends all subsequent AAA requests directly to `ISE-SEC` without waiting for `ISE-PRI` to time out on every command.",
+        "exam_traps": [
+          "Thinking `aaa authentication login default group TACACS-GRP local` falls back to `local` when a user mistypes their TACACS+ password: IOS ONLY falls back to `local` if the TACACS+ server is UNREACHABLE (`ERROR`). An explicit `FAIL` rejects the login immediately.",
+          "Confusing TACACS+ and RADIUS ports/encryption: TACACS+ uses TCP 49 and encrypts the ENTIRE payload; RADIUS uses UDP 1812 (AuthN/Z) and 1813 (Acct) and encrypts ONLY the password attribute.",
+          "Enabling `aaa new-model` over SSH before defining a fallback `local` user and method list: You can lock yourself out of VTY/EXEC access if no valid authentication/authorization path exists.",
+          "Forgetting `aaa authorization config-commands` when configuring command authorization: Without it, IOS does not send configuration-mode commands to the TACACS+ server.",
+          "Omitting `ip tacacs source-interface` when the AAA server expects requests from a Loopback IP: If the router sources TACACS+ packets from an egress physical interface IP not registered as a NAD in ISE/ACS, the server drops the request."
+        ],
+        "key_takeaways": [
+          "TACACS+ (TCP 49) encrypts the full payload and separates AuthN, AuthZ, and Acct—making it ideal for granular CLI device administration and per-command authorization.",
+          "RADIUS (UDP 1812/1813) encrypts only the password field and bundles AuthZ inside AuthN Access-Accept—making it ideal for 802.1X, MAB, wireless, and VPN endpoint access.",
+          "AAA method lists fall back to the next method (such as `local`) only on server `ERROR`/unreachability, never on an explicit credential `FAIL`.",
+          "Always configure `aaa new-model`, server groups, `login`/`exec`/`commands` method lists, `aaa authorization config-commands`, and a safe console fallback before testing over SSH.",
+          "Use `test aaa group <GRP> <user> <pass> new-code`, `show aaa servers`, and `show aaa sessions` to verify AAA without risking a lockout."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "26.3-q01",
+          "source": "encor_v8_quiz",
+          "question": "What is the purpose of AAA accounting?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "to collect and report application usage",
+            "B": "to determine which resources the user can access",
+            "C": "to prove users are who they say they are",
+            "D": "to determine which operations the user can perform"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "AAA accounting collects and reports user session and application/command usage metrics (start, stop, executed commands, byte counts) to a central AAA server for security auditing, forensics, and billing.",
+          "why_others_fail": {
+            "B": "Determining which network resources or privilege levels a user can access is the role of AAA authorization.",
+            "C": "Proving that users are who they claim to be (credential verification) is the role of AAA authentication.",
+            "D": "Controlling which specific CLI commands or operations a user is permitted to execute is handled by AAA authorization."
+          }
+        },
+        {
+          "id": "26.3-q02",
+          "source": "encor_v8_quiz",
+          "question": "What are two protocols that are used by AAA to authenticate users against a central database of usernames and password? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "NTP",
+            "B": "TACACS+",
+            "C": "SSH",
+            "D": "HTTPS",
+            "E": "RADIUS"
+          },
+          "correct_options": [
+            "B",
+            "E"
+          ],
+          "why_correct": "TACACS+ (TCP 49) and RADIUS (UDP 1812/1813) are the two standard AAA client-server protocols used by network access devices to authenticate users against centralized identity stores such as Cisco ISE.",
+          "why_others_fail": {
+            "A": "NTP (UDP 123) synchronizes system clocks across devices and does not perform user authentication.",
+            "C": "SSH (TCP 22) provides an encrypted remote terminal transport channel, not a backend AAA database protocol.",
+            "D": "HTTPS (TCP 443) secures web/REST transport, not standard IOS AAA login/command authentication protocols."
+          }
+        },
+        {
+          "id": "26.3-q03",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The command aaa authorization exec default group ISE-TACACS+ if-authenticated enables authorization for all terminal lines on the router, including the console line.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Even when a `default` AAA exec authorization list is defined, Cisco IOS disables AAA authorization on the console line (`line con 0`) by default to prevent administrative lockout; you must explicitly configure `aaa authorization console` to enforce it there.",
+          "why_others_fail": {
+            "A": "The console port is intentionally excluded from `default` AAA authorization unless `aaa authorization console` is globally configured."
+          }
+        },
+        {
+          "id": "26.3-q04",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following AAA functions can help log the commands executed by a user on a network device?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "AAA next-generation logging",
+            "B": "Authorization",
+            "C": "Accounting",
+            "D": "Auditing"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "AAA Accounting records security audit events—including user login/logout timestamps, session duration, and individual CLI commands executed—to a central TACACS+ or RADIUS server.",
+          "why_others_fail": {
+            "A": "`AAA next-generation logging` is not an IOS AAA function or feature name.",
+            "B": "AAA Authorization enforces *which* commands or privilege levels a user is permitted to execute, rather than logging what they ran afterward.",
+            "D": "`Auditing` is the general security goal achieved by AAA Accounting, not one of the three A's of AAA."
+          }
+        },
+        {
+          "id": "26.3-q05",
+          "source": "encor_v8_dikta",
+          "question": "What is the protocol of choice for network device access control?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RADIUS",
+            "B": "SSHv2",
+            "C": "Telnet",
+            "D": "TACACS+"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "TACACS+ is the preferred AAA protocol for administrative device access control because it separates authentication, authorization, and accounting and supports granular per-command CLI authorization over an encrypted TCP connection.",
+          "why_others_fail": {
+            "A": "RADIUS bundles authentication and authorization into `Access-Accept` and lacks native per-CLI-command authorization, making it suited for network access (802.1X/VPN) rather than device administration.",
+            "B": "SSHv2 is a secure remote-terminal transport protocol, not a centralized AAA access-control protocol.",
+            "C": "Telnet is an unencrypted remote-terminal protocol and provides no centralized AAA authorization framework."
+          }
+        },
+        {
+          "id": "26.3-q06",
+          "source": "encor_v1_2_generated",
+          "question": "A router is configured with `aaa authentication login default group TACACS-GRP local`. An administrator attempts to SSH into the router and enters an incorrect password that does NOT match the TACACS+ server database, though the TACACS+ server is online and reachable. What happens next?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Authentication fails immediately because IOS falls back to `local` only on server timeout/ERROR, never on an explicit `FAIL`.",
+            "B": "IOS automatically tries the `local` username/password database and grants access if the password matches locally.",
+            "C": "IOS caches the last successful TACACS+ credential and prompts for the enable secret.",
+            "D": "IOS falls back to the line password configured under `line vty 0 4`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "AAA method lists advance to the next method (`local`) ONLY when the preceding method returns an `ERROR` (server unreachable or timed out). When the reachable TACACS+ server validates the credentials and explicitly returns `FAIL`, login is denied immediately without consulting `local`.",
+          "why_others_fail": {
+            "B": "Consulting `local` after an explicit `FAIL` from a central server would let stale local passwords bypass centralized account lockouts or revocations.",
+            "C": "IOS does not cache TACACS+ user passwords for automatic fallback after an explicit `FAIL`.",
+            "D": "Line passwords are only evaluated if the `line` method is explicitly listed in the AAA method list and a prior method returned `ERROR`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "26.3-lab-1",
+          "title": "Configure TACACS+ AAA Authentication, Authorization & Accounting",
+          "difficulty": "Intermediate",
+          "scenario": "Configure router R1 to centralize SSH device administration against Cisco ISE (`10.10.100.10`) using TACACS+ with local admin fallback when ISE is unreachable. Ensure all privilege-15 EXEC and configuration-mode commands are authorized and accounted, while keeping console access authenticated locally to prevent lockout.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Admin SSH)\"] --> R1[\"R1 (NAS: aaa new-model)\"]\n    R1 <-->|\"TACACS+ TCP 49 (Source Lo0)\"| ISE[\"Cisco ISE (10.10.100.10)\"]",
+          "task_requirements": [
+            "Create a local emergency admin account (`username fallbackadmin privilege 15 algorithm-type scrypt secret EmergPass!26`) and enable `aaa new-model`.",
+            "Define TACACS+ server `ISE-TAC1` at `10.10.100.10` with shared key `TacKey!2026` and add it to server group `TACACS-GRP`.",
+            "Configure `ip tacacs source-interface Loopback0`.",
+            "Configure default login authentication (`group TACACS-GRP local`) and a named `CONSOLE-AUTH` list (`local`) bound to `line con 0`.",
+            "Configure EXEC authorization, privilege-15 command authorization (`if-authenticated`), `aaa authorization config-commands`, and `start-stop` accounting for EXEC and level-15 commands."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "username fallbackadmin privilege 15 algorithm-type scrypt secret EmergPass!26",
+              "aaa new-model",
+              "tacacs server ISE-TAC1",
+              " address ipv4 10.10.100.10",
+              " key TacKey!2026",
+              "aaa group server tacacs+ TACACS-GRP",
+              " server name ISE-TAC1",
+              "ip tacacs source-interface Loopback0",
+              "aaa authentication login default group TACACS-GRP local",
+              "aaa authentication login CONSOLE-AUTH local",
+              "aaa authorization exec default group TACACS-GRP local if-authenticated",
+              "aaa authorization commands 15 default group TACACS-GRP local if-authenticated",
+              "aaa authorization config-commands",
+              "aaa accounting exec default start-stop group TACACS-GRP",
+              "aaa accounting commands 15 default start-stop group TACACS-GRP",
+              "line con 0",
+              " login authentication CONSOLE-AUTH"
+            ],
+            "required_syntax_elements": [
+              "aaa new-model",
+              "tacacs server ISE-TAC1",
+              "address ipv4 10.10.100.10",
+              "aaa group server tacacs+ TACACS-GRP",
+              "group TACACS-GRP local",
+              "if-authenticated",
+              "aaa authorization config-commands",
+              "start-stop group TACACS-GRP",
+              "login authentication CONSOLE-AUTH"
+            ],
+            "verification_commands": [
+              "show aaa servers",
+              "show tacacs",
+              "test aaa group TACACS-GRP testuser testpass new-code"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling `aaa new-model` before creating a local fallback user.",
+              "Omitting `aaa authorization config-commands`, which leaves config-mode commands un-authorized.",
+              "Using `tacacs-server host` legacy global syntax instead of modern `tacacs server <NAME>` + `aaa group server tacacs+`."
+            ],
+            "grading_instructions": "Verify modern `tacacs server` and `aaa group server tacacs+` syntax, complete login/exec/commands/accounting method lists with `local`/`if-authenticated` resiliency, `aaa authorization config-commands`, and console safety list."
+          }
+        },
+        {
+          "id": "26.3-lab-2",
+          "title": "Configure RADIUS Server Group & Named VTY AAA Authentication",
+          "difficulty": "Intermediate",
+          "scenario": "Access switch S1 must authenticate wired 802.1X endpoints against primary Cisco ISE node `10.10.100.11` and secondary node `10.10.100.12` using RADIUS, while VTY administrators use a dedicated named AAA login list `VTY-RADIUS` that tries RADIUS and falls back to `local-case` only when both RADIUS servers time out.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Endpoint / Admin)\"] --> S1[\"S1 (Catalyst Switch: RADIUS NAS)\"]\n    S1 <-->|\"RADIUS UDP 1812/1813\"| ISE1[\"ISE Primary (10.10.100.11)\"]\n    S1 <-->|\"RADIUS UDP 1812/1813\"| ISE2[\"ISE Secondary (10.10.100.12)\"]",
+          "task_requirements": [
+            "Enable `aaa new-model` and configure `ip radius source-interface Loopback0`.",
+            "Configure RADIUS servers `ISE-RAD1` (`10.10.100.11`) and `ISE-RAD2` (`10.10.100.12`) using standard ports (`auth-port 1812 acct-port 1813`) and shared key `RadKey!2026`.",
+            "Group both servers into `aaa group server radius RAD-ISE-GRP`.",
+            "Configure `aaa authentication dot1x default group RAD-ISE-GRP` and `aaa authentication login VTY-RADIUS group RAD-ISE-GRP local-case`.",
+            "Apply `VTY-RADIUS` to `line vty 0 15`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "aaa new-model",
+              "radius server ISE-RAD1",
+              " address ipv4 10.10.100.11 auth-port 1812 acct-port 1813",
+              " key RadKey!2026",
+              "radius server ISE-RAD2",
+              " address ipv4 10.10.100.12 auth-port 1812 acct-port 1813",
+              " key RadKey!2026",
+              "aaa group server radius RAD-ISE-GRP",
+              " server name ISE-RAD1",
+              " server name ISE-RAD2",
+              "ip radius source-interface Loopback0",
+              "aaa authentication dot1x default group RAD-ISE-GRP",
+              "aaa authentication login VTY-RADIUS group RAD-ISE-GRP local-case",
+              "line vty 0 15",
+              " login authentication VTY-RADIUS"
+            ],
+            "required_syntax_elements": [
+              "aaa new-model",
+              "radius server",
+              "auth-port 1812 acct-port 1813",
+              "aaa group server radius RAD-ISE-GRP",
+              "aaa authentication dot1x default group RAD-ISE-GRP",
+              "aaa authentication login VTY-RADIUS group RAD-ISE-GRP local-case",
+              "login authentication VTY-RADIUS"
+            ],
+            "verification_commands": [
+              "show aaa servers",
+              "show running-config | section aaa"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using legacy UDP ports 1645/1646 instead of IETF 1812/1813 when explicitly specified.",
+              "Using `local` instead of `local-case` when case-sensitive fallback was requested.",
+              "Forgetting to bind `login authentication VTY-RADIUS` under `line vty 0 15`."
+            ],
+            "grading_instructions": "Check modern `radius server` blocks with ports 1812/1813, group membership in `RAD-ISE-GRP`, `dot1x` default list, named `VTY-RADIUS` list with `local-case`, and line VTY attachment."
+          }
+        }
+      ]
+    },
+    {
+      "id": "26.4",
+      "title": "Zone-Based Firewall (ZBFW)",
+      "page_range": {
+        "book": "809-816",
+        "pdf": "862-869"
+      },
+      "exam_domain": "5.2 Infrastructure Security & Stateful Inspection",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Security Zones, Zone Pairs, The Self Zone & Default Zone Rules",
+        "C3PL Zone-Based Firewall Configuration (inspect, pass, drop) & Verification"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Embassy Security Compounds & Diplomatic Escort Rules",
+          "story": "Imagine an international city divided into separate walled security compounds: the Embassy Courtyard (INSIDE), the Public Street (OUTSIDE), and the Visitors Reception Building (DMZ). Every doorway belongs to exactly one compound (an interface in one security zone). Citizens walking around inside the same courtyard talk freely without crossing any gate (intra-zone traffic is permitted by default). However, moving from the Courtyard to the Street requires an explicit security corridor (a Zone Pair) with a clear rulebook.\n\nIf the rulebook says 'Inspect', the guard writes down your outbound departure details and automatically lets your return reply back in through the locked door (stateful return traffic). If no rulebook corridor exists between two compounds, the doors are welded shut (inter-zone default deny). Meanwhile, anyone trying to talk directly to the City Mayor's private office inside the wall (the Self Zone) bypasses regular compound walls unless you explicitly write rules protecting the Mayor's office."
+        },
+        "what_it_is": "Cisco IOS Zone-Based Policy Firewall (ZBFW) transforms a router into a stateful firewall by grouping interfaces into logical security zones and applying C3PL inspection policies to unidirectional Zone Pairs. Unlike stateless ACLs, ZBFW tracks Layer 4–7 session state so return traffic for permitted sessions is dynamically allowed.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Zone: INSIDE)\"] -->|\"Initiates Session\"| ZP[\"R1 ZBFW: Zone-Pair (INSIDE to OUTSIDE)\"]\n    subgraph R1[\"R1 (Zone-Based Policy Firewall)\"]\n        ZP -->|\"inspect: Stateful Table Permits Return\"| OUT[\"Forward to OUTSIDE\"]\n        ZP -->|\"pass: Stateless One-Way Only\"| OUT\n        ZP -->|\"class-default: drop log\"| DROP[\"Dropped\"]\n        SELF[\"R1 self Zone (Control / Mgmt Plane)\"] -.->|\"Permitted by Default Unless Explicit self Zone-Pair\"| PC1\n    end\n    OUT --> PC2[\"PC2 (Zone: OUTSIDE)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Zone-Based Firewall (ZBFW) Architecture\nCisco IOS-XE **Zone-Based Policy Firewall (ZBFW)** replaces legacy CBAC (`ip inspect`) with a scalable, **Cisco Common Classification Policy Language (C3PL)** model. Instead of applying stateful inspection directly to interfaces, interfaces are grouped into **Security Zones**, and policies are attached to unidirectional **Zone Pairs**.\n\n#### Core Zone Rules\n1. **Intra-Zone Traffic (Same Zone -> Same Zone):** **Permitted** by default (e.g., `INSIDE` -> `INSIDE`).\n2. **Inter-Zone Traffic (Zone A -> Zone B):** **Denied** by default unless a `zone-pair security` explicitly permits or inspects it.\n3. **Zoned <-> Unzoned Traffic:** **Denied** by default. An interface assigned to a zone cannot pass traffic to or from an interface with no zone membership.\n4. **The `Default` Zone:** Every interface not explicitly assigned to a user-defined zone belongs to the implicit **`default`** zone. Interfaces in the `default` zone can communicate with each other freely, but cannot communicate with any user-defined zone.\n5. **The `Self` Zone:** The **`self`** zone represents the **router itself** (all local control-plane and management IP addresses on the router). **Critical Rule:** Unlike user zones, traffic originating from or destined to the **`self` zone is PERMITTED by default**—even when interfaces are placed in security zones! To restrict management or routing protocols hitting the router's own IPs, you must explicitly create a `zone-pair` with `source <ZONE> destination self` (or `source self destination <ZONE>`).\n\n| Traffic Flow | Default Action Without Zone-Pair | Notes |\n|---|---|---|\n| **Intra-zone** (`INSIDE` -> `INSIDE`) | **Permit** | Interfaces in the same zone pass traffic freely |\n| **Inter-zone** (`INSIDE` -> `OUTSIDE`) | **Deny** | Requires `zone-pair` with `inspect` or `pass` |\n| **Zoned <-> `default` zone** | **Deny** | Unzoned interfaces cannot talk to zoned interfaces |\n| **Any Zone <-> `self` zone** | **Permit** | Router control/mgmt plane is open until a `self` zone-pair is added |\n\n---\n\n### C3PL ZBFW Configuration Workflow\nConfiguring ZBFW follows a strict 5-step C3PL hierarchy:\n\n| Step | Construct | Purpose |\n|---|---|---|\n| **1** | `class-map type inspect match-any\\|match-all <NAME>` | Identifies traffic by protocol (`match protocol tcp`), ACL (`match access-group name <ACL>`), or nested class-map |\n| **2** | `policy-map type inspect <NAME>` | Assigns an action (`inspect`, `pass`, `drop`, or `police`) to each class-map |\n| **3** | `zone security <NAME>` | Creates logical security zones (e.g., `INSIDE`, `OUTSIDE`, `DMZ`) |\n| **4** | `zone-pair security <NAME> source <SRC> destination <DST>` | Binds `service-policy type inspect <PMAP>` to a **unidirectional** zone pair |\n| **5** | `interface <IF>` -> `zone-member security <NAME>` | Assigns physical/logical interfaces to zones |\n\n#### Policy Actions: `inspect` vs. `pass` vs. `drop`\n- **`inspect`**: **Stateful inspection.** Tracks TCP/UDP/ICMP sessions in a state table and **dynamically permits return traffic** from destination to source without needing a reverse zone-pair.\n- **`pass`**: **Stateless permit.** Forwards matching traffic in one direction only; **return traffic is NOT automatically permitted** (requires an explicit reverse zone-pair with `pass`). Often used for protocols like IPsec ESP or OSPF/BGP on `self` zone-pairs where stateful tracking is unnecessary or problematic.\n- **`drop [log]`**: Drops matching traffic. `class-default` at the bottom of every `policy-map type inspect` defaults to `drop`.\n\n```ios\n! 1. Define Class Maps (Use match-any for multiple protocols!)\nip access-list extended ACL-MGMT-SSH\n permit tcp 10.10.99.0 0.0.0.255 any eq 22\n\nclass-map type inspect match-any CM-OUTBOUND\n match protocol tcp\n match protocol udp\n match protocol icmp\n\nclass-map type inspect match-all CM-SELF-SSH\n match access-group name ACL-MGMT-SSH\n\n! 2. Define Policy Maps\npolicy-map type inspect PM-IN-TO-OUT\n class type inspect CM-OUTBOUND\n  inspect\n class class-default\n  drop log\n\npolicy-map type inspect PM-OUT-TO-SELF\n class type inspect CM-SELF-SSH\n  pass\n class class-default\n  drop log\n\n! 3. Create Security Zones\nzone security INSIDE\nzone security OUTSIDE\n\n! 4. Create Unidirectional Zone Pairs and Attach Policies\nzone-pair security ZP-IN-TO-OUT source INSIDE destination OUTSIDE\n service-policy type inspect PM-IN-TO-OUT\n\nzone-pair security ZP-OUT-TO-SELF source OUTSIDE destination self\n service-policy type inspect PM-OUT-TO-SELF\n\n! 5. Assign Interfaces to Zones\ninterface GigabitEthernet0/0\n zone-member security INSIDE\ninterface GigabitEthernet0/1\n zone-member security OUTSIDE\n```\n\n> **The `match-all` vs. `match-any` Trap:** If you configure `class-map type inspect match-all` with `match protocol tcp` and `match protocol udp`, **zero packets will ever match**, because no single packet can be both TCP and UDP simultaneously. Always use **`match-any`** when listing multiple alternative protocols! However, if you want to match *both* an ACL *and* a specific protocol (e.g., `match access-group name SUBNET-10` + `match protocol http`), `match-all` is the correct choice.\n\n---\n\n### Verifying Zone-Based Firewall\nUse `show` commands to inspect zone memberships, active stateful sessions, and dropped packet counters:\n\n```ios\nR1# show zone security\nzone self\n  Description: System defined zone\nzone INSIDE\n  Member Interfaces:\n    GigabitEthernet0/0\nzone OUTSIDE\n  Member Interfaces:\n    GigabitEthernet0/1\n\nR1# show zone-pair security\nZone-pair name ZP-IN-TO-OUT\n    Source-Zone INSIDE  Destination-Zone OUTSIDE\n    service-policy PM-IN-TO-OUT\nZone-pair name ZP-OUT-TO-SELF\n    Source-Zone OUTSIDE  Destination-Zone self\n    service-policy PM-OUT-TO-SELF\n\nR1# show policy-map type inspect zone-pair ZP-IN-TO-OUT sessions\nZone-pair: ZP-IN-TO-OUT\n  Service-policy inspect : PM-IN-TO-OUT\n    Class-map: CM-OUTBOUND (match-any)\n      Match: protocol tcp\n      Match: protocol udp\n      Match: protocol icmp\n      Inspect\n        Packet inspection statistics [process switched:fast switched]\n        tcp packets: [0:1248], udp packets: [0:86], icmp packets: [0:12]\n        Session creations since subsystem startup or last reset 19\n        Current session counts (estab/half-open/terminating) [4:0:0]\n    Class-map: class-default (match-any)\n      Match: any\n      Drop\n        32 packets, 1920 bytes\n```\n\nAlso verify class-map definitions with `show class-map type inspect` and policy-map definitions with `show policy-map type inspect`.\n\n---\n\n### ZBFW Parameter Maps, Timers, and Asymmetric Routing Caveats\nFor production environments, ZBFW supports **parameter maps** (`parameter-map type inspect <NAME>`) to tune stateful session timers, SYN-flood thresholds, and audit logging:\n\n```ios\nparameter-map type inspect PMAP-TUNING\n audit-trail on\n tcp idle-time 1800\n tcp synwait-time 15\n udp idle-time 30\n sessions maximum 50000\n max-incomplete high 1000\n max-incomplete low 800\n\npolicy-map type inspect PM-IN-TO-OUT\n class type inspect CM-OUTBOUND\n  inspect PMAP-TUNING\n class class-default\n  drop log\n```\n\n#### Key ZBFW Design Rules & Caveats\n1. **Asymmetric Routing Breaks `inspect`:** Because ZBFW maintains a local stateful session table on the firewall router, return packets *must* traverse the same router (and the reverse interface pair). If return traffic arrives via a different path, ZBFW has no state entry and drops the packets.\n2. **NAT Order of Operations:** On an edge router running both NAT and ZBFW, **inbound** traffic is evaluated by ZBFW *after* outside-to-inside NAT translation (Wait—on IOS-XE, `ip nat outside` -> ZBFW sees pre-NAT on `INSIDE -> OUTSIDE`? Specifically: for `INSIDE -> OUTSIDE`, routing and ZBFW inspect the packet *before* inside-to-outside NAT translation, so ACLs inside ZBFW class-maps should match the **real inside private IP**; for `OUTSIDE -> INSIDE` port forwarding, NAT translates the destination VIP to the real inside server IP *before* ZBFW evaluates the `OUTSIDE -> INSIDE` zone-pair).\n3. **One Zone per Interface:** An interface can belong to at most **one** security zone (`zone-member security`), though multiple interfaces (e.g., `Gi0/0` and `Gi0/2`) can belong to the same zone (intra-zone traffic between them is permitted by default).",
+        "exam_traps": [
+          "Forgetting the `self` zone default rule: Traffic between two user zones is DENIED by default without a zone-pair, but traffic to/from the router's own `self` zone is PERMITTED by default unless a `self` zone-pair explicitly restricts it.",
+          "Expecting `pass` to allow return traffic: `pass` is completely STATELESS and unidirectional; only `inspect` dynamically permits return traffic back through the firewall.",
+          "Attaching a ZBFW policy directly to an interface with `service-policy`: In ZBFW, interfaces only get `zone-member security <NAME>`; the `service-policy type inspect` is ALWAYS attached to a `zone-pair`, never to an interface.",
+          "Using `match-all` instead of `match-any` when listing multiple protocols (`match protocol tcp` and `match protocol udp`) in a single class-map: No single packet is simultaneously TCP and UDP, so `match-all` would match zero packets.",
+          "Allowing communication between a zoned interface and an unzoned (`default` zone) interface: Traffic between any user-defined zone and the `default` zone is denied unless all participating interfaces are placed into user-defined zones with a matching zone-pair."
+        ],
+        "key_takeaways": [
+          "ZBFW interfaces join one security zone; intra-zone traffic is permitted, inter-zone and zoned-to-unzoned (`default`) traffic are denied by default, and the router's `self` zone is permitted by default.",
+          "Zone pairs are strictly unidirectional (`source <Z1> destination <Z2>`) and attach `policy-map type inspect` policies.",
+          "`inspect` performs stateful tracking (dynamically allowing return traffic), `pass` permits unidirectional stateless traffic, and `drop` is the default action of `class-default`.",
+          "Always use `match-any` when matching multiple mutually exclusive protocols (TCP/UDP/ICMP) in one `class-map type inspect`.",
+          "Verify ZBFW with `show zone security`, `show zone-pair security`, and `show policy-map type inspect zone-pair <NAME> sessions`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "26.4-q01",
+          "source": "encor_v8_quiz",
+          "question": "What is the result in the self zone if a router is the source or destination of traffic?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "No traffic is permitted.",
+            "B": "All traffic is permitted.",
+            "C": "Only traffic that originates in the router is permitted.",
+            "D": "Only traffic that is destined for the router is permitted."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In Cisco IOS Zone-Based Policy Firewall (ZBFW), the system-defined `self` zone represents traffic originating from or destined to the router itself. By default, all traffic to and from the `self` zone is permitted unless an explicit zone-pair referencing `self` restricts it.",
+          "why_others_fail": {
+            "A": "Inter-zone traffic between two user-defined zones is denied by default, but `self` zone traffic is explicitly exempted and permitted by default.",
+            "C": "Both router-originated and router-destined traffic are permitted by default in the `self` zone, not only outbound traffic.",
+            "D": "Traffic sourced by the router (such as OSPF/BGP/NTP/SSH clients) is also permitted by default in the `self` zone."
+          }
+        },
+        {
+          "id": "26.4-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which zone is a system-level ZBFW zone that permits inbound and outbound traffic by default?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "self",
+            "B": "inside",
+            "C": "default",
+            "D": "demilitarized"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The `self` zone is a built-in system zone encompassing all IP addresses assigned to the router itself; unlike user-defined zones, traffic sourced from or destined to `self` is permitted by default unless explicitly restricted by a `self` zone-pair.",
+          "why_others_fail": {
+            "B": "`inside` is a common user-created security zone name, not a system-level zone that permits traffic by default.",
+            "C": "Although `default` is a system-level ZBFW zone (holding unzoned interfaces), traffic between user zones and unzoned interfaces is denied by default, not permitted.",
+            "D": "`demilitarized` (DMZ) is an administrator-defined zone convention, not a built-in ZBFW system zone."
+          }
+        },
+        {
+          "id": "26.4-q03",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following options describe ZBFW? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Provides high security with stateless inspection functionality",
+            "B": "Provides stateful firewall functionality",
+            "C": "Is a network interface module",
+            "D": "Is an integrated IOS solution",
+            "E": "Is a security appliance similar to an ASA 5500-X"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "Cisco Zone-Based Policy Firewall (ZBFW) is an integrated IOS security feature that provides stateful Layer 4–7 firewall inspection between security zones without requiring external firewall hardware.",
+          "why_others_fail": {
+            "A": "ZBFW performs stateful inspection (`inspect` tracks session state to dynamically permit return traffic), not merely stateless filtering.",
+            "C": "ZBFW is an integrated IOS software capability, not a physical Network Interface Module (NIM).",
+            "E": "ASA 5500-X is a dedicated firewall appliance platform running ASA OS, whereas ZBFW runs natively inside Cisco IOS/IOS-XE routers."
+          }
+        },
+        {
+          "id": "26.4-q04",
+          "source": "encor_v8_dikta",
+          "question": "What are the two system-built zones for ZBFW? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Inside zone",
+            "B": "Twilight zone",
+            "C": "System zone",
+            "D": "Outside zone",
+            "E": "Self zone",
+            "F": "Default zone"
+          },
+          "correct_options": [
+            "E",
+            "F"
+          ],
+          "why_correct": "Cisco IOS ZBFW includes two system-defined zones automatically: the `self` zone (the router's own control/management plane) and the `default` zone (representing unzoned interfaces).",
+          "why_others_fail": {
+            "A": "`Inside` is a standard administrator-created zone name, not a built-in system zone.",
+            "B": "`Twilight zone` is a fictitious distractor and does not exist in IOS ZBFW.",
+            "C": "`System zone` is not the ZBFW keyword; the router's own zone is named `self`.",
+            "D": "`Outside` is a common user-configured zone name, not a system-built zone."
+          }
+        },
+        {
+          "id": "26.4-q05",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures a Zone-Based Policy Firewall (ZBFW) between `INSIDE` and `OUTSIDE` using the class map below, but outbound web and DNS traffic from `INSIDE` to `OUTSIDE` is dropped by `class-default`. Why?\n\n`class-map type inspect match-all CM-OUTBOUND`\n` match protocol tcp`\n` match protocol udp`\n` match protocol icmp`",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The class map uses `match-all` instead of `match-any`, so a single packet must simultaneously be TCP, UDP, and ICMP to match.",
+            "B": "ZBFW `policy-map type inspect` requires the `pass` action rather than `inspect` for TCP and UDP.",
+            "C": "Zone pairs are bidirectional by default, so `OUTSIDE` to `INSIDE` overrides `INSIDE` to `OUTSIDE`.",
+            "D": "`match protocol` is invalid inside `class-map type inspect`; extended ACLs are mandatory."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Because `match-all` requires every match criterion in the class map to be true simultaneously—and no single packet can be TCP, UDP, and ICMP at the same time—the class matches zero packets and traffic falls through to `class-default` (`drop`). Switching to `class-map type inspect match-any` fixes the policy.",
+          "why_others_fail": {
+            "B": "`inspect` is the correct stateful action for TCP/UDP/ICMP so return packets are dynamically permitted.",
+            "C": "ZBFW zone pairs are strictly unidirectional (`source <Z1> destination <Z2>`), not bidirectional.",
+            "D": "`match protocol` (using NBAR/PAM protocol recognition) is the standard match syntax inside `class-map type inspect`."
+          }
+        },
+        {
+          "id": "26.4-q06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures ZBFW with zones `INSIDE` and `OUTSIDE` and a zone-pair `INSIDE` -> `OUTSIDE` using `inspect`. No `self` zone-pair is configured. Can a host on `OUTSIDE` reach the router's `OUTSIDE` interface IP via SSH (`TCP 22`), and why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "No, because all inter-zone traffic—including traffic to the router itself—is denied by default in ZBFW.",
+            "B": "Yes, because traffic destined to or originating from the router's `self` zone is permitted by default unless an explicit `self` zone-pair restricts it.",
+            "C": "No, because `OUTSIDE` has no inbound `inspect` policy attached to its physical interface.",
+            "D": "Yes, because `inspect` on `INSIDE -> OUTSIDE` automatically permits inbound SSH to the router."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In Cisco ZBFW, the `self` zone represents the router itself, and traffic to/from the `self` zone is permitted by default until you explicitly configure a `zone-pair` referencing `self`.",
+          "why_others_fail": {
+            "A": "Inter-zone traffic between user-defined zones is denied by default, but the `self` zone is an exception and is permitted by default.",
+            "C": "ZBFW policies are never attached to physical interfaces; they are attached to zone pairs.",
+            "D": "The `INSIDE -> OUTSIDE` zone-pair only inspects transit traffic from `INSIDE` to `OUTSIDE`, not traffic destined to the router's `self` zone."
+          }
+        },
+        {
+          "id": "26.4-q07",
+          "source": "encor_v1_2_generated",
+          "question": "A ZBFW administrator configures `class-map type inspect match-all CM-WEB` with `match protocol http` and `match protocol https`. After applying `inspect` in the `INSIDE -> OUTSIDE` policy, users report that all web traffic is dropped. What is the root cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "HTTPS cannot be inspected by ZBFW and must use `pass` instead.",
+            "B": "The `match-all` logic requires a single packet to match both HTTP and HTTPS simultaneously, so the class-map matches zero packets and traffic falls through to `class-default` (`drop`).",
+            "C": "ZBFW requires a separate reverse zone-pair (`OUTSIDE -> INSIDE`) for `inspect` to allow HTTP/HTTPS.",
+            "D": "The `class-map` must be named `class-default` to inspect web traffic."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "With `match-all` (logical AND), a packet must satisfy every `match` statement in the class-map. Because a single packet cannot be both HTTP and HTTPS, it never matches `CM-WEB` and is dropped by `class-default`. Changing `match-all` to `match-any` (logical OR) resolves the issue.",
+          "why_others_fail": {
+            "A": "ZBFW can inspect HTTPS (TCP 443) statefully.",
+            "C": "`inspect` is stateful and dynamically permits return traffic without a reverse zone-pair.",
+            "D": "`class-default` is the built-in catch-all class at the bottom of a policy-map, not a user-defined web class."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "26.4-lab-1",
+          "title": "Configure Stateful Zone-Based Firewall with Self-Zone Protection",
+          "difficulty": "Advanced",
+          "scenario": "Configure router R1 as an IOS-XE Zone-Based Policy Firewall separating `INSIDE` (`GigabitEthernet0/0`) from `OUTSIDE` (`GigabitEthernet0/1`). Allow `INSIDE` hosts to initiate stateful TCP, UDP, and ICMP sessions to `OUTSIDE` while dropping and logging unmatched traffic. Additionally, protect the router's `self` zone by permitting only SSH (`tcp` port 22) and ICMP from `OUTSIDE` to `self`, dropping all other `OUTSIDE`-initiated connections to the router.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Zone: INSIDE - Gi0/0)\"] --> R1[\"R1 (IOS-XE ZBFW + self Zone)\"]\n    R1 --> PC2[\"PC2 (Zone: OUTSIDE - Gi0/1)\"]",
+          "task_requirements": [
+            "Create security zones `INSIDE` and `OUTSIDE` and assign `GigabitEthernet0/0` (`INSIDE`) and `GigabitEthernet0/1` (`OUTSIDE`).",
+            "Create `class-map type inspect match-any CM-IN-OUT` matching protocols `tcp`, `udp`, and `icmp`.",
+            "Create `policy-map type inspect PM-IN-OUT` to `inspect` `CM-IN-OUT` and `drop log` `class-default`.",
+            "Create `zone-pair security ZP-IN-OUT source INSIDE destination OUTSIDE` applying `PM-IN-OUT`.",
+            "Create `class-map type inspect match-any CM-OUT-SELF` matching `ssh` (or ACL for TCP 22) and `icmp`, and a `policy-map type inspect PM-OUT-SELF` inspecting/passing `CM-OUT-SELF` and dropping `class-default`, bound to `zone-pair security ZP-OUT-SELF source OUTSIDE destination self`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "zone security INSIDE",
+              "zone security OUTSIDE",
+              "ip access-list extended ACL-SSH-SELF",
+              " permit tcp any any eq 22",
+              " permit icmp any any",
+              "class-map type inspect match-any CM-IN-OUT",
+              " match protocol tcp",
+              " match protocol udp",
+              " match protocol icmp",
+              "policy-map type inspect PM-IN-OUT",
+              " class type inspect CM-IN-OUT",
+              "  inspect",
+              " class class-default",
+              "  drop log",
+              "class-map type inspect match-any CM-OUT-SELF",
+              " match access-group name ACL-SSH-SELF",
+              "policy-map type inspect PM-OUT-SELF",
+              " class type inspect CM-OUT-SELF",
+              "  inspect",
+              " class class-default",
+              "  drop log",
+              "zone-pair security ZP-IN-OUT source INSIDE destination OUTSIDE",
+              " service-policy type inspect PM-IN-OUT",
+              "zone-pair security ZP-OUT-SELF source OUTSIDE destination self",
+              " service-policy type inspect PM-OUT-SELF",
+              "interface GigabitEthernet0/0",
+              " zone-member security INSIDE",
+              "interface GigabitEthernet0/1",
+              " zone-member security OUTSIDE"
+            ],
+            "required_syntax_elements": [
+              "zone security INSIDE",
+              "zone security OUTSIDE",
+              "class-map type inspect match-any",
+              "policy-map type inspect",
+              "inspect",
+              "drop log",
+              "zone-pair security",
+              "destination self",
+              "zone-member security"
+            ],
+            "verification_commands": [
+              "show zone security",
+              "show zone-pair security",
+              "show policy-map type inspect zone-pair sessions"
+            ],
+            "common_mistakes_to_penalize": [
+              "Using `match-all` instead of `match-any` when listing `tcp`, `udp`, and `icmp` in one class map.",
+              "Using `pass` instead of `inspect` on `PM-IN-OUT`, which breaks return traffic.",
+              "Attaching `service-policy type inspect` directly to an interface instead of to a `zone-pair security`."
+            ],
+            "grading_instructions": "Ensure `match-any` is used for multi-protocol class maps, `inspect` is applied for stateful return traffic, `zone-pair` attaches the service-policy (not interfaces), and `OUTSIDE -> self` restricts router-destined flows."
+          }
+        }
+      ]
+    },
+    {
+      "id": "26.5",
+      "title": "Control Plane Policing (CoPP) & Device Hardening",
+      "page_range": {
+        "book": "817-823",
+        "pdf": "870-876"
+      },
+      "exam_domain": "5.2.b Configure and verify CoPP (20% Security)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Protecting the Route Processor CPU via MQC on control-plane",
+        "Configuring CoPP ACLs, Class Maps, Policy Maps & Verification",
+        "Device Hardening Best Practices (Disabling Unused Services, Banner, SSHv2)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Hospital Emergency Triage Desk Protecting the Lead Surgeon",
+          "story": "A high-speed router's hardware ASICs move millions of normal data packets per second like cars racing down a multi-lane expressway. Only a tiny fraction of packets—such as routing updates (OSPF/BGP), SSH admin logins, or TTL-expired traceroutes—must exit the highway and enter the hospital emergency room to be examined by the Route Processor CPU (the lead surgeon). Without a triage desk at the ER door, an attacker flooding fake pings or spoofed ARP/BGP packets can overwhelm the surgeon until routing protocols drop and the entire network crashes.\n\nControl Plane Policing (CoPP) places an automated MQC triage nurse directly in front of the `control-plane` interface. Critical routing protocols (BGP, OSPF) get priority express lanes with generous bandwidth guarantees; management traffic (SSH, SNMP) gets a reasonable rate limit; bulk pings get tightly throttled; and junk traffic is safely discarded before the CPU ever feels the load."
+        },
+        "what_it_is": "Control Plane Policing (CoPP) protects a router or multilayer switch's Route Processor (RP) CPU from denial-of-service floods and excessive punted traffic using Modular QoS CLI (MQC) policies applied directly to the logical `control-plane` interface. Paired with management-plane device hardening, CoPP guarantees routing protocol stability and administrative reachability even under attack.",
+        "diagram_mermaid": "flowchart LR\n    PKT[\"Incoming Traffic on R1\"] --> SPLIT{\"Transit vs. CPU-Destined?\"}\n    SPLIT -->|\"Data Plane (Transit)\"| ASIC[\"CEF / Hardware ASIC (Line-Rate Forwarding)\"]\n    SPLIT -->|\"Control / Mgmt Punt (BGP, OSPF, SSH, ICMP)\"| COPP[\"CoPP MQC (control-plane service-policy input)\"]\n    subgraph RP[\"Route Processor Protection\"]\n        COPP -->|\"CM-COPP-ROUTING (BGP / OSPF)\"| CPU[\"RP CPU (Protected Control Plane)\"]\n        COPP -->|\"CM-COPP-MGMT (Policed SSH / SNMP)\"| CPU\n        COPP -->|\"CM-COPP-ICMP / class-default Exceed\"| DROP[\"Dropped Before CPU Exhaustion\"]\n    end",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Control Plane Policing (CoPP) Architecture\nA Cisco IOS-XE router or switch separates packet handling into three distinct planes:\n- **Data Plane**: Transit packets forwarded in hardware (CEF/ASIC) without touching the CPU.\n- **Control Plane**: Routing protocols (OSPF, EIGRP, BGP), Layer 2 control (STP, ARP, LACP, CDP), FHRP (HSRP/VRRP), and ICMP destined to the router—**punted to the Route Processor (RP) CPU**.\n- **Management Plane**: SSH, SNMP, NTP, Syslog, NETCONF/RESTCONF—also processed by the **RP CPU**.\n\nIf an attacker (or misbehaving host) floods the router with packets punted to the CPU (SYN floods, TTL=1 traceroutes, ICMP floods, or bogus BGP/OSPF packets), CPU utilization spikes to 100%, causing routing adjacencies to flap. **Control Plane Policing (CoPP)** uses **Modular QoS CLI (MQC)** applied to the logical **`control-plane`** interface (`service-policy input`) to classify and rate-limit traffic reaching the RP CPU.\n\n---\n\n### Configuring CoPP: ACLs, Class Maps, Policy Maps, and Attachment\nCoPP follows a strict 4-step MQC workflow:\n\n#### 1. Configuring ACLs for CoPP\nIn MQC, an ACL's **`permit`** statement **selects traffic into a class-map** (it does *not* permit the traffic unconditionally), and **`deny`** excludes traffic from that class-map.\n- **BGP Port Trap:** A BGP session uses TCP 179 on *one* side and an ephemeral port (`>1023`) on the other. Your CoPP ACL **must** match both `eq bgp any` and `any eq bgp`!\n- **Multicast Routing Protocols:** OSPF (`protocol ospf` to `224.0.0.5`/`224.0.0.6`), EIGRP (`protocol eigrp` to `224.0.0.10`), and HSRP (`udp ... eq 1985`).\n\n```ios\nip access-list extended COPP-ROUTING\n permit tcp any eq bgp any\n permit tcp any any eq bgp\n permit ospf any any\n permit eigrp any any\n\nip access-list extended COPP-MGMT\n permit tcp 10.10.99.0 0.0.0.255 any eq 22\n permit udp 10.10.99.0 0.0.0.255 any eq snmp\n\nip access-list extended COPP-ICMP\n permit icmp any any\n```\n\n#### 2. Configuring Class Maps for CoPP\nCreate `class-map` entries (using `match-any` if combining multiple ACLs or protocols):\n\n```ios\nclass-map match-all CM-COPP-ROUTING\n match access-group name COPP-ROUTING\nclass-map match-all CM-COPP-MGMT\n match access-group name COPP-MGMT\nclass-map match-all CM-COPP-ICMP\n match access-group name COPP-ICMP\n```\n\n#### 3. Configuring the Policy Map for CoPP\nOrder classes from **most critical to least critical**. Police critical routing and management traffic generously, rate-limit ICMP tightly, and **police `class-default` conservatively** (never blindly `drop` `class-default`, or you may drop ARP, DHCP, or unrecognized control traffic). When staging a new CoPP policy in production, set `exceed-action transmit` first to monitor counters before switching to `exceed-action drop`.\n\n```ios\npolicy-map PM-COPP\n class CM-COPP-ROUTING\n  police 1000000 31250 conform-action transmit exceed-action transmit\n class CM-COPP-MGMT\n  police 512000 16000 conform-action transmit exceed-action drop\n class CM-COPP-ICMP\n  police 128000 4000 conform-action transmit exceed-action drop\n class class-default\n  police 256000 8000 conform-action transmit exceed-action drop\n```\n\n#### 4. Applying and Verifying CoPP\nAttach the policy inbound on `control-plane` and verify with `show policy-map control-plane`:\n\n```ios\ncontrol-plane\n service-policy input PM-COPP\n\nR1# show policy-map control-plane\n Control Plane\n  Service-policy input: PM-COPP\n    Class-map: CM-COPP-ROUTING (match-all)\n      512 packets, 41984 bytes\n      police:\n          cir 1000000 bps, bc 31250 bytes\n        conformed 512 packets, 41984 bytes; actions: transmit\n        exceeded 0 packets, 0 bytes; actions: transmit\n    Class-map: CM-COPP-ICMP (match-all)\n      240 packets, 23520 bytes\n      police:\n          cir 128000 bps, bc 4000 bytes\n        conformed 95 packets, 9310 bytes; actions: transmit\n        exceeded 145 packets, 14210 bytes; actions: drop\n```\n\nWatch the `exceeded` counters closely: legitimate routing/management classes should show `0` exceeded packets, whereas `CM-COPP-ICMP` or `class-default` will show exceeded drops during a scan or flood.\n\n---\n\n### Device Hardening Best Practices\nBeyond ACLs, AAA, ZBFW, and CoPP, Cisco ENCOR requires minimizing the router/switch attack surface through systematic **device hardening**:\n\n| Hardening Control | IOS-XE Command | Security Purpose |\n|---|---|---|\n| **Disable HTTP / Unsecured Web** | `no ip http server` | Eliminates cleartext HTTP management plane |\n| **Disable Legacy Small Servers** | `no service tcp-small-servers`, `no service udp-small-servers` | Stops echo/chargen/discard amplification attacks |\n| **Disable Source Routing & BOOTP** | `no ip source-route`, `no ip bootp server` | Prevents LSRR/SSRR spoofing and legacy BOOTP exposure |\n| **Disable Finger & PAD** | `no ip finger`, `no service pad` | Removes legacy user-enumeration and X.25 PAD services |\n| **Disable Edge CDP / LLDP** | `no cdp enable` / `no lldp transmit` (on untrusted interfaces) | Prevents topology/OS/IP leakage to external networks |\n| **Disable Proxy ARP & Redirects** | `no ip proxy-arp`, `no ip redirects`, `no ip unreachables` | Prevents ARP spoofing, MITM route manipulation, and CPU punts |\n| **TCP Keepalives** | `service tcp-keepalives-in`, `service tcp-keepalives-out` | Cleans up orphaned/half-open VTY sessions |\n| **Accurate Logging Timestamps** | `service timestamps log datetime msec localtime show-timezone` | Ensures forensic correlation across syslog/NTP |\n| **Legal Warning Banner** | `banner motd ^C Unauthorized access prohibited! ^C` | Establishes legal notice prior to authentication |\n| **Disable Unused Interfaces** | `shutdown` on unused ports + assign to unused blackhole VLAN | Prevents unauthorized physical plug-in access |\n\nPair these controls with **SNMPv3 `authPriv`** (SHA-256 + AES-128, ACL-restricted) and **NTP authentication** (`ntp authenticate`, `ntp trusted-key`, `ntp authentication-key`) so both monitoring and time synchronization are cryptographically authenticated:\n\n```ios\n! SNMPv3 authPriv with Management ACL\nsnmp-server group NOC-V3 v3 priv read V3-RO\nsnmp-server user snmpuser NOC-V3 v3 auth sha S3cr3tAuth! priv aes 128 S3cr3tPriv! access VTY-MGMT\n\n! NTP Authentication\nntp authenticate\nntp authentication-key 1 md5 NtpKey!99\nntp trusted-key 1\nntp server 10.10.99.5 key 1\n\n! Edge & Control-Plane Hardening\nno ip http server\nno ip http secure-server\nno ip source-route\nno ip bootp server\nno service pad\nservice tcp-keepalives-in\nservice tcp-keepalives-out\nservice timestamps log datetime msec localtime show-timezone\nbanner motd ^C Authorized Personnel Only. All activity is logged. ^C\n```\n\n#### CoPP Platform Note: `control-plane` vs. Sub-Interfaces\nOn classic IOS routers, you may encounter `control-plane host` (management/routing traffic terminating on the router), `control-plane transit` (software-switched transit traffic), and `control-plane cef-exception` (TTL=1, IP options, ARP). On modern **IOS-XE** (Catalyst 9000 / ISR 4000 / ASR 1000 / Catalyst 8000), a unified **`control-plane`** with `service-policy input` is the standard MQC attachment point, and Catalyst switches often ship with a default system CoPP policy (`system-cpp-policy`) that you should inspect with `show policy-map control-plane` before modifying.",
+        "exam_traps": [
+          "Using `deny` inside a CoPP ACL hoping to block traffic: Just like QoS/MQC and VACLs, an ACL referenced by a `class-map` uses `permit` to *select* traffic into that class; `drop` or `police ... exceed-action drop` is configured inside the `policy-map`.",
+          "Attaching CoPP with `service-policy output` instead of `input`: CoPP protects the RP CPU from incoming punted traffic via `service-policy input` under `control-plane`.",
+          "Dropping `class-default` without matching ARP, DHCP, HSRP/VRRP, or BGP return ports first: Dropping `class-default` blindly breaks unlisted control protocols; policing `class-default` at a conservative rate is much safer.",
+          "Forgetting BGP ephemeral ports: A BGP session has TCP port 179 on ONE side and an ephemeral port (>1023) on the other—your CoPP ACL must match both `eq bgp any` and `any eq bgp`!",
+          "Testing a brand-new CoPP policy in production with `exceed-action drop` immediately: Best practice is to stage with `exceed-action transmit`, inspect `show policy-map control-plane` exceeded counters, and then switch to `drop`."
+        ],
+        "key_takeaways": [
+          "CoPP uses MQC (`class-map`, `policy-map`, `service-policy input`) on the `control-plane` interface to rate-limit packets punted to the Route Processor CPU.",
+          "In CoPP ACLs, `permit` selects traffic for classification—never use `deny` expecting it to drop packets at the control plane.",
+          "Always match critical routing protocols (BGP both source/dest 179, OSPF, EIGRP, FHRP) and management (SSH, SNMP) before rate-limiting ICMP and `class-default`.",
+          "Verify CoPP conformed and exceeded counters with `show policy-map control-plane`, and stage new policies with `exceed-action transmit` before dropping.",
+          "Device hardening disables unnecessary services (`no ip http server`, `no ip source-route`, `no ip bootp server`, `no ip proxy-arp`, `no ip redirects`, `no cdp enable` on untrusted edges).",
+          "Configure `banner motd`/`login`, `service tcp-keepalives-in/out`, and `service timestamps log datetime msec` for legal notice and forensic logging."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "26.5-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which service can be disabled to help mitigate man-in-the-middle intrusion attacks that exploit spoofed MAC addresses?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "proxy ARP",
+            "B": "IP redirects",
+            "C": "service configuration",
+            "D": "maintenance operation protocol"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Proxy ARP allows a router to answer ARP requests on behalf of another network with its own MAC address. Attackers exploit this mechanism to spoof MAC/IP bindings and intercept traffic in a man-in-the-middle attack, so disabling `no ip proxy-arp` on interfaces reduces this attack surface.",
+          "why_others_fail": {
+            "B": "ICMP/IP redirects inform hosts of a more optimal first-hop gateway and can cause routing manipulation, not ARP MAC-spoofing replies.",
+            "C": "`service config` attempts to autoload configuration files over TFTP from a network server at boot and is unrelated to ARP spoofing.",
+            "D": "Maintenance Operation Protocol (MOP) is a legacy DECnet Layer 2 protocol, not an IP ARP-spoofing vector."
+          }
+        },
+        {
+          "id": "26.5-q02",
+          "source": "encor_v8_quiz",
+          "question": "Where is a CoPP policy map applied?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "to the control plane",
+            "B": "to the self zone",
+            "C": "to the VTY lines",
+            "D": "to the interfaces receiving control plane traffic"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Control Plane Policing (CoPP) attaches an MQC `service-policy` directly under the logical `control-plane` configuration context (`control-plane` -> `service-policy input <PM>`) to rate-limit packets punted to the Route Processor CPU.",
+          "why_others_fail": {
+            "B": "The `self` zone is a Zone-Based Firewall construct for stateful firewalling of router control/management traffic, not where MQC CoPP policies are attached.",
+            "C": "VTY lines accept `access-class` ACLs and line timeouts, not QoS/CoPP `service-policy` bindings.",
+            "D": "Applying `service-policy` to physical interfaces filters transit data-plane traffic on those interfaces rather than centrally policing all traffic punted to the RP CPU."
+          }
+        },
+        {
+          "id": "26.5-q03",
+          "source": "encor_v8_quiz",
+          "question": "Which packet type is user-generated and forwarded by a router?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "data plane packet",
+            "B": "control plane packet",
+            "C": "management plane packet",
+            "D": "routing protocol update packet"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Data plane packets are user-generated application traffic that transits through a router or switch from an ingress interface to an egress interface without requiring Route Processor CPU intervention (forwarded in hardware/CEF).",
+          "why_others_fail": {
+            "B": "Control plane packets (such as STP BPDUs, ARP, and routing protocols) are device-generated or destined to the device CPU to build forwarding state, not user transit traffic.",
+            "C": "Management plane packets (SSH, SNMP, syslog, NETCONF) are administrative sessions terminating on the device CPU rather than user transit data.",
+            "D": "Routing protocol updates are control-plane traffic exchanged between routers to maintain topology tables, not user-generated transit packets."
+          }
+        },
+        {
+          "id": "26.5-q04",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following features was developed specifically to protect the CPU of a router?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ZBFW",
+            "B": "AAA",
+            "C": "CoPP",
+            "D": "ACLs"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Control Plane Policing (CoPP) was engineered specifically to apply QoS rate-limiting and drop policies to traffic destined to or punted to the router's Route Processor CPU (the control plane).",
+          "why_others_fail": {
+            "A": "ZBFW inspects transit and self-zone sessions statefully as a firewall, rather than acting as an MQC rate-limiter for CPU-punted control traffic.",
+            "B": "AAA handles administrative and network-access authentication, authorization, and accounting, not CPU packet-rate protection.",
+            "D": "Standard interface ACLs perform binary permit/deny filtering per interface and cannot rate-limit punted control-plane floods across the router CPU."
+          }
+        },
+        {
+          "id": "26.5-q05",
+          "source": "encor_v8_dikta",
+          "question": "True or false: CoPP supports input and output policies to control inbound and outbound traffic.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. Under `control-plane`, CoPP supports both `service-policy input` (most common, protecting the RP CPU from incoming traffic) and `service-policy output` (rate-limiting traffic generated by the RP CPU).",
+          "why_others_fail": {
+            "B": "Although outbound CoPP policies are rarely needed in practice, IOS supports attaching MQC service policies in both `input` and `output` directions on `control-plane`."
+          }
+        },
+        {
+          "id": "26.5-q06",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are features that can be disabled to improve the overall security posture of a router?",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "CoPP",
+            "B": "CDP",
+            "C": "ZBFW",
+            "D": "LLDP",
+            "E": "LDP"
+          },
+          "correct_options": [
+            "B",
+            "D"
+          ],
+          "why_correct": "Cisco Discovery Protocol (CDP) and Link Layer Discovery Protocol (LLDP) broadcast device hostnames, IOS versions, management IPs, and capabilities at Layer 2; disabling them globally or on untrusted edge ports prevents reconnaissance leaks.",
+          "why_others_fail": {
+            "A": "CoPP is a protective security mechanism that guards the router CPU against DoS floods and should remain enabled, not disabled.",
+            "C": "ZBFW is an active stateful firewall feature that protects network zones and should not be disabled to harden a router.",
+            "E": "LDP (Label Distribution Protocol) is an MPLS control-plane protocol used in service-provider/MPLS cores rather than a reconnaissance discovery protocol to disable for general router hardening."
+          }
+        },
+        {
+          "id": "26.5-q07",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures Control Plane Policing (CoPP) on an edge router to protect BGP sessions without dropping legitimate updates. Why must the CoPP ACL include BOTH `permit tcp any eq bgp any` AND `permit tcp any any eq bgp`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Because the router may act as either the active TCP initiator (dest port 179, src ephemeral) or passive listener (src port 179, dest ephemeral).",
+            "B": "Because BGP uses TCP port 179 for updates and UDP port 179 for keepalives.",
+            "C": "Because CoPP ACLs use `permit` for inbound packets and `deny` for outbound packets.",
+            "D": "Because eBGP uses port 179 while iBGP uses port 180."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In any TCP-based BGP peering, one peer binds destination port 179 (passive listener) while the initiator uses an ephemeral source port (>1023). Matching both `eq bgp any` and `any eq bgp` ensures packets arriving for locally initiated and remotely initiated BGP sessions both match the priority routing class instead of falling into a throttled `class-default`.",
+          "why_others_fail": {
+            "B": "BGP runs exclusively over TCP port 179 for all OPEN, UPDATE, KEEPALIVE, and NOTIFICATION messages—never UDP.",
+            "C": "CoPP ACLs always use `permit` to classify packets into a `class-map`; dropping or policing happens in the `policy-map`.",
+            "D": "Both iBGP and eBGP use TCP port 179."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "26.5-lab-1",
+          "title": "Configure MQC Control Plane Policing (CoPP) on Edge Router",
+          "difficulty": "Advanced",
+          "scenario": "Protect router R1's Route Processor CPU from ICMP floods and unauthorized control-plane traffic without disrupting BGP and OSPF peering or NOC SSH/SNMP management. Build and attach an inbound CoPP policy under `control-plane` that prioritizes routing protocols (`1 Mbps`, transmit excess during baseline), polices NOC management (`500 kbps`), tightly throttles ICMP (`64 kbps`), and rate-limits `class-default` (`128 kbps`).",
+          "topology_mermaid": "flowchart LR\n    R2[\"R2 (BGP/OSPF Peer + Flood Source)\"] --> R1[\"R1 (control-plane service-policy input PM-COPP)\"]\n    PC1[\"PC1 (NOC Mgmt: 10.10.50.0/24)\"] --> R1",
+          "task_requirements": [
+            "Define `ACL-COPP-ROUTING` matching `ospf any any` plus both directions of BGP (`tcp any eq bgp any` and `tcp any any eq bgp`).",
+            "Define `ACL-COPP-MGMT` permitting SSH (`22`) and SNMP (`161`) from `10.10.50.0/24`, and `ACL-COPP-ICMP` matching `icmp any any`.",
+            "Create `class-map` entries for routing, management, and ICMP matching their respective ACLs.",
+            "Create `policy-map PM-COPP` ordering routing (`1000000` bps, conform/exceed transmit), management (`500000` bps, exceed drop), ICMP (`64000` bps, exceed drop), and `class-default` (`128000` bps, exceed drop).",
+            "Attach `PM-COPP` inbound under `control-plane`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended ACL-COPP-ROUTING",
+              " permit ospf any any",
+              " permit tcp any eq bgp any",
+              " permit tcp any any eq bgp",
+              "ip access-list extended ACL-COPP-MGMT",
+              " permit tcp 10.10.50.0 0.0.0.255 any eq 22",
+              " permit udp 10.10.50.0 0.0.0.255 any eq snmp",
+              "ip access-list extended ACL-COPP-ICMP",
+              " permit icmp any any",
+              "class-map match-all CM-COPP-ROUTING",
+              " match access-group name ACL-COPP-ROUTING",
+              "class-map match-all CM-COPP-MGMT",
+              " match access-group name ACL-COPP-MGMT",
+              "class-map match-all CM-COPP-ICMP",
+              " match access-group name ACL-COPP-ICMP",
+              "policy-map PM-COPP",
+              " class CM-COPP-ROUTING",
+              "  police 1000000 conform-action transmit exceed-action transmit",
+              " class CM-COPP-MGMT",
+              "  police 500000 conform-action transmit exceed-action drop",
+              " class CM-COPP-ICMP",
+              "  police 64000 conform-action transmit exceed-action drop",
+              " class class-default",
+              "  police 128000 conform-action transmit exceed-action drop",
+              "control-plane",
+              " service-policy input PM-COPP"
+            ],
+            "required_syntax_elements": [
+              "permit tcp any eq bgp any",
+              "permit tcp any any eq bgp",
+              "class-map",
+              "match access-group name",
+              "policy-map PM-COPP",
+              "police",
+              "conform-action transmit",
+              "exceed-action drop",
+              "control-plane",
+              "service-policy input PM-COPP"
+            ],
+            "verification_commands": [
+              "show policy-map control-plane",
+              "show access-lists"
+            ],
+            "common_mistakes_to_penalize": [
+              "Matching only `any any eq bgp` and missing `any eq bgp any` (breaking locally initiated BGP return packets).",
+              "Using `deny` inside the CoPP ACLs instead of `permit`.",
+              "Dropping `class-default` unconditionally (`drop`) instead of policing it, which can break ARP/FHRP/DHCP control packets."
+            ],
+            "grading_instructions": "Confirm bidirectional BGP port 179 matching, `permit` semantics in all CoPP ACLs, non-destructive `class-default` policing, and `service-policy input PM-COPP` under `control-plane`."
+          }
+        },
+        {
+          "id": "26.5-lab-2",
+          "title": "Perform Management & Edge Interface Device Hardening",
+          "difficulty": "Intermediate",
+          "scenario": "A security audit on Internet edge router R1 flagged unnecessary legacy services, weak reconnaissance exposure, missing legal login warnings, and un-timestamped syslogs. Harden R1's global services and external interface `GigabitEthernet0/1` without breaking SSH or routed forwarding.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Internal LAN)\"] --> R1[\"R1 (Hardened Edge Router: Gi0/1 Untrusted)\"]\n    R1 --> R2[\"R2 (ISP Peering Router)\"]",
+          "task_requirements": [
+            "Disable legacy global services: HTTP server, HTTPS server, finger, BOOTP server, TCP/UDP small servers, and IP source routing.",
+            "Disable CDP and LLDP on the untrusted external interface `GigabitEthernet0/1`, and disable IP redirects, IP unreachables, and proxy ARP on `GigabitEthernet0/1`.",
+            "Configure a legal `banner motd` warning against unauthorized access (without using the word 'Welcome').",
+            "Configure `service timestamps log datetime msec localtime` and enable `logging buffered 65536 informational`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "no ip http server",
+              "no ip http secure-server",
+              "no service finger",
+              "no ip bootp server",
+              "no service tcp-small-servers",
+              "no service udp-small-servers",
+              "no ip source-route",
+              "banner motd # Authorized Access Only. All activity is monitored and logged. #",
+              "service timestamps log datetime msec localtime",
+              "logging buffered 65536 informational",
+              "interface GigabitEthernet0/1",
+              " no cdp enable",
+              " no lldp transmit",
+              " no lldp receive",
+              " no ip redirects",
+              " no ip unreachables",
+              " no ip proxy-arp"
+            ],
+            "required_syntax_elements": [
+              "no ip http server",
+              "no ip source-route",
+              "banner motd",
+              "service timestamps log datetime msec",
+              "no cdp enable",
+              "no ip redirects",
+              "no ip proxy-arp"
+            ],
+            "verification_commands": [
+              "show cdp interface GigabitEthernet0/1",
+              "show ip interface GigabitEthernet0/1",
+              "show logging"
+            ],
+            "common_mistakes_to_penalize": [
+              "Leaving `ip proxy-arp` or `ip redirects` enabled on the untrusted WAN interface.",
+              "Including welcoming wording in the legal `banner motd`.",
+              "Disabling CDP only globally without verifying per-interface settings or omitting LLDP disabling."
+            ],
+            "grading_instructions": "Verify all requested legacy global services are disabled, external interface `GigabitEthernet0/1` has CDP/LLDP/redirects/unreachables/proxy-ARP disabled, and legal banner + msec syslog timestamps are configured."
+          }
+        }
+      ]
+    }
+  ]
+}

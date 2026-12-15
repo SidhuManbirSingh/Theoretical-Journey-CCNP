@@ -1,0 +1,1276 @@
+{
+  "chapter_id": "28",
+  "part": "Part IX — SDN & Automation",
+  "title": "Foundational Network Programmability Concepts",
+  "page_range": {
+    "book": "850-891",
+    "pdf": "903-944"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "4.6 NETCONF/RESTCONF",
+      "5.3 REST API Security",
+      "6.1 Python",
+      "6.2 JSON",
+      "6.3 YANG",
+      "6.4-6.5 APIs"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter17_Automation_Programmablity.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "28.1",
+      "title": "CLI vs. APIs, REST & REST API Security",
+      "page_range": {
+        "book": "854-859",
+        "pdf": "907-912"
+      },
+      "exam_domain": "5.3 Describe REST API security & 6.4/6.5 APIs",
+      "practical_applicable": false,
+      "topics_covered": [
+        "CLI Screen-Scraping Limitations vs. Structured APIs",
+        "Northbound vs. Southbound APIs",
+        "REST Principles (Stateless, CRUD -> HTTP Verbs, Idempotency) & Postman",
+        "v1.2 Blueprint 5.3: REST API Security (HTTPS/TLS, Token/OAuth2/API Keys, RBAC, Rate Limiting)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Restaurant Waiter & Standardized Menu vs. Barging into the Kitchen",
+          "story": "Automating a network via traditional CLI screen-scraping is like barging directly into a noisy restaurant kitchen and yelling at the chef in casual slang—if the chef rearranges a single shelf or changes how they word a dish (`show ip interface brief` formatting change across OS upgrades), your script breaks immediately. A REST API acts like a professional waiter holding a strict printed menu: you submit a standardized order (`GET /interfaces` or `POST /vlan`) and receive a cleanly plated, predictable box of data (JSON) without ever needing to know how the kitchen cooks internally.\n\nBecause anyone can walk up to the restaurant counter, REST API security (ENCOR v1.2 Domain 5.3) adds mandatory safeguards: every order travels inside a tamper-proof armored tube (HTTPS/TLS), the waiter demands a temporary stamped VIP pass instead of checking your home password on every bite (OAuth 2.0 / Bearer Tokens / API keys), kitchen managers enforce strict table permissions (RBAC), and a bouncer stops anyone trying to submit 10,000 orders per second (rate limiting and input validation)."
+        },
+        "what_it_is": "Application Programming Interfaces (APIs) replace brittle, human-oriented CLI text parsing with structured, machine-readable contracts. Representational State Transfer (REST) uses stateless HTTP verbs mapped to CRUD operations over uniform resource URIs, while ENCOR v1.2 Domain 5.3 emphasizes the security controls—TLS encryption, token/OAuth 2.0 authentication, RBAC, input validation, and rate limiting—required to harden RESTful interfaces.",
+        "diagram_mermaid": "flowchart LR\n    APP[\"Automation App / Postman / Python\"] -->|\"Northbound REST API (HTTPS/TLS + Token/OAuth2 + RBAC + Rate Limit)\"| CTRL[\"Cisco Catalyst Center / SDN Controller\"]\n    CTRL -->|\"Southbound: NETCONF (830) / RESTCONF (443)\"| R1[\"R1 (IOS-XE Router)\"]\n    CTRL -->|\"Southbound: NETCONF / OpenFlow / gNMI\"| S1[\"S1 (Catalyst Switch)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Command-Line Interface (CLI) vs. Structured APIs\nFor decades, network engineers managed routers and switches through the **Command-Line Interface (CLI)** over SSH or serial console. While the CLI is intuitive for human troubleshooting, it was never designed for machine-to-machine automation:\n- **Unstructured Output:** `show ip interface brief` returns human-formatted ASCII tables. Automating via **CLI screen-scraping** (using Expect/Netmiko regexes) is fragile—a minor IOS-XE version upgrade that shifts a column or changes a header breaks the parser.\n- **No Native Transactions:** Pushing 50 CLI lines over SSH does not guarantee atomic rollback if line 42 fails.\n- **Imperative Execution:** You must specify *how* to configure each device step-by-step rather than declaring *what* state you want.\n\n**Application Programming Interfaces (APIs)** solve these limitations by exposing **structured, machine-readable schemas** (JSON or XML) over standard transport protocols (HTTPS/SSH) with explicit success/failure status codes.\n\n---\n\n### Northbound vs. Southbound APIs\nIn Software-Defined Networking (SDN) architectures (such as Cisco Catalyst Center or SD-WAN Manager), APIs are categorized by direction relative to the **SDN Controller**:\n\n| API Direction | Communicating Entities | Typical Protocols & Formats | Examples |\n|---|---|---|---|\n| **Northbound API (NBI)** | **Applications / Orchestrators** <-> **SDN Controller** | **REST / RESTful over HTTPS**, JSON, Webhooks, GraphQL | ITSM (ServiceNow), Ansible, Python scripts calling Catalyst Center `/dna/intent/api/v1/...` |\n| **Southbound API (SBI)** | **SDN Controller** <-> **Network Devices** (Switches, Routers, APs) | **NETCONF (830)**, **RESTCONF (443)**, **OpenFlow**, **gNMI/gRPC**, **OMP/CAPWAP**, SSH | Catalyst Center pushing config via NETCONF/SSH/SNMP to Catalyst 9300s; vManage pushing OMP/NETCONF to cEdge |\n\n---\n\n### Representational State Transfer (REST) APIs\n**REST** is an architectural style (defined by Roy Fielding) rather than a strict protocol. A **RESTful API** adheres to six core constraints:\n1. **Client-Server Separation:** UI/automation client and data/network server evolve independently.\n2. **Stateless:** Every HTTP request must contain **all** information needed to process it (authentication token, headers, URI, payload). The server stores no client session state between requests.\n3. **Cacheable:** Responses declare whether they can be cached (`Cache-Control`).\n4. **Uniform Interface:** Resources are identified by URIs (e.g., `/api/v1/interfaces/GigabitEthernet1`) and manipulated via standard HTTP verbs.\n5. **Layered System:** Clients cannot tell if they are talking directly to the origin server or through an API gateway/load balancer.\n6. **Code on Demand (optional):** Servers can return executable scripts.\n\n#### CRUD-to-HTTP Verb Mapping & Idempotency\n| CRUD Operation | HTTP Verb | Idempotent? | Behavior |\n|---|---|---|---|\n| **Create** | `POST` | **No** | Creates a new resource (repeating `POST` may create duplicates or return `409 Conflict`) |\n| **Read** | `GET` | **Yes** | Retrieves a resource representation without modifying state |\n| **Update (Full Replace)** | `PUT` | **Yes** | Replaces the **entire** target resource (creates it if absent, or replaces all fields) |\n| **Update (Partial)** | `PATCH` | **No** *(generally)* | Modifies only the specified fields of an existing resource |\n| **Delete** | `DELETE` | **Yes** | Removes the target resource (repeating `DELETE` leaves the same end state) |\n\n---\n\n### API Tools, Resources, and Postman\nEngineers use three primary tools to explore and test REST APIs before writing production automation:\n- **`curl`**: Lightweight CLI HTTP client ideal for quick shell tests (`curl -k -X GET https://sandboxdnac.cisco.com/... -H \"X-Auth-Token: $TOKEN\"`).\n- **Swagger / OpenAPI**: Interactive web-based API documentation embedded in controllers (and Cisco DevNet) that lets you inspect schemas and execute test calls directly in the browser.\n- **Postman**: Graphical API development platform supporting:\n  - **Collections**: Organized folders of saved API requests shared across teams.\n  - **Environments & Variables**: Parameterize `{{base_url}}`, `{{username}}`, and `{{token}}` across Dev/Test/Prod without editing URLs.\n  - **Pre-request Scripts & Tests**: JavaScript snippets that automatically refresh an expired auth token before sending a request, assert `pm.response.to.have.status(200)`, and extract tokens into environment variables.\n  - **Code Generation**: Export working requests directly into Python (`requests`), `curl`, Go, or JavaScript.\n\n---\n\n### REST API Security (ENCOR v1.2 Blueprint 5.3)\nExposing network controllers and devices via HTTP creates a high-value attack surface. Securing REST APIs requires defense-in-depth across transport, authentication, authorization, and traffic control:\n\n| Security Layer | Mechanism | Best Practice / Details |\n|---|---|---|\n| **1. Transport Encryption** | **HTTPS / TLS 1.2 & TLS 1.3** | Never send credentials or tokens over cleartext HTTP (`80`). Verify server X.509 certificates (`verify=True` in Python `requests`; disable `verify=False` in production). |\n| **2. Authentication** | **Basic Auth, Bearer/JWT, OAuth 2.0, API Keys, mTLS** | **Basic Auth** (`Authorization: Basic <base64(user:pass)>`) is *not* encrypted—it is trivial Base64 encoding and must only be used over TLS (often just to obtain a short-lived **Bearer / JWT token**). **OAuth 2.0** delegates scoped access via short-lived access tokens + refresh tokens. **API Keys** identify calling apps (pass in headers like `X-API-Key`, never in URL query strings where logs record them). **Mutual TLS (mTLS)** authenticates both client and server via X.509 certificates. |\n| **3. Authorization** | **RBAC & Scoped Permissions** | Enforce **Least Privilege** on API service accounts (e.g., a monitoring script gets a `Read-Only` role, never `SUPER-ADMIN-ROLE`). |\n| **4. Abuse Prevention** | **Rate Limiting / Throttling** | API gateways cap requests per second/minute per client or token, returning **`429 Too Many Requests`** with a `Retry-After` header to prevent API DoS. |\n| **5. Input & Payload Validation** | **Schema Validation & WAF** | Reject malformed JSON, oversized payloads, and injection attempts (`400 Bad Request`) before reaching backend services. |\n\n```python\nimport requests\n\n# Secure REST API pattern: TLS verification + Token Auth + Timeout\nurl = \"https://dnac.corp.local/dna/intent/api/v1/network-device\"\nheaders = {\n    \"X-Auth-Token\": \"eyJhbGciOiJSUzI1NiIs...\",\n    \"Accept\": \"application/json\"\n}\nresp = requests.get(url, headers=headers, verify=\"/etc/ssl/certs/corp-ca.pem\", timeout=10)\nresp.raise_for_status()\n```\n\n#### Synchronous vs. Asynchronous APIs, Pagination & Webhooks\n- **Synchronous APIs:** The client sends an HTTP request and blocks until the server finishes processing and returns `200 OK` (or `201 Created`). Ideal for fast read queries.\n- **Asynchronous APIs:** For long-running network operations (OSPF/template push, image upgrade), the server immediately returns **`202 Accepted`** with a `taskId` URL so the client does not time out, allowing the client to poll for completion.\n- **Webhooks (Event-Driven Push):** Instead of polling an API every 30 seconds, the client registers an HTTPS callback URL; when a link flaps or a rogue AP appears, the controller pushes an HTTP `POST` notification to the listener.\n- **Pagination:** Large inventory endpoints cap responses (e.g., 500 devices per page) and accept `?limit=500&offset=501` query parameters so scripts iterate page by page without exhausting controller memory.",
+        "exam_traps": [
+          "Thinking Base64 in HTTP Basic Authentication (`Authorization: Basic ...`) is encryption: Base64 is a reversible encoding, NOT encryption—Basic Auth without HTTPS/TLS exposes passwords in cleartext.",
+          "Confusing Northbound and Southbound APIs: Northbound APIs connect applications/scripts *up* to an SDN controller; Southbound APIs connect the controller *down* to network devices (NETCONF, RESTCONF, OpenFlow, SNMP).",
+          "Mixing up `PUT` and `PATCH`: `PUT` is a full replacement of the resource (and is idempotent), whereas `PATCH` applies a partial update to specific fields.",
+          "Putting API keys or tokens in URL query parameters (`?api_key=123`): Query strings are logged in web server access logs, proxies, and browser histories; always transmit credentials in HTTP headers.",
+          "Assuming `POST` is idempotent: `POST` is NOT idempotent—sending the same `POST` twice can create two duplicate objects or fail on the second attempt."
+        ],
+        "key_takeaways": [
+          "APIs replace fragile CLI screen-scraping with structured JSON/XML payloads, explicit HTTP status codes, and programmatic error handling.",
+          "Northbound APIs sit between applications and the SDN controller; Southbound APIs sit between the controller and network devices.",
+          "RESTful APIs are stateless and map CRUD operations to HTTP verbs: `POST` (Create), `GET` (Read), `PUT` (Full Replace), `PATCH` (Partial Update), and `DELETE` (Delete).",
+          "Postman streamlines API testing using Collections, Environment variables (`{{token}}`), Pre-request/Test scripts, and Python code generation.",
+          "REST API Security (ENCOR v1.2 Domain 5.3) requires HTTPS/TLS 1.2+, token/OAuth 2.0/mTLS authentication (never cleartext Basic Auth), RBAC least privilege, input validation, and rate limiting (`429 Too Many Requests`)."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "28.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which two statements describe characteristics of the command line interface (CLI)? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Commands can be scripted.",
+            "B": "The interface protects against misconfigurations.",
+            "C": "Commands cannot be encrypted.",
+            "D": "Commands are well known and documented.",
+            "E": "The command-line interface supports a small number of commands."
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "The traditional CLI is widely documented with extensive vendor syntax help and can be scripted (for example, via Expect/Paramiko/Netmiko), making it familiar for interactive tasks despite poor large-scale automation reliability.",
+          "why_others_fail": {
+            "B": "The CLI does not inherently protect against human typos or partial/inconsistent multi-device misconfigurations (there is no structured schema validation or transactional multi-device rollback).",
+            "C": "CLI sessions can easily be encrypted in transit using SSHv2 rather than Telnet.",
+            "E": "Enterprise network OS CLIs contain thousands of commands and sub-modes, not a small command set."
+          }
+        },
+        {
+          "id": "28.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is a characteristic of a RESTful API?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It is a southbound API.",
+            "B": "It uses HTTP methods to gather and manipulate data.",
+            "C": "It facilitates the configuration changes from a network controller to end devices.",
+            "D": "It supports a secure data transmission between a remote user and an enterprise network."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "RESTful APIs operate over standard HTTP/HTTPS methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) mapped to CRUD operations to retrieve and manipulate structured resources consistently.",
+          "why_others_fail": {
+            "A": "Controller REST APIs exposed to external scripts and applications are Northbound APIs (NBI), not Southbound APIs.",
+            "C": "Configuring end network devices from a controller is performed by Southbound protocols such as NETCONF, RESTCONF, OpenFlow, or OMP.",
+            "D": "Secure remote-user enterprise tunneling is provided by VPN technologies (IPsec/TLS AnyConnect), not REST APIs."
+          }
+        },
+        {
+          "id": "28.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "Which type of API is used to communicate from a network controller to its management software in network automation applications?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "lower layer",
+            "B": "upper layer",
+            "C": "northbound",
+            "D": "southbound"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Northbound APIs sit at the upper interface of an SDN controller (such as Catalyst Center or SD-WAN Manager), enabling external automation scripts, ITSM platforms, and management applications to query or program the controller.",
+          "why_others_fail": {
+            "A": "`lower layer` is a generic OSI phrase, not the SDN architectural API direction.",
+            "B": "`upper layer` is not the standard SDN term—controller-to-application interfaces are termed Northbound.",
+            "D": "Southbound APIs communicate *downward* from the controller to individual network devices (switches, routers, APs)."
+          }
+        },
+        {
+          "id": "28.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "Which RESTFul operation corresponds to the HTTP GET method?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "read",
+            "B": "update",
+            "C": "patch",
+            "D": "post"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In RESTful CRUD-to-HTTP mapping, HTTP `GET` corresponds to the **Read** operation, retrieving a resource representation without modifying server state.",
+          "why_others_fail": {
+            "B": "`Update` corresponds to HTTP `PUT` (full replace) or `PATCH` (partial modify), not `GET`.",
+            "C": "`PATCH` is an HTTP verb itself (used for partial updates), not the CRUD name corresponding to `GET`.",
+            "D": "`POST` is an HTTP verb itself (mapped to Create), not the CRUD operation corresponding to `GET`."
+          }
+        },
+        {
+          "id": "28.1-q05",
+          "source": "encor_v8_dikta",
+          "question": "What does CRUD stand for?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "CREATE, RESTORE, UPDATE, DELETE",
+            "B": "CREATE, READ, UPDATE, DELETE",
+            "C": "CREATE, RETRIEVE, UPDATE, DELETE",
+            "D": "CREATE, RECEIVE, UPLOAD, DOWNLOAD",
+            "E": "CREATE, RECEIVE, UPLOAD, DELETE"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "CRUD stands for the four fundamental persistent storage/API lifecycle operations: **Create** (`POST`), **Read** (`GET`), **Update** (`PUT`/`PATCH`), and **Delete** (`DELETE`).",
+          "why_others_fail": {
+            "A": "`RESTORE` is not part of CRUD; the `R` stands for `READ`.",
+            "C": "`RETRIEVE` is sometimes used informally, but the canonical CRUD acronym uses `READ`.",
+            "D": "`RECEIVE`, `UPLOAD`, and `DOWNLOAD` are file-transfer terms, not the CRUD database/API model.",
+            "E": "`RECEIVE` and `UPLOAD` are not part of CRUD (`READ` and `UPDATE`)."
+          }
+        },
+        {
+          "id": "28.1-q06",
+          "source": "encor_v8_dikta",
+          "question": "Why is using the command-line interface (CLI) to configure a large number of devices considered difficult to scale? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The CLI is prone to human error and misconfiguration.",
+            "B": "The CLI is quick and efficient for configuring many devices simultaneously.",
+            "C": "Telnet access to the CLI is best practice.",
+            "D": "The command line is used on a device-by-device basis.",
+            "E": "Using APIs is considered a legacy method of configuration."
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "CLI configuration operates on one device at a time (lacking centralized transaction control) and relies on manual typing or fragile text scripts, making large deployments slow and prone to human error and configuration drift.",
+          "why_others_fail": {
+            "B": "Configuring many devices simultaneously via interactive CLI is slow and unscalable compared to APIs or Ansible.",
+            "C": "Telnet sends credentials and configs in plaintext and is an insecure legacy practice—never best practice.",
+            "E": "Structured APIs are the modern programmable replacement for legacy manual CLI screen-scraping, not the other way around."
+          }
+        },
+        {
+          "id": "28.1-q07",
+          "source": "encor_v1_2_generated",
+          "question": "[ENCOR v1.2 Domain 5.3] A developer writes a Python script calling a controller REST API using `Authorization: Basic dXNlcjpwYXNz` over `http://` (unencrypted port 80) and sets `verify=False` when testing `https://`. Which two security risks does this introduce? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Base64 in HTTP Basic Auth is trivially reversible encoding—not encryption—exposing credentials in cleartext over `http://`.",
+            "B": "Setting `verify=False` disables TLS server certificate validation, exposing the HTTPS session to Man-in-the-Middle (MitM) interception.",
+            "C": "HTTP Basic Auth automatically locks the REST API server into stateful SSH sessions.",
+            "D": "Disabling TLS verification causes REST APIs to convert JSON payloads into unauthenticated XML.",
+            "E": "HTTP Basic Auth requires OAuth 2.0 `refresh_token` rotation on every TCP packet."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Under ENCOR v1.2 Domain 5.3 (REST API Security), HTTP Basic Authentication uses Base64 encoding (not encryption), so sending it over plain HTTP leaks the username and password in cleartext. Furthermore, leaving `verify=False` in Python `requests` skips X.509 certificate verification, allowing an attacker to spoof the API endpoint in a MitM attack.",
+          "why_others_fail": {
+            "C": "REST over HTTP/HTTPS remains stateless and has no connection to SSH sessions.",
+            "D": "`verify=False` affects TLS certificate trust only; it does not alter JSON/XML payload serialization.",
+            "E": "HTTP Basic Auth sends encoded static credentials (`username:password`) and does not involve OAuth 2.0 refresh tokens."
+          }
+        },
+        {
+          "id": "28.1-q08",
+          "source": "encor_v1_2_generated",
+          "question": "[ENCOR v1.2 Domain 5.3] Which REST API security mechanism enables a third-party monitoring portal to obtain scoped, short-lived `access_token` credentials without ever receiving or storing the user's primary password?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "OAuth 2.0",
+            "B": "HTTP Basic Authentication",
+            "C": "Cleartext API keys committed to a shared Git repository",
+            "D": "Telnet screen-scraping"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "OAuth 2.0 is an industry-standard delegated authorization framework that issues time-limited, permission-scoped `access_token` (and optional `refresh_token`) credentials so external applications never handle the resource owner's raw password.",
+          "why_others_fail": {
+            "B": "HTTP Basic Auth requires transmitting the user's actual username and password (Base64-encoded) on requests.",
+            "C": "Hardcoding static API keys in Git repositories is a critical credential-exposure vulnerability, not a delegated token framework.",
+            "D": "Telnet screen-scraping is an unencrypted legacy CLI approach, not a REST API security framework."
+          }
+        },
+        {
+          "id": "28.1-q09",
+          "source": "encor_v1_2_generated",
+          "question": "[ENCOR v1.2 Domain 5.3] An enterprise exposes an internal REST API to read-only health dashboards, CI/CD pipelines, and network engineers. Which three REST API security best practices align with ENCOR v1.2 Domain 5.3? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Enforce Role-Based Access Control (RBAC) so monitoring dashboards receive read-only roles rather than admin privileges.",
+            "B": "Apply API rate limiting/throttling (returning `429 Too Many Requests`) and strict input validation/sanitization.",
+            "C": "Store API keys and tokens in environment variables or a secrets vault with periodic rotation, never hardcoded in source code.",
+            "D": "Grant every API service account `SUPER-ADMIN` access and rely on URI obscurity for protection.",
+            "E": "Share one permanent, non-expiring Bearer token across all teams so scripts never have to re-authenticate."
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "ENCOR v1.2 REST API Security mandates least-privilege RBAC, API rate limiting + input validation (preventing DoS and injection attacks), and secure secret management (vaults/environment variables + rotation instead of hardcoded credentials).",
+          "why_others_fail": {
+            "D": "Security by obscurity and over-privileged admin accounts violate least-privilege RBAC and amplify blast radius if a key leaks.",
+            "E": "Shared, non-expiring tokens break per-client accountability/auditing and remain permanently valid if compromised."
+          }
+        },
+        {
+          "id": "28.1-q10",
+          "source": "encor_v1_2_generated",
+          "question": "[ENCOR v1.2 Domain 5.3 & 6.5] Due to a transient network timeout, an automation script retries the exact same API call twice. Which HTTP verb is NOT idempotent and could therefore create duplicate resources on the controller if retried blindly?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "POST",
+            "B": "GET",
+            "C": "PUT",
+            "D": "DELETE"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`POST` maps to Create and is NOT idempotent—sending the exact same `POST` payload multiple times can instantiate duplicate objects or trigger duplicate workflows. By contrast, `GET`, `PUT` (full resource replacement at a target URI), and `DELETE` are idempotent.",
+          "why_others_fail": {
+            "B": "`GET` is both safe and idempotent; repeating a `GET` reads state without modifying the server.",
+            "C": "`PUT` replaces the entire resource at a specific URI, so repeating an identical `PUT` leaves the resource in the same final state.",
+            "D": "`DELETE` removes the target resource; repeating `DELETE` on an already deleted URI leaves the same absent state."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "28.2",
+      "title": "Data Formats: XML & JSON",
+      "page_range": {
+        "book": "860-861",
+        "pdf": "913-914"
+      },
+      "exam_domain": "6.2 Construct valid JSON-encoded files",
+      "practical_applicable": false,
+      "topics_covered": [
+        "XML Tree/Tag Structure vs. JSON Key-Value Objects & Arrays",
+        "Valid JSON Syntax Rules & Common Formatting Pitfalls"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Formal Shipping Manifest Forms vs. Compact Sticky-Note Filing Cards",
+          "story": "Data serialization formats are simply standardized ways for two computers to pack structured information into a text message so neither side misreads it. XML is like an ultra-formal customs shipping manifest: every single field must be wrapped inside an explicit opening and closing label (`<vlan_id>10</vlan_id>`), inside a strict single outer folder (`<root>`), complete with optional stamped attributes—extremely thorough and required by formal protocols like NETCONF, yet verbose and repetitive.\n\nJSON is like a sleek, standardized filing card used by modern couriers: instead of repeating every label twice at the start and end, it uses clean curly braces `{}` for labeled folders (`\"vlan_id\": 10`) and square brackets `[]` for ordered lists (`[10, 20, 30]`). It is compact, instantly readable by both humans and JavaScript/Python parsers, and enforces strict punctuation rules—where one stray trailing comma or single quote invalidates the entire card."
+        },
+        "what_it_is": "XML and JSON are text-based data serialization formats used to exchange structured configuration and operational state over network APIs. While XML underpins NETCONF and legacy SOAP services, JSON dominates REST and RESTCONF APIs—requiring exact mastery of valid JSON data types, object/array nesting, and syntax pitfalls for ENCOR 6.2.",
+        "diagram_mermaid": "flowchart TD\n    subgraph XML_TREE[\"XML Hierarchy (NETCONF Encoding)\"]\n        X_ROOT[\"Single Root Element: device\"] --> X_HOST[\"Opening/Closing Tags: hostname CORE-SW1\"]\n        X_ROOT --> X_VLANS[\"Nested Parent Element: vlans\"]\n        X_VLANS --> X_V1[\"Child Element: vlan id 10 (Text unless XSD)\"]\n    end\n    subgraph JSON_TREE[\"JSON Hierarchy (REST & RESTCONF Encoding)\"]\n        J_ROOT[\"Root Object or Array\"] --> J_KV[\"Double-Quoted Key: String / Number / true-false / null\"]\n        J_ROOT --> J_ARR[\"Ordered Array: vlans\"]\n        J_ARR --> J_OBJ[\"Nested Object: id=10, active=true (No Trailing Comma)\"]\n    end",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Why Structured Data Formats Matter\nWhen network controllers, RESTCONF endpoints, and automation tools exchange state, both sides must agree on a deterministic serialization format. Cisco ENCOR focuses on two primary data formats—**XML** and **JSON** (alongside YAML, covered in Chapter 29 for Ansible playbooks).\n\n---\n\n### XML (eXtensible Markup Language)\n**XML** is a hierarchical, tag-based markup language standardized by the W3C. It is the mandatory encoding format for **NETCONF** and legacy SOAP APIs, and is also optionally supported by **RESTCONF**.\n\n#### XML Anatomy and Rules\n1. **XML Prolog (Declaration):** Optional first line specifying version and encoding: `<?xml version=\"1.0\" encoding=\"UTF-8\"?>`.\n2. **Single Root Element:** Every well-formed XML document must have **exactly one** root tag enclosing all child elements.\n3. **Matched, Case-Sensitive Tags:** Every `<tag>` must have a matching `</tag>` (or self-closing `<tag/>`), and `<Interface>` differs from `<interface>`.\n4. **Attributes vs. Elements:** Metadata can live inside opening tags (`<interface enabled=\"true\">`) or as child elements (`<enabled>true</enabled>`).\n5. **Namespaces (`xmlns`):** Prevent naming collisions between YANG modules (e.g., `<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">`).\n6. **Comments:** Enclosed in `<!-- comment text -->`.\n\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n  <!-- Management Interface -->\n  <interface>\n    <name>GigabitEthernet1</name>\n    <description>Uplink to Core</description>\n    <enabled>true</enabled>\n    <ipv4 xmlns=\"urn:ietf:params:xml:ns:yang:ietf-ip\">\n      <address>\n        <ip>10.10.1.1</ip>\n        <netmask>255.255.255.0</netmask>\n      </address>\n    </ipv4>\n  </interface>\n</interfaces>\n```\n\n---\n\n### JSON (JavaScript Object Notation)\n**JSON** (RFC 8259) is a lightweight, human-readable key-value data interchange format derived from JavaScript object syntax. It is the default encoding for **REST APIs** (Catalyst Center, SD-WAN Manager, Meraki) and **RESTCONF** (`application/yang-data+json`).\n\n#### JSON Data Types and Syntax Rules\nJSON supports exactly **six** data types:\n1. **String:** Must use **double quotes** (`\"GigabitEthernet1\"`). Single quotes (`'...'`) are **invalid** JSON!\n2. **Number:** Integer or floating-point without quotes (`443`, `99.5`, `-10`).\n3. **Boolean:** Lowercase `true` or `false` without quotes (unlike Python's capitalized `True`/`False`).\n4. **Null:** Lowercase `null` without quotes (unlike Python's `None`).\n5. **Object (`{ ... }`):** Unordered collection of `\"key\": value` pairs separated by commas; keys **must** be double-quoted strings.\n6. **Array (`[ ... ]`):** Ordered list of values (strings, numbers, objects, or nested arrays) enclosed in square brackets.\n\n#### Common JSON Formatting Pitfalls (Exam Favorites!)\n- **Trailing commas are forbidden:** `{\"a\": 1, \"b\": 2,}` is **invalid** JSON!\n- **Single quotes are forbidden:** `{'name': 'Gi1'}` is **invalid** JSON!\n- **Comments are forbidden:** JSON has **no** `//` or `#` or `/* */` comment syntax.\n- **Unquoted keys are forbidden:** `{name: \"Gi1\"}` is **invalid** JSON.\n\n```json\n{\n  \"ietf-interfaces:interface\": [\n    {\n      \"name\": \"GigabitEthernet1\",\n      \"description\": \"Uplink to Core\",\n      \"enabled\": true,\n      \"mtu\": 1500,\n      \"ietf-ip:ipv4\": {\n        \"address\": [\n          {\n            \"ip\": \"10.10.1.1\",\n            \"netmask\": \"255.255.255.0\"\n          }\n        ]\n      }\n    }\n  ]\n}\n```\n\n---\n\n### XML vs. JSON Comparison & Python Parsing\n| Feature | XML | JSON |\n|---|---|---|\n| **Syntax Style** | Verbose opening/closing tags (`<k>v</k>`) | Compact key-value braces (`{\"k\": \"v\"}`) |\n| **Payload Size** | Larger (repeated tag names) | Smaller and faster to parse |\n| **Comments Supported?** | **Yes** (`<!-- ... -->`) | **No** |\n| **Namespaces / Schemas** | Native (`xmlns`, XSD, XPath) | Not native (YANG-JSON uses `<module>:<node>` prefix) |\n| **Native Arrays** | No explicit array type (repeated sibling tags) | Explicit `[ ... ]` array type |\n| **Primary Cisco Protocols** | **NETCONF**, SOAP, optional RESTCONF | **REST APIs** (Catalyst Center, vManage), **RESTCONF** |\n\nIn Python, the built-in `json` module converts JSON strings into native Python `dict` and `list` objects (`json.loads()` / `response.json()`) and serializes Python dicts back into JSON strings (`json.dumps()`). Notice how Python `True`/`False`/`None` automatically translate to JSON `true`/`false`/`null`:\n\n```python\nimport json\n\nraw_json = '{\"name\": \"Gi1\", \"enabled\": true, \"vlan\": null}'\ndata = json.loads(raw_json)        # Python dict: {'name': 'Gi1', 'enabled': True, 'vlan': None}\nprint(data[\"name\"], data[\"enabled\"])\n\nback_to_json = json.dumps(data, indent=2)\n```\n\nFor XML in Python, engineers use `xml.etree.ElementTree` (built-in) or the third-party `xmltodict` library to map XML trees into Python dictionaries.\n\n---\n\n### Well-Formed vs. Valid XML, XPath, and XML Parsing in Python\nUnderstanding the distinction between **well-formed** and **valid** XML is a frequent exam topic:\n- **Well-Formed XML:** Obeys all basic XML syntax rules (single root element, properly nested and closed tags, quoted attribute values, case-sensitive tag names). Any XML parser rejects non-well-formed XML immediately.\n- **Valid XML:** Is well-formed **and** conforms to a formal schema—such as an **XSD (XML Schema Definition)**, **DTD**, or **YANG** model—that enforces allowed element names, data types (`uint16`, `ipv4-address`), and min/max occurrences.\n\n#### XPath Navigation\n**XPath (XML Path Language)** selects specific nodes from an XML hierarchy using slash-separated paths, similar to filesystem paths. Both **NETCONF** (`<filter type=\"xpath\" select=\"...\"/>`) and **YANG** (`must`, `when` constraints) rely on XPath:\n- `/interfaces/interface/name`: Selects all `<name>` elements under `<interface>`.\n- `/interfaces/interface[name='GigabitEthernet1']/enabled`: Uses a predicate (`[...]`) to select the `<enabled>` leaf specifically for `GigabitEthernet1`.\n\n```python\nimport xml.etree.ElementTree as ET\nimport xmltodict\n\nxml_payload = '''<?xml version=\"1.0\"?>\n<interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\">\n  <interface>\n    <name>GigabitEthernet1</name>\n    <enabled>true</enabled>\n  </interface>\n</interfaces>'''\n\n# Approach 1: xmltodict (converts XML tree to Python OrderedDict/dict)\nparsed = xmltodict.parse(xml_payload)\nintf_name = parsed[\"interfaces\"][\"interface\"][\"name\"]\nprint(\"xmltodict:\", intf_name)\n\n# Approach 2: Built-in ElementTree (namespace-aware)\nroot = ET.fromstring(xml_payload)\nns = {\"if\": \"urn:ietf:params:xml:ns:yang:ietf-interfaces\"}\nfor intf in root.findall(\"if:interface\", ns):\n    print(\"ElementTree:\", intf.find(\"if:name\", ns).text)\n```\n\n#### JSON Schema & Relationship to YAML\nJust as XSD validates XML, **JSON Schema** validates JSON payloads (checking required keys, types, and regex patterns). Additionally, **YAML** (used by Ansible) is a **strict superset of JSON**—meaning any valid JSON document is also valid YAML, though YAML uses indentation instead of braces and supports `#` comments.\n\n#### Quick JSON Debugging Checklist\nWhen a REST API returns **`400 Bad Request`** on your JSON payload, check these four items first:\n1. Are all keys and string values wrapped in **double quotes (`\"`)** rather than single quotes (`'`)?\n2. Is there a **trailing comma** after the last element of an object `{...}` or array `[...]`?\n3. Are booleans and nulls written in **lowercase** (`true`, `false`, `null`)?\n4. Did you accidentally leave `#` or `//` **comments** inside the JSON body?",
+        "exam_traps": [
+          "Accepting single quotes (`'key': 'value'`) or trailing commas (`{\"a\": 1,}`) as valid JSON: Both are strict syntax errors in RFC 8259 JSON.",
+          "Confusing Python booleans/null (`True`, `False`, `None`) with JSON (`true`, `false`, `null`): JSON requires lowercase `true`, `false`, and `null` without quotes.",
+          "Thinking JSON supports `#` or `//` comments: Unlike YAML, Python, or XML (`<!-- -->`), standard JSON does NOT allow comments.",
+          "Forgetting that XML documents must have exactly ONE root element and case-sensitive matching opening/closing tags.",
+          "Confusing `json.loads()` vs `json.dumps()`: `loads` (load string) parses a JSON string into a Python dict/list; `dumps` (dump string) serializes a Python dict/list into a JSON string."
+        ],
+        "key_takeaways": [
+          "XML uses nested, case-sensitive `<tag>value</tag>` elements with a single root element, optional attributes, namespaces (`xmlns`), and `<!-- -->` comments; it is mandatory for NETCONF.",
+          "JSON uses lightweight `{}` objects and `[]` arrays with 6 data types: string, number, boolean (`true`/`false`), `null`, object, and array.",
+          "Valid JSON requires double-quoted keys and strings, no trailing commas, and no comments.",
+          "JSON maps directly to Python `dict` and `list` structures via `json.loads()` / `response.json()` and `json.dumps()`.",
+          "RESTCONF supports both JSON (`application/yang-data+json`) and XML (`application/yang-data+xml`), whereas Catalyst Center and SD-WAN Manager REST APIs use JSON."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "28.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which characters are used to enclose a JSON key?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "quotation marks",
+            "B": "commas",
+            "C": "square brackets",
+            "D": "colons"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "RFC 8259 JSON syntax strictly mandates that every object key (and string value) be enclosed in double quotation marks (`\"key\"`).",
+          "why_others_fail": {
+            "B": "Commas (`,`) separate consecutive key-value pairs or array items; they do not enclose a key.",
+            "C": "Square brackets (`[]`) denote ordered JSON arrays/lists, not object keys.",
+            "D": "A colon (`:`) separates a key from its corresponding value."
+          }
+        },
+        {
+          "id": "28.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which character is used to separate JSON key/value pairs?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "(comma) ,",
+            "B": "(semi colon) ;",
+            "C": "(dash) -",
+            "D": "(forward slash) /"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In JSON objects (`{\"a\": 1, \"b\": 2}`), a comma (`,`) separates each key/value pair from the next (with no trailing comma permitted after the last pair).",
+          "why_others_fail": {
+            "B": "Semicolons (`;`) are invalid as separators in JSON syntax.",
+            "C": "Hyphens/dashes (`-`) indicate list items in YAML (or negative numbers), not JSON pair separators.",
+            "D": "Forward slashes (`/`) are not JSON delimiters (nor are `//` comments permitted in standard JSON)."
+          }
+        },
+        {
+          "id": "28.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "What is a difference between the XML and HTML data formats?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "XML formats data in hexadecimal whereas HTML formats data in binary.",
+            "B": "XML uses a self-descriptive data structure but HTML uses a standard document structure.",
+            "C": "XML requires indentation for each key/value pair whereas HTML does not require indentation.",
+            "D": "XML encloses data within a pair of tags whereas HTML uses a pair of quotation marks to enclose data."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "XML uses arbitrary, self-descriptive nested tags (such as `<hostname>R1</hostname>`) tailored to carry structured application data, whereas HTML uses a fixed set of predefined presentation tags (`<html>`, `<body>`, `<p>`) for rendering web documents.",
+          "why_others_fail": {
+            "A": "Both XML and HTML are human-readable UTF-8/ASCII text formats, not hexadecimal or binary encodings.",
+            "C": "Whitespace/indentation is optional formatting in both XML and HTML (indentation is syntactically significant in YAML/Python, not XML).",
+            "D": "Both XML and HTML enclose elements in angle-bracket tags (`<tag>...</tag>`), whereas JSON uses quotation marks for keys/strings."
+          }
+        },
+        {
+          "id": "28.2-q04",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is in JSON data format?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "{\n  \"user\": \"root\",\n  \"father\": \"Jason\",\n  \"mother\": \"Jamie\",\n  \"friend\": \"Luke\"\n}",
+            "B": "<users>\n  <user><name>root</name></user>\n  <user><name>Jason</name></user>\n  <user><name>Jamie</name></user>\n  <user><name>Luke</name></user>\n</users>",
+            "C": "root\nJason\nJamie\nLuke",
+            "D": "[users[root|Jason|Jamie|Luke]]"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Option A is valid JSON: it is enclosed in curly braces `{}` containing double-quoted keys (`\"user\"`, `\"father\"`, `\"mother\"`, `\"friend\"`), colons, double-quoted string values, comma-separated pairs, and no trailing comma.",
+          "why_others_fail": {
+            "B": "Option B uses opening and closing angle-bracket tags (`<users>`, `<user>`, `<name>`), which is **XML** format, not JSON.",
+            "C": "Option C is an unstructured plain-text list with no braces, keys, colons, or quotes.",
+            "D": "Option D uses non-standard custom pipe-delimited bracket notation (`[users[...]]`), which is invalid JSON."
+          }
+        },
+        {
+          "id": "28.2-q05",
+          "source": "encor_v1_2_generated",
+          "question": "A network engineer attempts to send the JSON payload below in a REST API `POST` body, and the server rejects it with `400 Bad Request`. Which three syntax errors violate RFC 8259 JSON rules? (Choose three.)\n\n`{\n  'vlan': 10,\n  \"active\": True,\n  \"gateway\": \"10.10.10.1\",\n}`",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Single quotes around `'vlan'` (JSON keys and strings require double quotes `\"`)",
+            "B": "Capitalized `True` (JSON booleans must be lowercase `true` or `false`)",
+            "C": "Trailing comma after `\"10.10.10.1\"` before the closing brace `}`",
+            "D": "Unquoted integer `10` (JSON numbers must always be enclosed in quotes)",
+            "E": "Using curly braces `{}` at the root instead of square brackets `[]`"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C"
+          ],
+          "why_correct": "Valid JSON strictly enforces double quotes (`\"`) for all keys and string values, lowercase booleans (`true`/`false`) and `null`, and forbids trailing commas after the final key-value pair or array element.",
+          "why_others_fail": {
+            "D": "JSON numbers (`10`, `443`, `99.5`) are written unquoted; enclosing `10` in quotes turns it into a string.",
+            "E": "A JSON document root may validly be either a JSON object `{...}` or a JSON array `[...]`."
+          }
+        },
+        {
+          "id": "28.2-q06",
+          "source": "encor_v1_2_generated",
+          "question": "Which JSON snippet is 100% syntactically valid according to ENCOR Domain 6.2?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "{\"interface\": \"Gi0/1\", \"mtu\": 1500, \"up\": true, \"desc\": null, \"vlans\": [10, 20]}",
+            "B": "{\"interface\": \"Gi0/1\", \"mtu\": 01500, \"up\": true, \"desc\": None}",
+            "C": "{\"interface\": \"Gi0/1\", /* uplink */ \"mtu\": 1500, \"vlans\": [10, 20,]}",
+            "D": "{'interface': 'Gi0/1', 'mtu': 1500, 'up': True}"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Option A correctly uses double quotes for all keys and strings, an unquoted valid integer (`1500`), lowercase `true` and `null`, a valid integer array `[10, 20]`, and no trailing commas or comments.",
+          "why_others_fail": {
+            "B": "Option B contains an invalid leading zero on an unquoted number (`01500`) and Python's capitalized `None` instead of JSON `null`.",
+            "C": "Option C includes a C-style comment (`/* uplink */`), which is forbidden in JSON, plus a trailing comma in `[10, 20,]`.",
+            "D": "Option D uses single quotes (`'`) instead of double quotes (`\"`) and Python's capitalized `True`."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "28.3",
+      "title": "Cisco Catalyst Center (DNA) & SD-WAN Manager APIs",
+      "page_range": {
+        "book": "862-869",
+        "pdf": "915-922"
+      },
+      "exam_domain": "6.4 APIs for Catalyst Center & SD-WAN Manager, 6.5 Response Codes",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Cisco Catalyst Center (DNA Center) Intent APIs & Token Auth Flow",
+        "Cisco SD-WAN Manager (vManage) APIs & JSESSIONID/X-XSRF-TOKEN Auth",
+        "HTTP Response Codes (2xx, 3xx, 4xx, 5xx) & Payload Interpretation"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Hotel Keycard Check-In & Twin-Stamp Passport Desk",
+          "story": "Interacting with Cisco's enterprise controllers via REST API works like checking into two different secure buildings. At Cisco Catalyst Center (the campus hotel), you first walk up to the front desk once with your username and password (`POST /dna/system/api/v1/auth/token`) and receive a magnetized room keycard (`X-Auth-Token`) valid for one hour. For every subsequent trip to the pool or gym (`GET /dna/intent/api/v1/network-device`), you simply swipe that `X-Auth-Token` keycard instead of repeating your password.\n\nAt Cisco SD-WAN Manager / vManage (a diplomatic compound), security adds an anti-forgery twin-stamp step: first you log in (`POST /j_security_check`) to obtain a session wristband (`JSESSIONID` cookie), and then you visit a second window (`GET /dataservice/client/token`) to obtain a matching anti-CSRF stamp (`X-XSRF-TOKEN`). On every write request (`POST`/`PUT`/`DELETE`), you must present BOTH the wristband and the matching stamp—and the receptionist replies with a standard 3-digit status ticket (`200 OK`, `202 Accepted`, `401 Unauthorized`, `404 Not Found`) telling your script whether the request succeeded immediately, is queued in the background, or failed."
+        },
+        "what_it_is": "Cisco Catalyst Center (formerly DNA Center) and Cisco SD-WAN Manager (formerly vManage) expose comprehensive Northbound REST APIs for programmatic inventory, provisioning, and assurance. ENCOR 6.4 and 6.5 test each controller's distinct authentication handshake, API categories, asynchronous task execution, and standard HTTP response status codes.",
+        "diagram_mermaid": "sequenceDiagram\n    participant Client as Python / Postman\n    participant DNAC as Catalyst Center Controller\n    participant vManage as SD-WAN Manager Controller\n    Note over Client,DNAC: Catalyst Center Token Auth + Async Task Flow\n    Client->>DNAC: POST /dna/system/api/v1/auth/token with Basic Auth\n    DNAC-->>Client: 200 OK with X-Auth-Token valid 1 hour\n    Client->>DNAC: GET /dna/intent/api/v1/network-device with X-Auth-Token\n    DNAC-->>Client: 200 OK JSON Device Inventory\n    Client->>DNAC: POST Provisioning Intent with X-Auth-Token\n    DNAC-->>Client: 202 Accepted with taskId\n    Client->>DNAC: GET /dna/intent/api/v1/task/taskId\n    DNAC-->>Client: 200 OK Task Complete\n    Note over Client,vManage: SD-WAN Manager Session Cookie + CSRF Token Flow\n    Client->>vManage: POST /j_security_check with form credentials\n    vManage-->>Client: 200 OK Set-Cookie JSESSIONID\n    Client->>vManage: GET /dataservice/client/token with JSESSIONID\n    vManage-->>Client: 200 OK X-XSRF-TOKEN string\n    Client->>vManage: POST/PUT /dataservice/... with JSESSIONID + X-XSRF-TOKEN\n    vManage-->>Client: 200 OK or 401/403 on missing auth/CSRF",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Cisco Catalyst Center (DNA Center) APIs\n**Cisco Catalyst Center** (formerly Cisco DNA Center) exposes a rich set of **Northbound REST APIs** over HTTPS (`443`) using JSON payloads. Its API catalog is grouped into three families:\n- **Intent APIs:** High-level business-intent endpoints for inventory, site hierarchy, PnP/ZTP onboarding, Assurance health, and template provisioning (`/dna/intent/api/v1/...`).\n- **Integration APIs (Multivendor / ITSM):** Connect Catalyst Center to ServiceNow, InfoBlox IPAM, or third-party systems.\n- **Event & Notification APIs (Webhooks):** Push real-time assurance alerts and workflow events to external listeners.\n\n#### Catalyst Center Authentication Flow (`X-Auth-Token`)\nCatalyst Center uses a **two-step token authentication** model:\n1. Send a **`POST`** to `/dna/system/api/v1/auth/token` using **HTTP Basic Authentication** (`username:password` Base64-encoded in the `Authorization` header).\n2. Catalyst Center returns a JSON object `{\"Token\": \"eyJ...\"}` (JWT) valid for **1 hour**.\n3. Pass that token in the **`X-Auth-Token`** HTTP header on all subsequent Intent API calls.\n\n```python\nimport requests\n\nbase = \"https://dnac.corp.local\"\n# Step 1: Obtain X-Auth-Token\nauth_resp = requests.post(\n    f\"{base}/dna/system/api/v1/auth/token\",\n    auth=(\"admin\", \"C1sco12345\"),\n    verify=\"/etc/ssl/certs/corp-ca.pem\"\n)\ntoken = auth_resp.json()[\"Token\"]\n\n# Step 2: Query Network Devices\nheaders = {\"X-Auth-Token\": token, \"Accept\": \"application/json\"}\ndevices = requests.get(f\"{base}/dna/intent/api/v1/network-device\", headers=headers, verify=\"/etc/ssl/certs/corp-ca.pem\")\nprint(devices.status_code, len(devices.json()[\"response\"]))\n```\n\n#### Asynchronous Task Execution (`202 Accepted`)\nLong-running Catalyst Center operations (such as software image distribution or template deployment) do not block waiting for completion. Instead, the `POST` returns **`202 Accepted`** with a `taskId` and URL (`/dna/intent/api/v1/task/{taskId}`), which your script polls until `isError` or `endTime` is populated.\n\n---\n\n### Cisco SD-WAN Manager (vManage) APIs\n**Cisco SD-WAN Manager (vManage)** exposes REST APIs under `/dataservice/...` over HTTPS (`443` or `8443`). Unlike Catalyst Center's single `X-Auth-Token`, vManage uses **session-cookie + CSRF-token** authentication:\n1. **Authenticate (`POST /j_security_check`):** Submit form-encoded `j_username` and `j_password`. vManage sets a **`JSESSIONID`** session cookie.\n2. **Fetch CSRF Token (`GET /dataservice/client/token`):** Required in Cisco SD-WAN 19.2+ for any **mutating** request (`POST`, `PUT`, `DELETE`). Pass the returned token in the **`X-XSRF-TOKEN`** header alongside the `JSESSIONID` cookie.\n3. **Query or Modify (`/dataservice/...`):** For example, `GET /dataservice/device` lists all controllers and WAN Edge routers; `GET /dataservice/template/device` lists device templates.\n\n```python\nimport requests\n\nsession = requests.Session()  # Persists JSESSIONID cookie automatically\nbase = \"https://vmanage.corp.local\"\n\n# Step 1: Login via j_security_check (form data, NOT json=)\nlogin = session.post(\n    f\"{base}/j_security_check\",\n    data={\"j_username\": \"admin\", \"j_password\": \"C1sco12345\"},\n    verify=\"/etc/ssl/certs/corp-ca.pem\"\n)\n\n# Step 2: Retrieve X-XSRF-TOKEN for mutating requests\nxsrf = session.get(f\"{base}/dataservice/client/token\", verify=\"/etc/ssl/certs/corp-ca.pem\").text\nsession.headers.update({\"X-XSRF-TOKEN\": xsrf, \"Content-Type\": \"application/json\"})\n\n# Step 3: Query SD-WAN devices\ndevices = session.get(f\"{base}/dataservice/device\").json()[\"data\"]\n```\n\n| Controller | Auth Endpoint | Auth Credentials Format | Required Header / Cookie on Subsequent Calls |\n|---|---|---|---|\n| **Catalyst Center** | `POST /dna/system/api/v1/auth/token` | HTTP Basic Auth (`auth=(u, p)`) | **`X-Auth-Token: <JWT>`** (valid 1 hour) |\n| **SD-WAN Manager (vManage)** | `POST /j_security_check` + `GET /dataservice/client/token` | Form-encoded `j_username` & `j_password` | **`JSESSIONID` cookie** + **`X-XSRF-TOKEN` header** |\n\n---\n\n### HTTP Response Status Codes\nInterpreting HTTP status codes accurately is essential for both the ENCOR exam and API error handling:\n\n| Range | Code | Meaning | Typical Network API Cause |\n|---|---|---|---|\n| **2xx Success** | `200 OK` | Request succeeded | `GET` returned data, or synchronous `PUT`/`PATCH` succeeded |\n| | `201 Created` | Resource created | `POST` created a new site, user, or policy |\n| | `202 Accepted` | Async job queued | Catalyst Center accepted a long-running task (check `taskId`) |\n| | `204 No Content` | Succeeded, empty body | `DELETE` or `PUT` succeeded with no response payload |\n| **3xx Redirect** | `301` / `302` | Resource moved | HTTP-to-HTTPS redirect or moved API endpoint |\n| **4xx Client Error** | `400 Bad Request` | Malformed syntax | Invalid JSON, missing required field, bad IP format |\n| | `401 Unauthorized` | **Authentication failed** | Missing, invalid, or expired `X-Auth-Token` / `JSESSIONID` |\n| | `403 Forbidden` | **Authorization failed** | Valid credentials, but user's RBAC role lacks permission (or missing `X-XSRF-TOKEN`) |\n| | `404 Not Found` | Unknown URI/resource | Typo in endpoint path or nonexistent device UUID |\n| | `405 Method Not Allowed` | Wrong HTTP verb | Sending `POST` or `DELETE` to a read-only (`GET`) endpoint |\n| | `409 Conflict` | State conflict | Duplicate resource name or version mismatch |\n| | `429 Too Many Requests` | Rate limit exceeded | Script polling too aggressively; honor `Retry-After` header |\n| **5xx Server Error** | `500 Internal Server Error` | Unhandled server exception | Controller backend bug or service crash |\n| | `502` / `503` / `504` | Bad Gateway / Unavailable / Timeout | Controller restarting, overloaded, or backend microservice down |\n\n---\n\n### Key Catalyst Center & SD-WAN Manager Endpoints & Task Polling\nKnowing the high-level URI structure of both Cisco controllers helps you quickly identify which platform an exam exhibit targets:\n\n| Platform | Endpoint URI | Purpose |\n|---|---|---|\n| **Catalyst Center** | `GET /dna/intent/api/v1/network-device` | Retrieve inventory of managed switches, routers, and WLCs |\n| **Catalyst Center** | `GET /dna/intent/api/v1/site` | Retrieve physical site hierarchy (Area -> Building -> Floor) |\n| **Catalyst Center** | `GET /dna/intent/api/v1/client-health` | Retrieve wired/wireless client Assurance health scores |\n| **Catalyst Center** | `GET /dna/intent/api/v1/task/{taskId}` | Poll status of an asynchronous `202 Accepted` job |\n| **SD-WAN Manager** | `GET /dataservice/device` | List all vManage, vBond, vSmart, and WAN Edge devices |\n| **SD-WAN Manager** | `GET /dataservice/template/device` | List attached device templates |\n| **SD-WAN Manager** | `GET /dataservice/statistics/bfd` | Query real-time BFD tunnel/OMP path health |\n\n#### Polling an Asynchronous Catalyst Center Task in Python\n```python\nimport time, requests\n\ndef wait_for_dnac_task(base, token, task_id, timeout_sec=60):\n    headers = {\"X-Auth-Token\": token}\n    deadline = time.time() + timeout_sec\n    while time.time() < deadline:\n        resp = requests.get(f\"{base}/dna/intent/api/v1/task/{task_id}\", headers=headers, verify=True).json()[\"response\"]\n        if resp.get(\"isError\"):\n            raise RuntimeError(f\"Task failed: {resp.get('failureReason')}\")\n        if \"endTime\" in resp:\n            return resp\n        time.sleep(2)\n    raise TimeoutError(\"Catalyst Center task timed out\")\n```",
+        "exam_traps": [
+          "Confusing `401 Unauthorized` with `403 Forbidden`: `401` means *authentication* failed (bad/missing/expired token); `403` means *authentication succeeded*, but the user lacks *authorization* (RBAC permission) or omitted `X-XSRF-TOKEN`.",
+          "Sending JSON instead of form-encoded data to vManage `/j_security_check`: `j_security_check` requires `data={'j_username': ..., 'j_password': ...}` (form-urlencoded), NOT `json={...}`.",
+          "Forgetting `X-XSRF-TOKEN` on vManage `POST`/`PUT`/`DELETE` calls: Even with a valid `JSESSIONID` cookie, vManage rejects mutating calls without `X-XSRF-TOKEN` fetched from `/dataservice/client/token`.",
+          "Expecting `200 OK` from every Catalyst Center `POST`: Asynchronous tasks return `202 Accepted` with a `taskId` that must be polled at `/dna/intent/api/v1/task/{taskId}`.",
+          "Using `Authorization: Bearer` instead of `X-Auth-Token` on Catalyst Center Intent APIs: Catalyst Center expects the custom header `X-Auth-Token: <token>`."
+        ],
+        "key_takeaways": [
+          "Catalyst Center Intent APIs authenticate via `POST /dna/system/api/v1/auth/token` (Basic Auth) and pass the 1-hour JWT in the `X-Auth-Token` header.",
+          "Long-running Catalyst Center operations return `202 Accepted` with a `taskId` for asynchronous polling.",
+          "SD-WAN Manager (vManage) authenticates via `POST /j_security_check` (`JSESSIONID` cookie) and requires `GET /dataservice/client/token` (`X-XSRF-TOKEN`) for mutating API calls.",
+          "Know key HTTP status codes: `200` (OK), `201` (Created), `202` (Accepted), `204` (No Content), `400` (Bad Request), `401` (Unauthenticated), `403` (Forbidden), `404` (Not Found), `429` (Rate Limited), `500`/`503` (Server Error).",
+          "Use `requests.Session()` in Python to automatically persist cookies like `JSESSIONID` across multiple API calls."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "28.3-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which data format does the Cisco DNA Center controller expect from the REST API for incoming data?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "XML",
+            "B": "JSON",
+            "C": "HTML",
+            "D": "YAML"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco DNA Center (Catalyst Center) Northbound REST APIs expect and return structured payloads encoded in JSON (`Content-Type: application/json`).",
+          "why_others_fail": {
+            "A": "XML is used by NETCONF and legacy SOAP services, not Cisco Catalyst Center's Northbound REST API.",
+            "C": "HTML is a web browser presentation markup language, not a structured controller REST API payload format.",
+            "D": "YAML is commonly used for Ansible playbooks and human-authored config files, not Catalyst Center REST request bodies."
+          }
+        },
+        {
+          "id": "28.3-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which HTTP response status code indicates that the request to update the database is completed?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "200",
+            "B": "201",
+            "C": "400",
+            "D": "401",
+            "E": "403",
+            "F": "404"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "HTTP `201 Created` indicates that a REST API request succeeded and created/persisted a new resource or database record on the server.",
+          "why_others_fail": {
+            "A": "`200 OK` indicates general synchronous request success (typically `GET`), whereas `201` specifically denotes successful resource creation.",
+            "C": "`400 Bad Request` is a client error indicating malformed JSON syntax or invalid request parameters.",
+            "D": "`401 Unauthorized` indicates missing, invalid, or expired authentication credentials/tokens.",
+            "E": "`403 Forbidden` indicates the client is authenticated, but its RBAC role lacks permission for the action.",
+            "F": "`404 Not Found` indicates the requested URI path or target resource ID does not exist."
+          }
+        },
+        {
+          "id": "28.3-q03",
+          "source": "encor_v8_dikta",
+          "question": "To authenticate with Cisco’s DNA Center, which type of HTTP request method must be used?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "PUT",
+            "B": "PATCH",
+            "C": "GET",
+            "D": "POST",
+            "E": "HEAD"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Cisco DNA Center (Catalyst Center) requires sending an HTTP `POST` request (with HTTP Basic Auth credentials) to `/dna/system/api/v1/auth/token` to generate and return the `X-Auth-Token`.",
+          "why_others_fail": {
+            "A": "`PUT` replaces an existing resource at a known URI and is not used on the Catalyst Center token endpoint.",
+            "B": "`PATCH` performs partial field updates on existing resources, not token issuance.",
+            "C": "`GET` is a read-only operation and is rejected (`405 Method Not Allowed`) by `/dna/system/api/v1/auth/token`.",
+            "E": "`HEAD` retrieves response headers without a body, so it cannot return the JSON `Token` payload."
+          }
+        },
+        {
+          "id": "28.3-q04",
+          "source": "encor_v8_dikta",
+          "question": "When using the Cisco vManage Authentication API, what is the Headers Content Type that is used?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MD5",
+            "B": "X-Auth-Token",
+            "C": "SSH",
+            "D": "x-www-form-urlencoded",
+            "E": "JSON"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Cisco SD-WAN Manager (vManage) `/j_security_check` login API expects credentials (`j_username` and `j_password`) formatted as form-encoded data using `Content-Type: application/x-www-form-urlencoded`.",
+          "why_others_fail": {
+            "A": "MD5 is a cryptographic hash algorithm, not an HTTP `Content-Type` header.",
+            "B": "`X-Auth-Token` is the custom authentication header used by Cisco Catalyst Center (DNA Center), not vManage's login `Content-Type`.",
+            "C": "SSH is a CLI/NETCONF transport protocol, not an HTTP `Content-Type` header.",
+            "E": "While vManage `/dataservice/...` endpoints exchange JSON after login, the `/j_security_check` login endpoint specifically requires `application/x-www-form-urlencoded`."
+          }
+        },
+        {
+          "id": "28.3-q05",
+          "source": "encor_v8_dikta",
+          "question": "What is the HTTP status code for Unauthorized?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "201",
+            "B": "400",
+            "C": "401",
+            "D": "403",
+            "E": "404"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "HTTP `401 Unauthorized` indicates that the client failed authentication—missing, malformed, invalid, or expired credentials/tokens.",
+          "why_others_fail": {
+            "A": "`201 Created` is a 2xx success code confirming a resource was created.",
+            "B": "`400 Bad Request` indicates malformed request syntax or invalid JSON/parameters rather than failed authentication.",
+            "D": "`403 Forbidden` indicates the client *did* authenticate, but lacks RBAC authorization (or CSRF token) to access the resource.",
+            "E": "`404 Not Found` indicates the target URI endpoint or resource ID does not exist."
+          }
+        },
+        {
+          "id": "28.3-q06",
+          "source": "encor_v8_dikta",
+          "question": "When using the Cisco DNA Center Token API, what authentication method is used?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MD5",
+            "B": "X-Auth-Token",
+            "C": "SSH",
+            "D": "Basic authentication",
+            "E": "JSON"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Cisco DNA Center (Catalyst Center) `/dna/system/api/v1/auth/token` uses HTTP **Basic authentication** (Base64-encoded `username:password` over HTTPS) on the initial `POST` call to obtain an `X-Auth-Token`.",
+          "why_others_fail": {
+            "A": "MD5 is a legacy hash algorithm, not an HTTP authentication scheme used by Catalyst Center.",
+            "B": "`X-Auth-Token` is the header used *after* authentication on subsequent Intent API calls, not the initial credential exchange method.",
+            "C": "SSH is a CLI/NETCONF transport protocol, not a REST API authentication method.",
+            "E": "JSON is the data format of the API response (`{\"Token\": \"...\"}`), not the authentication method."
+          }
+        },
+        {
+          "id": "28.3-q07",
+          "source": "encor_v1_2_generated",
+          "question": "An automation script successfully authenticates to Cisco SD-WAN Manager (vManage) via `POST /j_security_check` (saving the `JSESSIONID` cookie) and can run `GET /dataservice/device`, but its `POST` request to attach a device template fails with `403 Forbidden`. Which required step did the script omit?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Retrieving the anti-CSRF token via `GET /dataservice/client/token` and sending it in the `X-XSRF-TOKEN` header.",
+            "B": "Calling `POST /dna/system/api/v1/auth/token` to fetch an `X-Auth-Token` header.",
+            "C": "Sending `Content-Type: application/xml` on `/j_security_check`.",
+            "D": "Polling `GET /dna/intent/api/v1/task/{taskId}` before running `POST`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Cisco SD-WAN Manager requires both the `JSESSIONID` cookie and an anti-CSRF `X-XSRF-TOKEN` header (obtained via `GET /dataservice/client/token`) for state-changing `POST`, `PUT`, and `DELETE` requests.",
+          "why_others_fail": {
+            "B": "`/dna/system/api/v1/auth/token` and `X-Auth-Token` belong to Cisco Catalyst Center (DNA Center), not SD-WAN Manager.",
+            "C": "vManage `/j_security_check` uses `application/x-www-form-urlencoded`, and login already succeeded (`GET` worked).",
+            "D": "`/dna/intent/api/v1/task/{taskId}` is a Catalyst Center asynchronous task polling endpoint, not part of vManage CSRF auth."
+          }
+        },
+        {
+          "id": "28.3-q08",
+          "source": "encor_v1_2_generated",
+          "question": "A Python script sends a `POST` request to Cisco Catalyst Center to create a new building site and receives HTTP status code `202 Accepted` with a JSON body containing a `taskId` and URL `/dna/intent/api/v1/task/{taskId}`. What does `202 Accepted` mean?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The request was accepted for asynchronous background processing; the script must poll the `taskId` URL to verify final completion.",
+            "B": "The request failed RBAC authorization and must be retried with a different `X-Auth-Token`.",
+            "C": "The site was synchronously created and no further API calls are needed to confirm success.",
+            "D": "The controller redirected the request to SD-WAN Manager."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "HTTP `202 Accepted` signifies that Catalyst Center accepted an asynchronous intent operation and queued it in the background; the client must poll `/dna/intent/api/v1/task/{taskId}` until the task finishes (`isError: false` / `endTime` populated).",
+          "why_others_fail": {
+            "B": "Authorization failures return `403 Forbidden` (or `401 Unauthorized` for missing/expired tokens), never `202 Accepted`.",
+            "C": "Immediate synchronous creation returns `201 Created` (or `200 OK`); `202` means execution is still pending asynchronously.",
+            "D": "HTTP redirects use `3xx` status codes (`301`/`302`/`307`), not `202`."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "28.4",
+      "title": "YANG Data Models, NETCONF & RESTCONF",
+      "page_range": {
+        "book": "870-876",
+        "pdf": "923-929"
+      },
+      "exam_domain": "4.6 Configure & verify NETCONF/RESTCONF, 6.3 YANG",
+      "practical_applicable": true,
+      "topics_covered": [
+        "YANG Data Modeling (Container, List, Leaf, Leaf-List; OpenConfig vs. Native/IETF)",
+        "NETCONF (SSH Port 830, XML Encoding, Datastores, RPC Operations)",
+        "RESTCONF (HTTPS Port 443, JSON/XML, URI Mapping)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Architectural Blueprint Schema & Two Delivery Trucks (XML Freight vs. HTTP Courier)",
+          "story": "If SNMP MIBs were cryptic index cards from the 1990s, YANG (Yet Another Next Generation) is a crystal-clear architectural blueprint defining the exact blueprint hierarchy of a router—every room (container), apartment directory (list), single light switch (leaf), and list of allowed keys (leaf-list), complete with strict data types and valid ranges.\n\nOnce you have that YANG blueprint, you need a transport truck to deliver configuration changes to the router. NETCONF is the heavy-duty armored freight truck operating over a dedicated SSH lane (TCP port 830): it speaks formal XML, keeps separate staging rooms (`candidate` vs. `running` vs. `startup` datastores), locks rooms during construction so two engineers do not collide, and performs atomic all-or-nothing commits. RESTCONF is the lightweight express courier van riding over standard web HTTPS (TCP port 443): it uses familiar REST URLs and JSON payloads mapped straight onto the same YANG blueprint, trading multi-device candidate locking for instant developer simplicity."
+        },
+        "what_it_is": "YANG (RFC 6020/7950) provides a standardized, tree-structured data modeling language describing network device configuration and operational state, separating the data model from the transport protocol. NETCONF (TCP 830, XML, datastore locking/commit) and RESTCONF (HTTPS TCP 443, JSON/XML, REST URIs) are the two primary model-driven programmability protocols operating on YANG models in IOS-XE.",
+        "diagram_mermaid": "flowchart LR\n    YANG[\"YANG Data Model (IETF / OpenConfig / Native: container, list, leaf, leaf-list)\"] --> CTRL[\"Controller / Automation Client\"]\n    CTRL -->|\"NETCONF: SSH TCP 830, XML Only, candidate/running Lock & Commit\"| R1[\"R1 (IOS-XE: netconf-yang)\"]\n    CTRL -->|\"RESTCONF: HTTPS TCP 443, JSON or XML, Stateless CRUD URIs\"| S1[\"S1 (IOS-XE: restconf + ip http secure-server)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### YANG Data Models\n**YANG (Yet Another Next Generation, RFC 7950)** is a data-modeling language used to define the exact structure, data types, constraints, and hierarchy of configuration (`config true`) and operational state (`config false`) data on network devices. If **JSON** and **XML** are the *envelopes/syntax*, **YANG** is the *blueprint/schema*—and **NETCONF** and **RESTCONF** are the *transport protocols*.\n\n#### YANG Structural Building Blocks\n- **`module` / `submodule`**: Top-level container defining `yang-version`, `namespace`, and `prefix`.\n- **`container`**: Groups related child nodes (does not hold a value itself, e.g., `container interfaces`).\n- **`list`**: Represents a table of multiple entries, uniquely indexed by a **`key`** leaf (e.g., `list interface { key \"name\"; ... }`).\n- **`leaf`**: Holds a single scalar value (`string`, `uint32`, `boolean`, `enumeration`), e.g., `leaf mtu { type uint16; }`.\n- **`leaf-list`**: Holds a sequence/array of scalar values of the same type (e.g., a list of DNS server IPs).\n- **`typedef` / `grouping` / `uses` / `augment`**: Reusable custom types, reusable node templates, and extensions to existing models.\n\n#### YANG Model Categories\n1. **Native / Vendor-Specific Models** (e.g., `Cisco-IOS-XE-native`): Map 1:1 to a vendor's CLI features and proprietary knobs.\n2. **IETF Standard Models** (e.g., `ietf-interfaces`, `ietf-routing`): Vendor-neutral models defined by the IETF.\n3. **OpenConfig Models** (e.g., `openconfig-interfaces`, `openconfig-bgp`): Vendor-neutral models driven by hyperscalers/operators for consistent multi-vendor automation.\n\n```yang\nmodule ietf-interfaces {\n  namespace \"urn:ietf:params:xml:ns:yang:ietf-interfaces\";\n  prefix if;\n\n  container interfaces {\n    list interface {\n      key \"name\";\n      leaf name { type string; }\n      leaf description { type string; }\n      leaf enabled { type boolean; default \"true\"; }\n    }\n  }\n}\n```\n\n---\n\n### NETCONF (RFC 6241)\n**NETCONF (Network Configuration Protocol)** is an IETF standard protocol designed specifically to overcome CLI screen-scraping and SNMP configuration weaknesses.\n- **Transport & Port:** Runs over **SSH on TCP port `830`** (default) as an SSH subsystem (`ssh -s netconf`).\n- **Encoding:** Strictly **XML** (RPC requests `<rpc>` and replies `<rpc-reply>`).\n- **Datastores:** Supports distinct configuration datastores:\n  - **`running`**: Currently active configuration (mandatory).\n  - **`candidate`**: Scratchpad configuration edited safely and applied atomically via `<commit>` (or rolled back with `<discard-changes>`).\n  - **`startup`**: Saved NVRAM configuration loaded at boot.\n- **Core RPC Operations:** `<get>` (running config + operational state), `<get-config>` (config only from specified datastore), `<edit-config>` (merge/replace/create/delete), `<copy-config>`, `<delete-config>`, `<lock>` / `<unlock>`, `<commit>`, `<discard-changes>`.\n\n```ios\n! Enabling NETCONF-YANG on Cisco IOS-XE\nR1(config)# aaa new-model\nR1(config)# aaa authentication login default local\nR1(config)# aaa authorization exec default local\nR1(config)# username netadmin privilege 15 secret C1sco12345\nR1(config)# netconf-yang\n```\n\nVerify NETCONF on IOS-XE with `show netconf-yang status` and `show netconf-yang sessions`. In Python, **`ncclient`** is the standard library for NETCONF automation:\n\n```python\nfrom ncclient import manager\n\nwith manager.connect(host=\"10.10.99.1\", port=830, username=\"netadmin\",\n                     password=\"C1sco12345\", hostkey_verify=False) as m:\n    netconf_filter = '''\n    <filter>\n      <interfaces xmlns=\"urn:ietf:params:xml:ns:yang:ietf-interfaces\"/>\n    </filter>'''\n    reply = m.get_config(source=\"running\", filter=netconf_filter)\n    print(reply.xml)\n```\n\n---\n\n### RESTCONF (RFC 8040)\n**RESTCONF** provides an HTTP-based programmatic interface to **YANG-modeled data** using familiar REST semantics:\n- **Transport & Port:** Runs over **HTTPS on TCP port `443`**.\n- **Encoding:** Supports **JSON** (`application/yang-data+json`) or **XML** (`application/yang-data+xml`) via `Accept` and `Content-Type` headers.\n- **Stateless & Datastore Model:** Unlike NETCONF, RESTCONF is **stateless**—there is **no `<lock>` or `candidate` datastore**; edits apply immediately to the unified operational/running datastore.\n- **URI Mapping:** YANG modules and containers map directly to URLs under `/restconf/data/<module>:<container>` (e.g., `/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet1`).\n\n```ios\n! Enabling RESTCONF on Cisco IOS-XE\nR1(config)# ip http secure-server\nR1(config)# restconf\n```\n\nVerify RESTCONF with `show restconf` and `show platform software yang-management process`.\n\n```python\nimport requests\n\nurl = \"https://10.10.99.1/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet1\"\nheaders = {\n    \"Accept\": \"application/yang-data+json\",\n    \"Content-Type\": \"application/yang-data+json\"\n}\nresp = requests.get(url, auth=(\"netadmin\", \"C1sco12345\"), headers=headers, verify=\"/etc/ssl/certs/corp-ca.pem\")\nprint(resp.json())\n```\n\n---\n\n### NETCONF vs. RESTCONF Comparison\n| Feature | NETCONF | RESTCONF |\n|---|---|---|\n| **RFC** | RFC 6241 | RFC 8040 |\n| **Transport & Default Port** | **SSH (TCP 830)** | **HTTPS (TCP 443)** |\n| **Data Encoding** | **XML only** | **JSON or XML** |\n| **Statefulness & Locking** | **Stateful** (`<lock>`, `<unlock>`, `candidate` + `<commit>`) | **Stateless** (no datastore locking or `candidate` datastore) |\n| **Operations** | RPCs (`<get>`, `<get-config>`, `<edit-config>`, `<commit>`) | HTTP Verbs (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) |\n| **Best Use Case** | Transactional multi-step config changes with atomic commit/rollback | Lightweight web/REST-style automation and JSON telemetry queries |\n\n---\n\n### Deep Dive: YANG Constraints, `pyang`, and NETCONF/RESTCONF Operations\n#### Visualizing YANG with `pyang`\nNetwork engineers use the open-source **`pyang`** CLI tool (`pyang -f tree ietf-interfaces.yang`) to render a concise ASCII tree of any YANG module, showing read-write (`rw`) config nodes vs. read-only (`ro`) operational state nodes, keys (`[name]`), and optional (`?`) or list (`*`) indicators:\n\n```text\nmodule: ietf-interfaces\n  +--rw interfaces\n     +--rw interface* [name]\n        +--rw name           string\n        +--rw description?   string\n        +--rw enabled?       boolean\n  +--ro interfaces-state\n     +--ro interface* [name]\n        +--ro oper-status    enumeration\n```\n\n#### NETCONF `<edit-config>` Attributes & Confirmed Commit\nInside a NETCONF `<edit-config>` RPC, each XML element can carry an `operation` attribute (`xc:operation=\"merge|replace|create|delete|remove\"`):\n- **`merge` (default):** Merges new attributes into existing config without deleting unspecified siblings.\n- **`replace`:** Replaces the entire target container/list entry with the supplied XML.\n- **`delete` vs. `remove`:** `delete` returns an RPC error if the target does not exist; `remove` succeeds silently if the target is already absent (idempotent!).\n\nOn platforms supporting the **`:candidate`** and **`:confirmed-commit`** capabilities, an automation script can `<lock>` the candidate datastore, push `<edit-config>`, issue `<commit confirmed=\"120\"/>`, and test reachability. If the script loses SSH connectivity because of a bad ACL or routing change, the router **automatically rolls back** after 120 seconds unless a confirming `<commit/>` arrives!\n\n#### RESTCONF URI & Verb Semantics\nIn RESTCONF, list keys are encoded in the URL using `=` (e.g., `/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet1`), and **HTTP `PATCH`** is preferred for modifying a single leaf (such as `description` or `enabled`) without overwriting other interface settings, whereas **`PUT`** replaces the entire resource representation at that URI. To discover which YANG modules a device supports at runtime, send `GET /restconf/data/ietf-yang-library:modules-state` (RESTCONF) or inspect the `<hello>` capabilities exchange upon opening a NETCONF session over TCP 830 (`urn:ietf:params:netconf:capability:...`).\n\n```bash\n# Quick RESTCONF verification with curl (returns JSON interface config)\ncurl -k -u netadmin:C1sco12345   -H \"Accept: application/yang-data+json\"   https://10.10.99.1/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet1\n```",
+        "exam_traps": [
+          "Confusing NETCONF and RESTCONF ports and encodings: NETCONF uses SSH port 830 with XML ONLY; RESTCONF uses HTTPS port 443 with JSON or XML.",
+          "Assuming RESTCONF supports `<lock>` or `candidate` datastore commits: RESTCONF is stateless and applies changes directly—only NETCONF supports explicit datastore locking and candidate-to-running commits.",
+          "Forgetting the required `Content-Type` / `Accept` media type on RESTCONF requests: IOS-XE expects `application/yang-data+json` (or `application/yang-data+xml`), not generic `application/json` (which returns `406` or `415`).",
+          "Confusing `leaf` and `leaf-list` in YANG: A `leaf` holds a single scalar value, a `leaf-list` holds an array of scalar values, and a `list` holds a table of complex records indexed by a `key`.",
+          "Enabling `restconf` on IOS-XE without `ip http secure-server`: RESTCONF runs over HTTPS (443) and requires the secure HTTP server to be enabled."
+        ],
+        "key_takeaways": [
+          "YANG (RFC 7950) models device configuration and operational state using `module`, `container`, `list` (with `key`), `leaf`, and `leaf-list`.",
+          "YANG models come in three flavors: Native/Vendor (Cisco-IOS-XE-native), IETF standard (`ietf-interfaces`), and OpenConfig (`openconfig-interfaces`).",
+          "NETCONF (RFC 6241) runs over SSH TCP 830, uses XML exclusively, and supports stateful `running`/`candidate`/`startup` datastores with `<lock>` and `<commit>`.",
+          "RESTCONF (RFC 8040) runs over HTTPS TCP 443, supports JSON or XML (`application/yang-data+json`), and maps YANG paths to stateless REST URIs (`/restconf/data/...`).",
+          "Verify YANG services on IOS-XE with `show netconf-yang status`, `show restconf`, and `show platform software yang-management process`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "28.4-q01",
+          "source": "encor_v8_quiz",
+          "question": "What is a characteristic of the Yet Another Next Generation (YANG) data model?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It uses a list structure.",
+            "B": "It uses a MIBs structure.",
+            "C": "It uses a tree structure.",
+            "D": "It uses the JSON data format."
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "YANG models organize device configuration and operational state in a strict hierarchical tree structure composed of modules, submodules, containers, lists, leafs, and leaf-lists.",
+          "why_others_fail": {
+            "A": "A `list` is just one specific YANG node type within the broader hierarchical tree structure, not the overall data model architecture.",
+            "B": "SNMP uses OID-numbered Management Information Bases (MIBs); YANG was created to modernize and replace MIBs with structured hierarchical models.",
+            "D": "YANG is a transport- and encoding-independent modeling language (RFC 7950), not the JSON serialization format itself (YANG data can be encoded in XML for NETCONF or JSON/XML for RESTCONF)."
+          }
+        },
+        {
+          "id": "28.4-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which two data formats can RESTCONF use when requesting data or responding with data? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "XML",
+            "B": "HTML",
+            "C": "YAML",
+            "D": "JSON",
+            "E": "YANG"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "RESTCONF (RFC 8040) supports encoding YANG-modeled request and response payloads in either **XML** (`application/yang-data+xml`) or **JSON** (`application/yang-data+json`).",
+          "why_others_fail": {
+            "B": "HTML is a browser display language and is not a valid RESTCONF data payload format.",
+            "C": "YAML is not a supported RESTCONF wire encoding.",
+            "E": "YANG is the schema/data modeling language defining the data structure, not the over-the-wire encoding format (XML/JSON)."
+          }
+        },
+        {
+          "id": "28.4-q03",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are part of the YANG model? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Type",
+            "B": "Leaf",
+            "C": "Container",
+            "D": "String",
+            "E": "Method"
+          },
+          "correct_options": [
+            "B",
+            "C"
+          ],
+          "why_correct": "`Leaf` (a single scalar value node) and `Container` (a parent node grouping related child nodes) are two of the four fundamental node statements in a YANG data model alongside `list` and `leaf-list`.",
+          "why_others_fail": {
+            "A": "`type` is a substatement defining a leaf's data type (e.g., `type string;`), rather than a structural YANG data-tree node itself in this pair.",
+            "D": "`string` is a built-in YANG data type value, not a structural YANG model node.",
+            "E": "`Method` refers to HTTP/OOP procedures, not a YANG data-modeling construct."
+          }
+        },
+        {
+          "id": "28.4-q04",
+          "source": "encor_v1_2_generated",
+          "question": "A network architect must choose between NETCONF and RESTCONF for automated multi-device configuration changes that require explicit datastore locking (`<lock>`), staging changes in a `candidate` datastore, and automatic rollback via `<confirmed-commit>` if a change breaks reachability. Which protocol and transport port meet these requirements?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "NETCONF over SSH TCP port 830 using XML encoding",
+            "B": "RESTCONF over HTTPS TCP port 443 using JSON encoding",
+            "C": "NETCONF over HTTPS TCP port 443 using JSON encoding",
+            "D": "RESTCONF over SSH TCP port 830 using XML encoding"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "NETCONF runs over SSH on TCP port 830, strictly uses XML-encoded RPCs, and supports separate `running`/`candidate`/`startup` datastores with explicit `<lock>`, `<edit-config>`, `<commit>`, and `<confirmed-commit>` rollback semantics.",
+          "why_others_fail": {
+            "B": "RESTCONF (HTTPS TCP 443) is stateless and lacks explicit NETCONF datastore locking (`<lock>`) and `candidate` `<confirmed-commit>` transactions.",
+            "C": "NETCONF uses SSH TCP 830 and XML, not HTTPS 443 and JSON.",
+            "D": "RESTCONF uses HTTPS TCP 443 (with JSON or XML), not SSH TCP 830."
+          }
+        },
+        {
+          "id": "28.4-q05",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer enables `restconf` on a Cisco Catalyst IOS-XE router, but HTTPS RESTCONF requests fail to connect. Which two additional IOS-XE configuration elements are mandatory for RESTCONF to accept and authorize requests? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ip http secure-server` (HTTPS server enabled)",
+            "B": "AAA execution authorization (`aaa new-model` + `aaa authorization exec default local` with a privilege-15 user)",
+            "C": "`netconf-yang` (RESTCONF cannot run unless NETCONF SSH 830 is also enabled)",
+            "D": "`ip http server` (plaintext HTTP port 80 must remain enabled alongside HTTPS)"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "On Cisco IOS-XE, RESTCONF rides over the device's HTTPS daemon (`ip http secure-server`) and requires `aaa new-model` with EXEC authorization (such as `aaa authorization exec default local`) and a privilege-15 user account.",
+          "why_others_fail": {
+            "C": "Although both use the YANG management daemon, `restconf` can operate independently without enabling `netconf-yang` on TCP 830.",
+            "D": "Plaintext HTTP (`ip http server`) is not required for RESTCONF (which uses HTTPS TCP 443) and should remain disabled (`no ip http server`) for security."
+          }
+        },
+        {
+          "id": "28.4-q06",
+          "source": "encor_v1_2_generated",
+          "question": "In a YANG data model, how does a `list` node differ from a `leaf-list` node?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A `list` holds repeating multi-field structured entries uniquely identified by a `key`, whereas a `leaf-list` holds an array of single scalar values of the same type.",
+            "B": "A `list` holds exactly one scalar value, whereas a `leaf-list` groups unrelated `container` trees.",
+            "C": "A `list` is valid only in OpenConfig YANG models, whereas `leaf-list` is valid only in Cisco Native models.",
+            "D": "A `list` represents operational read-only state (`config false`), whereas a `leaf-list` represents writable configuration (`config true`)."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In YANG (RFC 7950), a `list` defines a sequence of structured records/objects (each containing multiple child leafs/containers and uniquely indexed by a `key`, such as `list interface { key \"name\"; ... }`), whereas a `leaf-list` is simply a flat array of scalar values (such as a list of DNS server IPs).",
+          "why_others_fail": {
+            "B": "Holding a single scalar value describes a `leaf`, and grouping child nodes without repeating keys describes a `container`.",
+            "C": "Both `list` and `leaf-list` are standard RFC 7950 YANG keywords used across IETF, OpenConfig, and Vendor-Native models.",
+            "D": "Both `list` and `leaf-list` can contain either `config true` or `config false` data."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "28.4-lab-1",
+          "title": "Enable and Verify NETCONF-YANG over SSH (TCP 830) on IOS-XE",
+          "difficulty": "Intermediate",
+          "scenario": "To prepare Catalyst IOS-XE router R1 for model-driven automation and Ansible/ncclient provisioning, enable the NETCONF-YANG server over SSH port 830 with AAA local authentication/authorization and verify that the YANG management processes are running.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Automation Controller / ncclient)\"] -->|\"NETCONF SSH TCP 830 (XML)\"| R1[\"R1 (IOS-XE: netconf-yang)\"]",
+          "task_requirements": [
+            "Ensure hostname `R1`, domain name `lab.local`, RSA 2048-bit keys, and `ip ssh version 2` are configured.",
+            "Enable `aaa new-model`, configure `aaa authentication login default local` and `aaa authorization exec default local`, and create user `netops` with `privilege 15` and a strong `secret`.",
+            "Enable `netconf-yang` globally.",
+            "Verify active YANG management daemons and NETCONF sessions using IOS-XE show commands."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "hostname R1",
+              "ip domain-name lab.local",
+              "crypto key generate rsa modulus 2048",
+              "ip ssh version 2",
+              "aaa new-model",
+              "aaa authentication login default local",
+              "aaa authorization exec default local",
+              "username netops privilege 15 algorithm-type sha256 secret NetOps!2026",
+              "netconf-yang"
+            ],
+            "required_syntax_elements": [
+              "ip ssh version 2",
+              "aaa new-model",
+              "aaa authentication login default local",
+              "aaa authorization exec default local",
+              "privilege 15",
+              "netconf-yang"
+            ],
+            "verification_commands": [
+              "show platform software yang-management process",
+              "show netconf-yang sessions",
+              "show netconf-yang status"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `aaa authorization exec default local` or `privilege 15` on the automation user (causing NETCONF privilege-check failures).",
+              "Enabling `netconf` legacy commands instead of IOS-XE `netconf-yang`.",
+              "Omitting SSHv2/RSA key prerequisites."
+            ],
+            "grading_instructions": "Confirm `netconf-yang`, `aaa new-model` with local login and privilege-15 exec authorization, SSHv2 setup, and proper IOS-XE verification commands (`show platform software yang-management process` and `show netconf-yang sessions`)."
+          }
+        },
+        {
+          "id": "28.4-lab-2",
+          "title": "Configure and Verify RESTCONF over HTTPS (TCP 443) on IOS-XE",
+          "difficulty": "Intermediate",
+          "scenario": "Enable RESTCONF on IOS-XE router R1 so Python `requests` and Postman clients can query `ietf-interfaces` operational state and modify interface descriptions over HTTPS port 443 using JSON payloads, while keeping insecure plaintext HTTP disabled.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (Python requests / Postman)\"] -->|\"RESTCONF HTTPS TCP 443 (JSON/XML)\"| R1[\"R1 (IOS-XE: restconf + ip http secure-server)\"]",
+          "task_requirements": [
+            "Configure `aaa new-model`, `aaa authentication login default local`, `aaa authorization exec default local`, and local `privilege 15` user `restadmin`.",
+            "Disable plaintext HTTP (`no ip http server`), enable HTTPS (`ip http secure-server`), and configure `ip http authentication aaa`.",
+            "Enable `restconf` globally.",
+            "Verify RESTCONF status and active YANG management processes."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "aaa new-model",
+              "aaa authentication login default local",
+              "aaa authorization exec default local",
+              "username restadmin privilege 15 algorithm-type sha256 secret RestPass!2026",
+              "no ip http server",
+              "ip http secure-server",
+              "ip http authentication aaa",
+              "restconf"
+            ],
+            "required_syntax_elements": [
+              "aaa new-model",
+              "aaa authorization exec default local",
+              "privilege 15",
+              "no ip http server",
+              "ip http secure-server",
+              "restconf"
+            ],
+            "verification_commands": [
+              "show restconf",
+              "show platform software yang-management process",
+              "show ip http server status"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling `restconf` without `ip http secure-server`.",
+              "Leaving insecure plaintext `ip http server` enabled.",
+              "Missing `aaa authorization exec default local` or `privilege 15` on the RESTCONF user."
+            ],
+            "grading_instructions": "Verify `restconf`, `ip http secure-server`, `no ip http server`, AAA exec authorization, privilege-15 credentials, and `show restconf` / `show platform software yang-management process` verification."
+          }
+        }
+      ]
+    },
+    {
+      "id": "28.5",
+      "title": "Cisco DevNet, GitHub & Basic Python Components",
+      "page_range": {
+        "book": "877-890",
+        "pdf": "930-943"
+      },
+      "exam_domain": "6.1 Interpret basic Python components and scripts",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Cisco DevNet & GitHub Version Control Concepts",
+        "Python Data Types, Loops, Conditionals, Functions, requests/json Libraries"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Time-Travel Blueprint Vault & Assembly-Line Robot Script",
+          "story": "Think of Git and GitHub as an engineering firm's time-travel blueprint vault: instead of saving messy copies named `router_config_final_v3_REAL.txt`, every engineer works on a clean side branch, records snapshot checkpoints with clear notes (`git commit`), and merges peer-reviewed changes back into the main vault via a Pull Request—allowing instant rollback if any bug sneaks in. Cisco DevNet acts as the public reference library and sandbox workshop attached to that vault, offering live virtual lab racks and SDK manuals.\n\nPython is the bilingual assembly-line robot reading those blueprints: it stores labeled boxes (`dict`) and numbered trays (`list`), makes decisions (`if/elif/else`), repeats tasks cleanly across 50 switches (`for` loops), packs repeatable actions into named subroutines (`def`), and uses specialized toolkits (`requests` to talk to REST APIs and `json` to unpack API responses)."
+        },
+        "what_it_is": "Cisco DevNet provides developer sandboxes, API documentation, and Code Exchange repositories, while Git/GitHub enable collaborative version control for network-as-code. ENCOR 6.1 tests reading and interpreting core Python constructs—data types, conditionals, loops, functions, and standard automation libraries (`requests` and `json`)—in network API scripts.",
+        "diagram_mermaid": "flowchart LR\n    DEV[\"Cisco DevNet (Docs & Sandboxes)\"] --> GIT[\"Local Git (git checkout -b / add / commit)\"]\n    GIT -->|\"git push & Pull Request\"| GH[\"GitHub Repository (Peer Review & CI)\"]\n    GH --> PY[\"Python Script (requests.get/post + json.loads/dumps)\"]\n    PY -->|\"HTTPS REST API (verify=True)\"| R1[\"Controller / R1 / S1 (200 OK JSON)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Cisco DevNet Ecosystem\n**Cisco DevNet** (`developer.cisco.com`) is Cisco's official developer and network-automation portal. Understanding its six core pillars is directly tested on ENCOR:\n\n| DevNet Resource | Purpose |\n|---|---|\n| **Documentation** | Authoritative REST, NETCONF/YANG, and SDK API references for Catalyst Center, SD-WAN, Meraki, ISE, and IOS-XE. |\n| **Learn (Learning Labs & Tracks)** | Free, hands-on step-by-step coding tutorials covering Python, Git, REST APIs, Ansible, and Cisco platforms. |\n| **Technologies** | Product-specific portals grouping APIs, SDKs, and sample architectures by domain (Enterprise Networking, Security, Cloud, Collaboration). |\n| **Community (Code Exchange & Support)** | Peer forums, Cisco-validated open-source repos (**Code Exchange**), and **Automation Exchange** use-case libraries. |\n| **Events** | **DevNet Create**, **DevNet Zone** at Cisco Live, webinars, and hackathons. |\n| **Sandboxes** | Always-on and reservation-based live virtual labs (Catalyst Center, IOS-XE, Nexus 9000v, SD-WAN) accessible over VPN for risk-free testing. |\n\n---\n\n### Git & GitHub Version Control\nModern network automation treats network configurations and Python/Ansible scripts as **Infrastructure as Code (IaC)** stored in **Git** repositories (hosted on **GitHub**, GitLab, or Bitbucket):\n\n| Git Command / Concept | Action |\n|---|---|\n| `git clone <url>` | Downloads a full local copy of a remote GitHub repository (including commit history) |\n| `git status` | Shows modified, untracked, and staged files in your working directory |\n| `git add <file>` | Stages changes for the next commit |\n| `git commit -m \"<msg>\"` | Records a permanent, SHA-1/SHA-256 snapshot in local history |\n| `git push origin <branch>` | Uploads local commits to the remote GitHub repository |\n| `git pull` | Fetches and merges remote changes into your current local branch |\n| `git branch <name>` / `git checkout -b <name>` | Creates and switches to an isolated feature branch without touching `main` |\n| `git merge <branch>` | Integrates changes from one branch into another |\n| **Pull Request (PR)** | GitHub workflow for peer code review, automated CI/CD linting, and approval before merging into `main` |\n| **`.gitignore`** | Lists files Git must never track (e.g., `.env`, `*.pem`, API credentials, `__pycache__/`) |\n\n---\n\n### Basic Python Components and Scripts\nPython 3 is the primary scripting language for Cisco network automation. Every ENCOR candidate must be able to read and trace core Python constructs:\n\n#### 1. Variables and Core Data Types\n- **Primitives:** `str` (`\"Gi1\"`), `int` (`22`), `float` (`99.9`), `bool` (`True`/`False`), `NoneType` (`None`).\n- **Collections:**\n  - **`list` (`[...]`)**: Ordered, **mutable** sequence (`vlans = [10, 20, 30]`; `vlans.append(40)`).\n  - **`tuple` (`(...)`)**: Ordered, **immutable** sequence (`ports = (22, 443)`).\n  - **`dict` (`{k: v}`)**: Unordered/insertion-ordered key-value mapping (`device = {\"host\": \"R1\", \"ip\": \"10.1.1.1\"}`).\n  - **`set` (`{...}`)**: Unordered collection of **unique** elements (`unique_vlans = {10, 20, 30}`).\n\n#### 2. Conditionals, Loops, and Functions\nPython uses **indentation (4 spaces)**—not curly braces—to define code blocks:\n\n```python\ndef check_interface_status(interfaces):\n    \"\"\"Return a list of down interface names from a parsed JSON list.\"\"\"\n    down_ifs = []\n    for intf in interfaces:\n        if not intf[\"enabled\"]:\n            down_ifs.append(intf[\"name\"])\n        elif intf.get(\"oper_status\") == \"down\":\n            down_ifs.append(intf[\"name\"])\n        else:\n            continue\n    return down_ifs\n```\n\n#### 3. Complete Network Automation Script (`requests` + `json` + File I/O)\nThe following pattern combines HTTP REST calls, JSON parsing, error handling, and saving an audit report:\n\n```python\nimport json\nimport requests\n\ndef fetch_devices(base_url, token):\n    headers = {\"X-Auth-Token\": token, \"Accept\": \"application/json\"}\n    try:\n        resp = requests.get(\n            f\"{base_url}/dna/intent/api/v1/network-device\",\n            headers=headers,\n            verify=\"/etc/ssl/certs/corp-ca.pem\",\n            timeout=10\n        )\n        resp.raise_for_status()\n        return resp.json().get(\"response\", [])\n    except requests.exceptions.RequestException as err:\n        print(f\"API request failed: {err}\")\n        return []\n\ndevices = fetch_devices(\"https://dnac.corp.local\", \"eyJ...\")\ninventory = [\n    {\"hostname\": d[\"hostname\"], \"mgmt_ip\": d[\"managementIpAddress\"]}\n    for d in devices\n    if d.get(\"reachabilityStatus\") == \"Reachable\"\n]\n\nwith open(\"reachable_devices.json\", \"w\", encoding=\"utf-8\") as f:\n    json.dump(inventory, f, indent=2)\n```\n\nNotice how `with open(...)` guarantees the file handle is closed automatically, `resp.raise_for_status()` raises an exception on `4xx`/`5xx` HTTP errors, and list comprehension filters only `Reachable` devices.\n\n---\n\n### Python Virtual Environments, Network Libraries & Git Workflows\n#### Isolating Dependencies with `venv` and `pip`\nIn production automation, never install packages into the global system Python. Always create an isolated **virtual environment (`venv`)** and pin dependencies in `requirements.txt`:\n\n```bash\npython3 -m venv .venv\nsource .venv/bin/activate       # Linux/macOS (or .venv\\Scripts\\activate on Windows)\npip install -r requirements.txt # Installs pinned requests, ncclient, netmiko, pyyaml\n```\n\n#### Choosing the Right Python Library for Network Automation\n| Library | Protocol / Transport | Best Use Case |\n|---|---|---|\n| **`requests`** | HTTP / HTTPS (REST, RESTCONF) | Talking to Catalyst Center, SD-WAN Manager, Meraki, and IOS-XE RESTCONF |\n| **`ncclient`** | SSH TCP 830 (NETCONF/YANG) | Transactional XML config retrieval and `<edit-config>` / `<commit>` |\n| **`netmiko`** | SSH TCP 22 (CLI) | Multi-vendor CLI automation (`send_command`, `send_config_set`, TextFSM parsing) |\n| **`pyATS / Genie`** | SSH / NETCONF / REST | Cisco's automated network testing & pre/post-change state diffing framework |\n\n#### Safe Nested Dictionary Traversal\nController JSON responses are deeply nested. Accessing `device[\"details\"][\"serialNumber\"]` directly raises a `KeyError` if `\"details\"` is missing. Always chain `.get()` with default values:\n\n```python\nserial = device.get(\"details\", {}).get(\"serialNumber\", \"UNKNOWN\")\n```\n\n#### Resolving Git Merge Conflicts & CI/CD\nWhen two engineers edit the same Ansible playbook or Python script on separate branches, `git merge` pauses and inserts conflict markers (`<<<<<<< HEAD`, `=======`, `>>>>>>> feature-branch`). The engineer resolves the conflict in the editor, runs `git add <file>`, and completes the merge with `git commit`. Paired with **CI/CD** (GitHub Actions or GitLab CI), every Pull Request automatically runs `flake8`/`yamllint` and `pyATS` validation before code reaches production routers.\n\n#### Python `if __name__ == \"__main__\":` Pattern & Logging\nReusable automation modules wrap executable logic inside `if __name__ == \"__main__\":` so importing helper functions (like `fetch_devices`) into another script or `pytest` suite does not trigger unintended API calls. Replace `print()` with Python's built-in `logging` module (`logging.INFO`, `logging.ERROR`) so timestamps and severity levels are captured cleanly in automation logs and syslog aggregators during scheduled cron or CI/CD pipeline runs.",
+        "exam_traps": [
+          "Confusing Python `list` vs `tuple` vs `dict`: Lists `[...]` are mutable; tuples `(...)` are immutable; dicts `{k: v}` map unique keys to values.",
+          "Forgetting zero-based indexing in Python lists: `vlans[0]` is the FIRST element, `vlans[-1]` is the LAST element.",
+          "Committing `.env` files, passwords, or private SSH keys to GitHub: Always exclude secrets via `.gitignore` and use environment variables (`os.environ`).",
+          "Using `git add` and thinking changes are saved to GitHub: `git add` only stages locally; `git commit` records to local history; `git push` uploads to the remote repository.",
+          "Forgetting `resp.raise_for_status()` or checking `resp.status_code`: `requests.get()` does NOT raise an exception on HTTP `401`, `404`, or `500` by default unless you call `raise_for_status()`."
+        ],
+        "key_takeaways": [
+          "Cisco DevNet provides API Documentation, Learning Labs, Always-On/Reservation Sandboxes, Code Exchange, Community forums, and DevNet events.",
+          "Git/GitHub enables Infrastructure as Code (IaC) workflows: `clone`, `branch`/`checkout -b`, `add`, `commit`, `push`, `pull`, and Pull Requests for peer review.",
+          "Core Python data structures include `list` (mutable), `tuple` (immutable), `dict` (key-value), and `set` (unique values).",
+          "Combine `requests`, `json`, `try/except`, `raise_for_status()`, and `with open(...)` to build resilient network automation scripts.",
+          "Never hardcode or commit API tokens/passwords to Git; use `.gitignore` and environment variables."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "28.5-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which menu across the top of the Cisco DevNet main page provides learning tracks that guide users through various technologies and associated API labs?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Events",
+            "B": "Support",
+            "C": "Discover",
+            "D": "Technologies"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "The `Discover` menu on Cisco DevNet (`developer.cisco.com`) organizes guided learning tracks, Learning Labs, and sandbox resources for Cisco APIs and network programmability.",
+          "why_others_fail": {
+            "A": "The `Events` menu lists DevNet conferences, DevNet Create, and Cisco Live developer sessions rather than guided API learning tracks.",
+            "B": "The `Support` menu handles developer help, forums, and ticketing rather than structured API learning tracks.",
+            "D": "The `Technologies` menu groups documentation by product domain rather than serving as the guided learning-track hub under `Discover`."
+          }
+        },
+        {
+          "id": "28.5-q02",
+          "source": "encor_v8_quiz",
+          "question": "What character is used to add comments to Python code?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "\\$",
+            "B": "#",
+            "C": "%",
+            "D": "@",
+            "E": "!"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Python uses the hash symbol (`#`) to start single-line inline or standalone comments ignored by the Python interpreter.",
+          "why_others_fail": {
+            "A": "`$` is not a valid Python comment token (it is used in shell variables/regex end anchors).",
+            "C": "`%` is the Python modulo/string-formatting operator, not a comment character.",
+            "D": "`@` is used for Python decorators and matrix multiplication, not comments.",
+            "E": "`!` is used in Cisco IOS configs for comments and Python `!=` inequality, not Python comments."
+          }
+        },
+        {
+          "id": "28.5-q03",
+          "source": "encor_v8_quiz",
+          "question": "A student is learning Python. What is the output of the print function?\n\n*user_string1 = \\\"Good\\\"*\n*user_string2 = \\\"Morning! \\\"*\n*print (user_string2 * 3)*",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Good Morning!",
+            "B": "Good Morning! Good Morning! Good Morning!",
+            "C": "Morning! Morning! Morning!",
+            "D": "Good Morning! Morning! Morning!"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In Python, multiplying a string by an integer (`\"Morning! \" * 3`) repeats the string three times in concatenation, ignoring `user_string1` since it was never passed to `print()`—producing `Morning! Morning! Morning!`.",
+          "why_others_fail": {
+            "A": "`user_string1` (`\"Good\"`) is never referenced inside `print()`, and `user_string2` is multiplied by 3.",
+            "B": "`user_string1` is never concatenated or printed; only `user_string2 * 3` is printed.",
+            "D": "`user_string1` is not included anywhere in the `print(user_string2 * 3)` call."
+          }
+        },
+        {
+          "id": "28.5-q04",
+          "source": "encor_v8_dikta",
+          "question": "True or false: Python is considered one of the most difficult programming languages to learn and adopt.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Python is widely adopted across network engineering precisely because its clean, readable syntax, dynamic typing, and rich ecosystem (`requests`, `json`, `netmiko`, `ncclient`) make it relatively easy to learn and deploy.",
+          "why_others_fail": {
+            "A": "Compared to compiled lower-level languages like C/C++ or Java, Python prioritizes readability and rapid automation scripting."
+          }
+        },
+        {
+          "id": "28.5-q05",
+          "source": "encor_v8_dikta",
+          "question": "In Python, why would you use three quotation marks in a row? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "To begin a multiple-line string",
+            "B": "To start a function",
+            "C": "To represent a logical OR",
+            "D": "To end a multiple-line string",
+            "E": "To call a reusable line of code"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "In Python, triple quotes (`\"\"\"` or `'''`) delimit multi-line string literals—used both to begin and end multi-line strings (and docstrings/multi-line comment blocks).",
+          "why_others_fail": {
+            "B": "Python functions are defined using the `def` keyword, not triple quotation marks.",
+            "C": "Logical OR in Python uses the `or` keyword (or `|` for bitwise/set OR).",
+            "E": "Calling a reusable function in Python uses its function name followed by parentheses, e.g., `my_func()`."
+          }
+        },
+        {
+          "id": "28.5-q06",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is a Python dictionary?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "dnac = {\n  \"host\": \"sandboxdnac.cisco.com\",\n  \"port\": 443,\n  \"username\": \"devnetuser\",\n  \"password\": \"Cisco123!\"\n}",
+            "B": "[users[root|Jason|Jamie|Luke]]",
+            "C": "def dnac_login(host, username, password):\n    url = \"https://{}/api/system/v1/auth/token\".format(host)\n    response = requests.request(\"POST\", url, auth=HTTPBasicAuth(username, password), headers=headers, verify=False)\n    return response.json()[\"Token\"]",
+            "D": "print(dnac_devices)"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Option A defines a Python dictionary (`dnac = { ... }`) using curly braces `{}` containing comma-separated `\"key\": value` pairs.",
+          "why_others_fail": {
+            "B": "Option B (`[users[root|Jason|Jamie|Luke]]`) is invalid Python syntax, not a dictionary.",
+            "C": "Option C (`def dnac_login(...):`) is a Python function definition, not a dictionary.",
+            "D": "Option D (`print(dnac_devices)`) is a built-in Python function call, not a dictionary."
+          }
+        },
+        {
+          "id": "28.5-q07",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following are Python functions? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "dnac = {\n  \"host\": \"sandboxdnac.cisco.com\",\n  \"port\": 443,\n  \"username\": \"devnetuser\",\n  \"password\": \"Cisco123!\"\n}",
+            "B": "[users[root|Jason|Jamie|Luke]]",
+            "C": "def dnac_login(host, username, password):\n    url = \"https://{}/api/system/v1/auth/token\".format(host)\n    response = requests.request(\"POST\", url, auth=HTTPBasicAuth(username, password), headers=headers, verify=False)\n    return response.json()[\"Token\"]",
+            "D": "print(dnac_devices)"
+          },
+          "correct_options": [
+            "C",
+            "D"
+          ],
+          "why_correct": "Option C defines a custom Python function (`def dnac_login(...)`), and Option D invokes Python's built-in `print(...)` function.",
+          "why_others_fail": {
+            "A": "Option A (`dnac = { ... }`) is a Python dictionary variable assignment, not a function.",
+            "B": "Option B (`[users[root|Jason|Jamie|Luke]]`) is invalid pseudo-bracket notation, not a Python function."
+          }
+        },
+        {
+          "id": "28.5-q08",
+          "source": "encor_v8_dikta",
+          "question": "What is the DevNet Community page used for? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "To ask questions",
+            "B": "To exchange code",
+            "C": "To access learning labs",
+            "D": "To access DevNet ambassadors and evangelists",
+            "E": "To get news on local DevNet events"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "The DevNet Community portal provides forums for developers and network engineers to ask technical questions and interact directly with Cisco DevNet ambassadors, evangelists, and peers.",
+          "why_others_fail": {
+            "B": "Sharing and storing code repositories is handled by DevNet Code Exchange and GitHub, not the Q&A Community page.",
+            "C": "Guided hands-on tutorials are hosted under DevNet Learning Labs (`Discover`), not the Community page.",
+            "E": "Local and global developer events are listed under the DevNet `Events` menu, not the Community Q&A page."
+          }
+        },
+        {
+          "id": "28.5-q09",
+          "source": "encor_v8_dikta",
+          "question": "When using GitHub, what is the purpose of a repository? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Provides a place to store a developer’s code",
+            "B": "Provides a place to store music and photos",
+            "C": "Gives the option to share a developer’s code with other users",
+            "D": "Provides documentation on code examples",
+            "E": "Offers a sandbox to test custom code"
+          },
+          "correct_options": [
+            "A",
+            "C",
+            "D"
+          ],
+          "why_correct": "A GitHub repository stores source code with full Git version history, allows sharing and collaborating with team members or the public, and hosts README/Markdown documentation and usage examples.",
+          "why_others_fail": {
+            "B": "GitHub is a software source-code and version-control platform, not a consumer media/photo storage cloud.",
+            "E": "Live virtual Cisco lab topologies and API testbeds are provided by Cisco DevNet Sandboxes, whereas a GitHub repository stores code and docs."
+          }
+        },
+        {
+          "id": "28.5-q10",
+          "source": "encor_v1_2_generated",
+          "question": "In a Python REST automation script using the `requests` and `json` modules, what is the purpose of calling `json.dumps(payload)` before sending a `POST` body, versus `response.json()` (or `json.loads(response.text)`) after receiving the reply?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`json.dumps(payload)` serializes a Python `dict`/`list` into a JSON-formatted string; `response.json()` / `json.loads()` deserializes a JSON string into a Python `dict`/`list`.",
+            "B": "`json.dumps(payload)` parses a JSON string into a Python `dict`; `json.loads()` writes a Python `dict` to a `.json` file on disk.",
+            "C": "`json.dumps(payload)` encrypts the HTTP header with TLS; `response.json()` verifies the X.509 certificate.",
+            "D": "`json.dumps(payload)` converts XML into YANG; `json.loads()` converts YAML into JSON."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`json.dumps()` ('dump string') serializes in-memory Python objects (`dict`/`list`) into a JSON text string for transmission, whereas `json.loads()` ('load string') and `requests`' `response.json()` deserialize incoming JSON text back into native Python `dict`/`list` structures.",
+          "why_others_fail": {
+            "B": "This reverses `dumps` and `loads`—and file-handle I/O uses `json.dump()`/`json.load()` (without the `s` suffix).",
+            "C": "TLS encryption and certificate validation (`verify=True`) are handled by `requests`/`urllib3`, not the `json` serialization module.",
+            "D": "Python's `json` library handles JSON serialization/deserialization only, not XML, YANG, or YAML conversion."
+          }
+        }
+      ],
+      "practical": null
+    }
+  ]
+}

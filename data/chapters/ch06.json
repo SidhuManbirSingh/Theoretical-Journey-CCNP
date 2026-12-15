@@ -1,0 +1,1243 @@
+{
+  "chapter_id": "6",
+  "part": "Part III — Routing",
+  "title": "IP Routing Essentials",
+  "page_range": {
+    "book": "124-153",
+    "pdf": "177-206"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "2.2.a Configure and verify VRF",
+      "3.2.a Compare routing concepts",
+      "3.2.d Describe policy-based routing"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter4_Routing_Protocols.pdf",
+    "CCNP_Advanced_Notes/Chapter19_PBR_VRF_Lite.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "6.1",
+      "title": "Routing Protocol Overview",
+      "page_range": {
+        "book": "126-131",
+        "pdf": "179-184"
+      },
+      "exam_domain": "3.2.a Compare routing concepts (30% Infrastructure)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Distance Vector Algorithms (Bellman-Ford, Split Horizon, Poison Reverse)",
+        "Enhanced Distance Vector Algorithms (DUAL)",
+        "Link-State Algorithms (Dijkstra SPF, LSDB)",
+        "Path Vector Algorithm (BGP AS_PATH)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Gossiping Shopkeepers, the City Cartographers, and the Passport Inspectors",
+          "story": "Imagine three towns trying to help travelers reach distant cities. In Distance Vector Town, shopkeepers never leave their counters; each morning, a shopkeeper leans across the alley and tells their immediate neighbor, 'I can reach Metropolis in 4 hours,' without knowing which roads lie beyond. That neighbor adds 1 hour for the alley walk and passes the rumor onward—fast and simple, yet dangerously prone to circular gossip unless strict rules forbid repeating rumors back to their source.\n\nIn Link-State City, every intersection mails a signed postcard listing only its directly connected streets and speed limits to every single resident. Once everyone holds the identical stack of postcards, each person independently draws the complete city map and computes the shortest route using Dijkstra's math. Finally, in Path Vector Nation, travelers carry a stamped passport listing every country they passed through; if a border guard spots their own country's stamp already in the passport, they reject the route immediately to prevent loops."
+        },
+        "what_it_is": "Routing protocols populate the control-plane Routing Information Base (RIB) by discovering remote prefixes, preventing forwarding loops, and electing optimal loop-free paths. Depending on the protocol family, routers either exchange neighbor-filtered metric vectors (Distance Vector), build a synchronized topology graph to run Shortest Path First locally (Link-State), or propagate policy-tagged autonomous system trajectories (Path Vector). Understanding these foundational algorithmic differences explains convergence speed, CPU/memory footprint, and loop-prevention mechanics.",
+        "diagram_mermaid": "flowchart LR\n    subgraph DV[\"Distance Vector (RIP / EIGRP DUAL)\"]\n        R1_DV[\"R1 (Vector / RD)\"] -->|\"Next-Hop Rumor or RD\"| R2_DV[\"R2 (Bellman-Ford / DUAL)\"]\n        R2_DV -->|\"Best Metric + Link Cost\"| R3_DV[\"R3 (RIB / Topology Table)\"]\n    end\n    subgraph LS[\"Link-State (OSPF / IS-IS)\"]\n        R1_LS[\"R1 (Originates LSA)\"] <-->|\"Floods Identical LSDB\"| R2_LS[\"R2 (Runs Dijkstra SPF)\"]\n        R2_LS <-->|\"Floods Identical LSDB\"| R3_LS[\"R3 (Independent SPT)\"]\n    end\n    subgraph PV[\"Path Vector (BGP)\"]\n        R1_PV[\"R1 (AS 65001)\"] -->|\"UPDATE AS_PATH: 65001\"| R2_PV[\"R2 (AS 65002)\"]\n        R2_PV -->|\"UPDATE AS_PATH: 65002 65001\"| R3_PV[\"R3 (AS 65003)\"]\n    end",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Routing Protocol Taxonomy: Interior vs. Exterior and Algorithmic Families\n\nDynamic routing protocols automate prefix discovery and failover across IP networks. At the highest level, they divide into **Interior Gateway Protocols (IGPs)**—operating within a single Autonomous System (AS) such as RIP, EIGRP, OSPF, and IS-IS—and **Exterior Gateway Protocols (EGPs)**—operating between Autonomous Systems, represented today exclusively by **BGP-4**. Internally, every routing protocol relies on one of four algorithmic families: **Distance Vector**, **Enhanced Distance Vector**, **Link-State**, or **Path Vector**.\n\n| Characteristic | Distance Vector (RIPv2) | Enhanced DV (EIGRP) | Link-State (OSPF / IS-IS) | Path Vector (BGP) |\n| :--- | :--- | :--- | :--- | :--- |\n| **Algorithm** | Bellman-Ford | **DUAL** (Diffusing Update) | **Dijkstra SPF** | Best-Path Selection (Policy) |\n| **View of Network** | Neighbor's RIB (\"routing by rumor\") | Neighbor's Topology Table | **Complete area LSDB** (full graph) | Autonomous System graph (`AS_PATH`) |\n| **Update Behavior** | Periodic full table (every 30s) | **Event-driven, partial, bounded** | Event-driven LSA flood + 30m refresh | Event-driven incremental updates |\n| **Transport / Encap** | UDP port 520 | IP Protocol **88** (RTP) | IP Proto **89** (OSPF) / L2 (IS-IS) | **TCP port 179** |\n| **Metric** | Hop count (max 15; 16 = unreachable) | Composite (BW, Delay, Load, Rel) | Cumulative Cost (BW-based) | Multi-attribute policy (Weight, LP, AS_PATH, MED) |\n| **Loop Prevention** | Split Horizon, Route Poisoning, Hold-down | **Feasibility Condition** (FD/RD) | **SPF Loop-Free Tree** per area | **`AS_PATH`** (rejects own ASN) |\n\n---\n\n### 1. Distance Vector Algorithms (RIPv2)\n\nClassic Distance Vector protocols (RIPv1, RIPv2, RIPng) implement the **Bellman-Ford** algorithm. A router knows only two facts about a remote network: **direction** (which neighbor/exit interface) and **distance** (metric, such as hop count). Routers do **not** possess a map of the network; they trust their neighbors' routing tables (\"routing by rumor\").\n\n- **Periodic Full Updates:** RIPv2 multicasts (`224.0.0.9`) its entire routing table every **30 seconds**, consuming CPU and bandwidth even in stable topologies.\n- **Count-to-Infinity & Loop Mitigation:** Because neighbors can advertise stale routes back toward the source during a link failure, Distance Vector protocols rely on:\n  - **Split Horizon:** Never advertise a route back out the same interface from which it was learned.\n  - **Route Poisoning & Poison Reverse:** Advertise a failed prefix with an infinite metric (hop count `16` in RIP) and override Split Horizon to confirm the poison back to the sender.\n  - **Hold-Down Timers:** Suppress accepting worse metrics for a recently failed prefix for a fixed period (180s in RIP) while topology settles.\n  - **Maximum Hop Limit:** RIP caps valid paths at **15 hops** (`16` = unreachable), limiting scalability.\n\n---\n\n### 2. Enhanced Distance Vector Algorithms (EIGRP)\n\n**EIGRP** (Enhanced Interior Gateway Routing Protocol) is often classified as an **Enhanced Distance Vector** (or hybrid) protocol. While it still learns paths from directly connected neighbors rather than building a full graph, it eliminates RIP's slow convergence and periodic flooding using the **Diffusing Update Algorithm (DUAL)**:\n- **Hello Keepalives & Adjacencies:** Neighbors exchange lightweight Hellos (every **5s** on LANs, **60s** on slow NBMA) over IP protocol **88** (`224.0.0.10`) using Cisco's **Reliable Transport Protocol (RTP)**.\n- **Partial, Bounded Updates:** EIGRP sends updates **only** when a metric or topology changes, and **only** to affected neighbors.\n- **Instant Loop-Free Failover:** EIGRP maintains a **Topology Table** storing both the best path (**Successor**) and pre-verified loop-free backup paths (**Feasible Successors**) that satisfy the **Feasibility Condition** (Reported Distance < Feasible Distance).\n\n---\n\n### 3. Link-State Algorithms (OSPF and IS-IS)\n\nLink-State protocols (**OSPFv2/v3** and **IS-IS**) take a fundamentally different approach: every router within an area builds an **identical, synchronized topological map** called the **Link-State Database (LSDB)**.\n1. **Neighbor Discovery:** Routers form adjacencies using Hello packets (OSPF uses IP protocol **89**, multicast `224.0.0.5` / `224.0.0.6`).\n2. **LSA Flooding:** Each router describes its own local interfaces, costs, and neighbors in **Link-State Advertisements (LSAs)** (Type 1 Router LSAs, Type 2 Network LSAs) and floods them reliably across the area.\n3. **Shortest Path First (SPF):** Every router independently runs **Dijkstra's SPF algorithm** against the identical LSDB, placing itself at the root of a loop-free shortest-path tree to compute best routes.\n4. **Hierarchical Areas:** Because SPF calculation and LSDB memory scale with topology size, Link-State protocols segment networks into **areas** (with a mandatory **Area 0** backbone in OSPF) to contain LSA flooding and SPF runs.\n\n---\n\n### 4. Path Vector Algorithm (BGP)\n\n**Border Gateway Protocol (BGP-4)** is a **Path Vector** protocol engineered for Internet-scale policy routing between Autonomous Systems over **TCP port 179**. Rather than optimizing for raw link speed or hop count, BGP evaluates a sequence of **Path Attributes** (Weight, Local Preference, `AS_PATH`, Origin, MED).\n- **Loop Prevention via `AS_PATH`:** As an update traverses each Autonomous System, that AS prepends its own ASN to the `AS_PATH` attribute. If an eBGP router receives a prefix whose `AS_PATH` already contains its **own local ASN**, it immediately rejects the route as a loop.\n\n---\n\n### Inspecting Protocol Behavior in IOS-XE\n\nUse `show ip protocols` to verify which routing algorithms, timers, router IDs, and administrative distances are active on a router:\n\n```ios\nR1# show ip protocols\n*** IP Routing is NSF aware ***\n\nRouting Protocol is \"eigrp 100\"\n  Outgoing update filter list for all interfaces is not set\n  Incoming update filter list for all interfaces is not set\n  Default networks flagged in outgoing updates\n  Default networks accepted from outgoing updates\n  EIGRP-IPv4 Protocol for AS(100)\n    Metric weight K1=1, K2=0, K3=1, K4=0, K5=0\n    Soft-reload graceful-restart enabled\n    Maximum path: 4\n    Maximum hopcount 100\n    Maximum metric variance 1\n    Automatic Summarization: disabled\n    Routing for Networks:\n      10.0.0.0\n    Distance: internal 90 external 170\n\nRouting Protocol is \"ospf 1\"\n  Outgoing update filter list for all interfaces is not set\n  Incoming update filter list for all interfaces is not set\n  Router ID 1.1.1.1\n  Number of areas in this router is 1. 1 normal 0 stub 0 nssa\n  Maximum path: 4\n  Routing for Networks:\n    192.168.1.0 0.0.0.255 area 0\n  Distance: (default is 110)\n```\n\n**Field-by-Field Interpretation:**\n- **`EIGRP-IPv4 Protocol for AS(100)`**: Shows classic K-weights (`K1=1, K3=1`), `Maximum path: 4` (ECMP limit), `Maximum metric variance 1` (unequal-cost disabled), and AD `internal 90 external 170`.\n- **`ospf 1`**: Displays `Router ID 1.1.1.1`, area breakdown (`1 normal 0 stub 0 nssa`), `Maximum path: 4`, and default AD `110`.",
+        "exam_traps": [
+          "Distance Vector protocols (RIP) rely on Split Horizon, Route Poisoning, and Hold-Down timers to prevent loops, whereas EIGRP uses DUAL's Feasibility Condition and BGP uses `AS_PATH`.",
+          "Link-State protocols (OSPF, IS-IS) flood LSAs only within an area and require every router in that area to have an identical LSDB before running Dijkstra's SPF.",
+          "BGP runs over TCP port 179 (unicast) and does not use automatic neighbor discovery via multicast Hellos like EIGRP (`224.0.0.10`) or OSPF (`224.0.0.5`).",
+          "EIGRP is an Enhanced Distance Vector protocol—not a Link-State protocol—even though it maintains neighbor and topology tables and sends incremental updates.",
+          "RIP's maximum hop count is 15; any prefix at 16 hops is treated as unreachable (`infinity`)."
+        ],
+        "key_takeaways": [
+          "Distance Vector (RIP) sends periodic full routing tables and learns paths 'by rumor' via Bellman-Ford.",
+          "Enhanced Distance Vector (EIGRP) uses DUAL over IP protocol 88 for event-driven partial updates and instant loop-free backup paths.",
+          "Link-State (OSPF/IS-IS) builds a complete area topological map (LSDB) and runs Dijkstra's SPF independently on every router.",
+          "Path Vector (BGP) runs over TCP port 179, uses `AS_PATH` for inter-AS loop prevention, and selects paths via rich policy attributes.",
+          "Use `show ip protocols` to inspect active routing processes, K-values/metrics, maximum-paths, Router IDs, and Administrative Distances."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "6.1-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "What is the purpose of a routing protocol?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It is used to build and maintain ARP tables.",
+            "B": "It provides a method for segmenting and reassembling data packets.",
+            "C": "It allows an administrator to devise an addressing scheme for the network.",
+            "D": "It allows a router to share information about known networks with other routers.",
+            "E": "It provides a procedure for encoding and decoding data into bits for packet forwarding."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Dynamic routing protocols allow routers in the control plane to dynamically exchange reachability information about remote networks, build loop-free topologies, and populate the RIB.",
+          "why_others_fail": {
+            "A": "ARP builds IP-to-MAC resolution tables within a local broadcast domain; routing protocols do not build ARP tables.",
+            "B": "Segmenting and reassembling data payloads is handled by Layer 4 Transport protocols (such as TCP) and IP fragmentation, not routing protocols.",
+            "C": "IP addressing schemes are designed by network engineers (or assigned via DHCP/SLAAC), not devised by routing protocols.",
+            "E": "Encoding and decoding data bits onto physical media is performed at Layer 1 (Physical layer) and Layer 2 line coding, not by Layer 3 routing protocols."
+          }
+        },
+        {
+          "id": "6.1-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "Which type of routing protocol uses LSAs and TLVs to support extended features?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "link-state",
+            "B": "hybrid",
+            "C": "distance vector",
+            "D": "path vector"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Link-state routing protocols exchange structured topology descriptors—Link-State Advertisements (LSAs) in OSPF and Type-Length-Value (TLV) records in IS-IS—that are flooded to synchronize identical LSDBs and enable extensible protocol features.",
+          "why_others_fail": {
+            "B": "'Hybrid' is an outdated marketing label sometimes applied to EIGRP, which is technically an Enhanced Distance Vector protocol (DUAL) using TLVs rather than LSAs/LSDBs.",
+            "C": "Classical Distance Vector protocols (e.g., RIP) exchange periodic routing table vectors without LSAs or full topology synchronization.",
+            "D": "Path Vector protocols (BGP) exchange network reachability with AS_PATH and path attributes rather than link-state LSAs or SPF topology trees."
+          }
+        },
+        {
+          "id": "6.1-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "Which dynamic routing protocol was developed to interconnect different Internet service providers?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "BGP",
+            "B": "EIGRP",
+            "C": "OSPF",
+            "D": "RIP"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Border Gateway Protocol (BGP) is the Exterior Gateway Protocol (EGP) engineered to interconnect autonomous systems across different tiers of Internet Service Providers (ISPs) and multihomed enterprises.",
+          "why_others_fail": {
+            "B": "EIGRP is an Interior Gateway Protocol (IGP) designed for intra-enterprise autonomous systems and cannot scale to Internet-wide inter-provider routing.",
+            "C": "OSPF is an intra-domain link-state IGP; flooding raw LSAs across the entire public Internet would collapse router CPUs and memory.",
+            "D": "RIP is a legacy distance vector IGP capped at 15 hops, completely unsuitable for ISP interconnection."
+          }
+        },
+        {
+          "id": "6.1-mcq-4",
+          "source": "encor_v8_quiz",
+          "question": "Which BGP attribute is used by BGP to ensure a loop-free topology on the Internet?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Next_hop",
+            "B": "As_path",
+            "C": "local preference",
+            "D": "Atomic aggregate",
+            "E": "Origin"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Every eBGP speaker prepends its own ASN to the `AS_PATH` attribute when advertising routes externally; if a router receives an `UPDATE` containing its own ASN in `AS_PATH`, it rejects the prefix to guarantee a loop-free inter-AS topology.",
+          "why_others_fail": {
+            "A": "`NEXT_HOP` identifies the IP address used to forward traffic toward the prefix; it is a reachability attribute rather than the inter-AS loop-prevention mechanism.",
+            "C": "`LOCAL_PREF` is a non-transitive intra-AS attribute used to prefer an exit path out of an autonomous system; it does not detect inter-AS loops.",
+            "D": "`ATOMIC_AGGREGATE` is a discretionary attribute warning downstream peers that path attributes (like specific ASNs) were lost during route summarization.",
+            "E": "`ORIGIN` indicates how a prefix entered BGP (`IGP`, `EGP`, or `Incomplete`) and serves only as a tie-breaker in best-path selection."
+          }
+        },
+        {
+          "id": "6.1-mcq-5",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following routing protocols is classified as an EGP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RIP",
+            "B": "EIGRP",
+            "C": "OSPF",
+            "D": "IS-IS",
+            "E": "BGP"
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "Border Gateway Protocol (BGP) is the only Exterior Gateway Protocol (EGP) in modern enterprise and Internet networking, designed to exchange routes between distinct Autonomous Systems.",
+          "why_others_fail": {
+            "A": "RIP is an Interior Gateway Protocol (IGP) operating within a single administrative domain.",
+            "B": "EIGRP is an Enhanced Distance Vector IGP operating inside a single autonomous system.",
+            "C": "OSPF is a Link-State IGP operating within a single autonomous system.",
+            "D": "IS-IS is a Link-State IGP used within enterprise and service provider cores."
+          }
+        },
+        {
+          "id": "6.1-mcq-6",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following routing protocols are classified as IGPs? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "RIP",
+            "B": "EIGRP",
+            "C": "OSPF",
+            "D": "IS-IS",
+            "E": "BGP"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "why_correct": "RIP, EIGRP, OSPF, and IS-IS are all Interior Gateway Protocols (IGPs) designed to distribute routing information within a single Autonomous System.",
+          "why_others_fail": {
+            "E": "BGP is an Exterior Gateway Protocol (EGP) used primarily to exchange routing policy between different Autonomous Systems (even when run internally as iBGP)."
+          }
+        },
+        {
+          "id": "6.1-mcq-7",
+          "source": "encor_v8_dikta",
+          "question": "A path vector routing protocol finds the best loop-free path by using ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "hop count",
+            "B": "bandwidth",
+            "C": "delay",
+            "D": "interface cost",
+            "E": "path attributes"
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "Path vector routing protocols (BGP) evaluate and select the best loop-free path using ordered policy path attributes—such as Weight, `LOCAL_PREF`, `AS_PATH` length, `ORIGIN`, and `MED`—rather than physical interface metrics.",
+          "why_others_fail": {
+            "A": "Hop count is the distance metric used by classical Distance Vector protocols such as RIP.",
+            "B": "Raw interface bandwidth is factored into OSPF/EIGRP IGP metrics, not BGP path vector selection.",
+            "C": "Cumulative link delay is used by EIGRP's DUAL metric formula, not BGP.",
+            "D": "Interface cost is the metric summed by Link-State protocols (OSPF and IS-IS) during Dijkstra SPF."
+          }
+        },
+        {
+          "id": "6.1-mcq-8",
+          "source": "encor_v8_dikta",
+          "question": "A distance vector routing protocol finds the best loop-free path by using ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "hop count",
+            "B": "bandwidth",
+            "C": "delay",
+            "D": "interface cost",
+            "E": "path attributes"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Classical Distance Vector protocols such as RIPv1/v2 select the best path using simple hop count (1–15 hops; 16 = infinity/unreachable).",
+          "why_others_fail": {
+            "B": "Minimum path bandwidth is used by EIGRP (Enhanced DV) and link-state cost calculations, not classical RIP distance vector.",
+            "C": "Cumulative delay is part of EIGRP's composite DUAL metric, not classical distance vector hop count.",
+            "D": "Interface cost is summed by Link-State protocols such as OSPF and IS-IS.",
+            "E": "Path attributes (`LOCAL_PREF`, `AS_PATH`, `MED`) belong to Path Vector routing (BGP)."
+          }
+        },
+        {
+          "id": "6.1-mcq-9",
+          "source": "encor_v8_dikta",
+          "question": "A link-state routing protocol finds the best loop free path by using ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "hop count",
+            "B": "bandwidth",
+            "C": "delay",
+            "D": "interface cost",
+            "E": "path attributes"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Link-state routing protocols (such as OSPF and IS-IS) compute the shortest loop-free path tree using Dijkstra's SPF algorithm over cumulative interface costs.",
+          "why_others_fail": {
+            "A": "Hop count is used by classical Distance Vector protocols (RIP), not Link-State SPF.",
+            "B": "While bandwidth is used as an input to *derive* OSPF auto-cost, the routing metric itself summed across the LSDB is interface cost (and manual `ip ospf cost` overrides bandwidth).",
+            "C": "Delay is a primary component of EIGRP's composite metric, not OSPF/IS-IS Link-State SPF.",
+            "E": "Path attributes are used by Path Vector protocols (BGP), not Link-State protocols."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "6.2",
+      "title": "Path Selection",
+      "page_range": {
+        "book": "132-136",
+        "pdf": "185-189"
+      },
+      "exam_domain": "3.2.a Routing Path Selection & Load Balancing",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Longest Prefix Length Match",
+        "Administrative Distance (AD) Tie-Breaker",
+        "Routing Metrics",
+        "Equal-Cost Multipathing (ECMP) & Unequal-Cost Load Balancing (Variance)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Courier's Three-Tier Sorting Desk",
+          "story": "Think of a regional package dispatcher deciding which truck should carry an envelope addressed to '742 Evergreen Terrace, Springfield.' First, the dispatcher checks specificity: a route labeled '742 Evergreen Terrace' always beats a route labeled 'Springfield City,' even if the city-wide truck is faster or run by a more prestigious carrier. Second, if two competing carriers both offer a direct route to the exact same 'Evergreen Terrace' block, the dispatcher consults an internal Trust Ranking list—preferring the company's own armored van over a contracted courier.\n\nThird, only if the same trusted carrier submits two routes for that identical block does the dispatcher compare delivery time (metric). If two trucks from that carrier arrive in the exact same time, the dispatcher splits packages evenly between them; with special management approval (Variance), they can even split loads onto a slightly slower backup truck."
+        },
+        "what_it_is": "Path selection governs two distinct phases: how the control plane decides which candidate routes enter the RIB (Administrative Distance and Routing Metrics), and how the data plane selects the forwarding entry at packet-lookup time (Longest Prefix Length Match). When multiple equal- or unequal-cost paths qualify, routers leverage Equal-Cost Multipathing (ECMP) or EIGRP Variance to distribute flows across parallel links.",
+        "diagram_mermaid": "flowchart TD\n    PKT[\"Incoming Packet or Candidate Routes on R1\"] --> LPM{\"1. Longest Prefix Match (Data Plane FIB)\"}\n    LPM -->|\"Most Specific Prefix (e.g., /25 beats /24 and /16)\"| FWD_LPM[\"Forward via Most Specific Prefix\"]\n    LPM -->|\"Exact Same Prefix and Mask in Control Plane\"| AD{\"2. Lowest Administrative Distance (RIB)\"}\n    AD -->|\"Connected 0 / Static 1 / EIGRP 90 / OSPF 110 / iBGP 200\"| WIN_AD[\"Install Lowest-AD Protocol in RIB\"]\n    AD -->|\"Same AD / Same Protocol\"| METRIC{\"3. Lowest Protocol Metric\"}\n    METRIC -->|\"Single Best Path\"| R2[\"Forward via Best Next-Hop R2\"]\n    METRIC -->|\"Multiple Equal-Metric Paths (or EIGRP Variance)\"| ECMP[\"4. ECMP Load Sharing via R2 and R3 (CEF Hash)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### The Routing Decision Hierarchy: Prefix Length, AD, and Metric\n\nWhen a router forwards an IP packet—or decides which candidate route to install in the **Routing Information Base (RIB)**—it follows a strict, deterministic three-stage hierarchy. Confusing the order of **Prefix Length** versus **Administrative Distance (AD)** is one of the most common mistakes in CCNP ENCOR.\n\n1. **Stage 1 — Longest Prefix Match (Packet Forwarding / Lookup Time):**\n   When forwarding a packet, the router (and CEF FIB) **always** selects the route in the RIB with the **most specific subnet mask (longest prefix length)**—regardless of Administrative Distance or metric. For example, if the RIB contains `10.10.0.0/16` (Connected, AD 0) and `10.10.1.0/24` (RIP, AD 120), a packet destined to `10.10.1.50` **always** takes the `/24` RIP route.\n\n2. **Stage 2 — Administrative Distance (RIB Installation Time):**\n   AD is only evaluated when **two or more different routing sources** advertise the **exact same prefix and prefix length** (e.g., both OSPF and EIGRP advertise `172.16.10.0/24`). The router installs **only** the route from the source with the **lowest AD** into the RIB.\n\n3. **Stage 3 — Metric (Within a Single Routing Protocol):**\n   Metrics are protocol-specific and incomparable across protocols (e.g., OSPF cost 10 cannot be compared to EIGRP composite metric 28160). Metric is evaluated **only** when multiple paths to the exact same prefix arrive from the **same routing protocol** (equal AD).\n\n---\n\n### Default Cisco Administrative Distance (AD) Table\n\n| Route Source | Default AD | Notes / Exam Relevance |\n| :--- | :--- | :--- |\n| **Connected Interface** | **0** | Highest trust; local subnet on an `up/up` interface |\n| **Static Route** | **1** | Default for both next-hop IP and exit-interface static routes |\n| **EIGRP Summary Route** | **5** | Auto-created `Null0` summary route |\n| **External BGP (eBGP)** | **20** | Preferred over all IGPs by default! |\n| **Internal EIGRP** | **90** | Learned from within the same EIGRP AS |\n| **IGRP** | **100** | Legacy Cisco protocol |\n| **OSPF** | **110** | Same AD for Intra-Area (O), Inter-Area (O IA), and External (E1/E2) |\n| **IS-IS** | **115** | Level 1 and Level 2 |\n| **RIP (v1/v2)** | **120** | Distance vector hop-count protocol |\n| **External EIGRP (D EX)** | **170** | Redistributed into EIGRP; deliberately higher than OSPF/RIP to prevent loops |\n| **Internal BGP (iBGP)** | **200** | Deliberately higher than IGPs to prevent IGP/BGP recursion loops |\n| **Unknown / Unusable** | **255** | Route is never installed in the RIB |\n\n> **High-Yield Exam Note:** Notice that **eBGP (AD 20)** beats **Internal EIGRP (90)** and **OSPF (110)**, whereas **External EIGRP (170)** loses to **OSPF (110)** and **RIP (120)**!\n\n---\n\n### Equal-Cost Multipathing (ECMP)\n\nWhen a single routing protocol learns multiple paths to the **exact same prefix** with the **exact same lowest metric**, the router performs **Equal-Cost Multipathing (ECMP)** by installing up to `maximum-paths` entries in the RIB (default **4** on most IOS-XE platforms for EIGRP, OSPF, and RIP; **1** for BGP unless `maximum-paths` is configured).\n\n- **CEF Load Sharing:** Under Cisco Express Forwarding (CEF), ECMP defaults to **per-session / per-flow** load balancing using a hash of Source IP and Destination IP (plus L4 ports if configured via `ip cef load-sharing algorithm include-ports`), preventing out-of-order TCP segments.\n\n```ios\n! === Tuning ECMP Maximum-Paths in OSPF and EIGRP ===\nR1(config)# router ospf 1\nR1(config-router)#  maximum-paths 6\nR1(config-router)# exit\nR1(config)# router eigrp 100\nR1(config-router)#  maximum-paths 6\n```\n\n---\n\n### Unequal-Cost Load Balancing (EIGRP Variance)\n\nAmong standard IGPs, **only EIGRP** supports **unequal-cost load balancing** via the **`variance <1-128>`** command (default `1`, meaning ECMP only). EIGRP multiplies the **Feasible Distance (FD)** of the best path (Successor) by the `variance` multiplier and installs any backup path that meets **both** conditions:\n1. **Feasibility Condition (Loop-Free Guarantee):** The backup path's **Reported Distance (RD)** (also called Advertised Distance) **must be strictly less than** the Successor's **Feasible Distance (FD)** ($RD < FD$). In other words, the path **must already be a Feasible Successor** in the EIGRP topology table!\n2. **Variance Bound:** The backup path's total metric via that neighbor **must be less than or equal to** `variance × FD` ($\text{Metric} <= \text{variance} \times FD$).\n\nTraffic is then distributed proportionally across the installed paths inversely to their metrics (controlled by `traffic-share balanced`, the default).\n\n---\n\n### Verifying Path Selection and CEF ECMP in IOS-XE\n\n```ios\nR1# show ip route 10.50.0.0 255.255.255.0\nRouting entry for 10.50.0.0/24\n  Known via \"eigrp 100\", distance 90, metric 30720, type internal\n  Redistributing via eigrp 100\n  Last update from 172.16.2.2 on GigabitEthernet0/1, 00:04:12 ago\n  Routing Descriptor Blocks:\n  * 172.16.1.2, from 172.16.1.2, 00:04:12 ago, via GigabitEthernet0/0\n      Route metric is 30720, traffic share count is 120\n      Total delay is 200 microseconds, minimum bandwidth is 100000 Kbit\n  * 172.16.2.2, from 172.16.2.2, 00:04:12 ago, via GigabitEthernet0/1\n      Route metric is 46080, traffic share count is 80\n      Total delay is 300 microseconds, minimum bandwidth is 100000 Kbit\n\nR1# show ip cef 10.50.0.0 255.255.255.0\n10.50.0.0/24\n  nexthop 172.16.1.2 GigabitEthernet0/0\n  nexthop 172.16.2.2 GigabitEthernet0/1\n```\n\n**Field-by-Field Interpretation:**\n- **`distance 90, metric 30720`**: Shows EIGRP Internal AD (`90`) and best Successor FD (`30720`).\n- **Two Routing Descriptor Blocks (`46080 <= 2 * 30720`)**: With `variance 2`, the second path (`46080`) is installed alongside `30720`.\n- **`traffic share count is 120` vs `80`**: Confirms proportional unequal-cost load sharing (`120:80` = `3:2` ratio, matching the inverse ratio of `30720:46080`).\n- **`show ip cef`**: Confirms both next-hops are programmed into the hardware/software CEF FIB for forwarding.\n\n---\n\n### Tuning Administrative Distance (`distance`) and CEF Load-Sharing Algorithms\n\nOccasionally an architect must override default AD values—for example, preferring an OSPF route over Internal EIGRP for a specific prefix, or raising AD on routes learned from a specific neighbor during a migration:\n- **Global / Per-Neighbor AD Override:** `distance <ad> <source-ip> <wildcard> [acl]` under `router ospf` or `router rip`.\n- **EIGRP AD Override:** `distance eigrp <internal-ad> <external-ad>` under `router eigrp` (changes Internal 90 and External 170 globally for that AS).\n- **OSPF Sub-Type AD Override:** `distance ospf external <ad> inter-area <ad> intra-area <ad>` allows differentiating OSPF route types that otherwise share AD 110.\n\n```ios\n! === Prefer Internal EIGRP over eBGP? Not recommended, or raise OSPF External AD ===\nR1(config)# router ospf 1\nR1(config-router)#  distance ospf external 180\n!\n! === Tune CEF Load-Sharing Hash for ECMP ===\nR1(config)# ip cef load-sharing algorithm include-ports source destination\n```\n\n**CEF Load-Sharing Options:**\nBy default, `universal` CEF load sharing hashes Source + Destination IP (L3) plus a router-unique seed to prevent polarization across parallel router tiers. Adding `include-ports source destination` incorporates TCP/UDP port numbers, ensuring multiple sessions between the same client and server (e.g., two NAT gateways) spread across ECMP paths.",
+        "exam_traps": [
+          "Longest Prefix Match ALWAYS overrides Administrative Distance and metric at forwarding time: a `/25` RIP route (AD 120) beats a `/24` Static route (AD 1) for matching destinations.",
+          "Administrative Distance is ONLY compared when two different routing sources advertise the exact same prefix and mask length.",
+          "EIGRP `variance` will NEVER install a non-Feasible Successor even if its metric is less than `variance × FD`; the Feasibility Condition (`RD < FD`) is mandatory to prevent loops.",
+          "External EIGRP routes have an AD of 170 (higher than OSPF 110 and RIP 120), whereas Internal EIGRP has an AD of 90.",
+          "BGP defaults to `maximum-paths 1` (no ECMP) unless `maximum-paths` is explicitly configured, whereas EIGRP and OSPF default to `maximum-paths 4`."
+        ],
+        "key_takeaways": [
+          "Packet forwarding always follows Longest Prefix Match first; RIB installation resolves identical-prefix ties by lowest Administrative Distance, then lowest protocol metric.",
+          "Memorize key default ADs: Connected (0), Static (1), EIGRP Summary (5), eBGP (20), Internal EIGRP (90), OSPF (110), IS-IS (115), RIP (120), External EIGRP (170), iBGP (200).",
+          "ECMP (`maximum-paths`) installs multiple equal-metric routes from the same protocol into the RIB and CEF FIB for per-flow load sharing.",
+          "Only EIGRP supports unequal-cost load balancing (`variance`), and every candidate path must pass the Feasibility Condition (`RD < FD`) and `metric <= variance * FD`.",
+          "Use `show ip route <prefix> <mask>` to verify AD, metric, and `traffic share count`, and `show ip cef <prefix>` to confirm FIB programming."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "6.2-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Which two parameters are used by EIGRP as metrics to select the best path to reach a network? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "hop count",
+            "B": "bandwidth",
+            "C": "jitter",
+            "D": "resiliency",
+            "E": "delay",
+            "F": "confidentiality"
+          },
+          "correct_options": [
+            "B",
+            "E"
+          ],
+          "why_correct": "By default (`K1=1, K2=0, K3=1, K4=0, K5=0`), EIGRP calculates composite path metrics using minimum path bandwidth and cumulative delay along the route.",
+          "why_others_fail": {
+            "A": "Hop count is tracked in EIGRP updates only as a loop-bounding maximum hop limit (default 100, max 255), not as a metric factor in path selection.",
+            "C": "Jitter is not a standard classic EIGRP K-value metric (K6 wide metrics optionally support extended attributes like jitter/energy but default to 0).",
+            "D": "Resiliency is not an EIGRP metric parameter.",
+            "F": "Confidentiality is a security property, not a routing metric."
+          }
+        },
+        {
+          "id": "6.2-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "What is the default administrative distance for OSPF?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "90",
+            "B": "100",
+            "C": "110",
+            "D": "115",
+            "E": "120"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Cisco IOS assigns OSPF a default Administrative Distance (AD) of `110` for all OSPF route types (Intra-Area, Inter-Area, and External).",
+          "why_others_fail": {
+            "A": "`90` is the default Administrative Distance for Internal EIGRP routes.",
+            "B": "`100` was the default Administrative Distance for legacy Cisco IGRP.",
+            "D": "`115` is the default Administrative Distance for IS-IS.",
+            "E": "`120` is the default Administrative Distance for RIP."
+          }
+        },
+        {
+          "id": "6.2-mcq-3",
+          "source": "encor_v8_dikta",
+          "question": "A router uses _________ as the first criterion for forwarding packets.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "path metric",
+            "B": "administrative distance",
+            "C": "longest match",
+            "D": "hop count"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "During data-plane packet forwarding in the CEF FIB, a router always evaluates Longest Prefix Length Match (LPM) first—selecting the most specific matching subnet mask regardless of Administrative Distance or metric.",
+          "why_others_fail": {
+            "A": "Path metrics are only evaluated in the control plane among routes from the same protocol with the exact same prefix and mask.",
+            "B": "Administrative Distance only arbitrates RIB installation when two different routing sources advertise the exact same prefix and mask length.",
+            "D": "Hop count is merely RIP's internal metric; it never overrides a more specific Longest Prefix Match."
+          }
+        },
+        {
+          "id": "6.2-mcq-4",
+          "source": "encor_v8_dikta",
+          "question": "A router uses _________ as the second criterion for forwarding packets.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "path metric",
+            "B": "administrative distance",
+            "C": "longest match",
+            "D": "hop count"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When two different routing protocols (or static vs. dynamic sources) propose the exact same network prefix and mask length, the router uses Administrative Distance (lowest AD wins) to determine which route enters the RIB.",
+          "why_others_fail": {
+            "A": "Path metric cannot be compared across different routing protocols because hop counts, OSPF costs, and EIGRP composite metrics use incompatible scales.",
+            "C": "Longest match applies first when prefixes have different mask lengths; AD breaks ties when prefix and mask length are identical.",
+            "D": "Hop count is specific to RIP and is never used as a cross-protocol tie-breaker."
+          }
+        },
+        {
+          "id": "6.2-mcq-5",
+          "source": "encor_v8_dikta",
+          "question": "The ability to install multiple paths from the same routing protocol with the same path metric into the RIB is known as ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "per-packet load balancing",
+            "B": "round-robin load balancing",
+            "C": "equal-cost multipathing",
+            "D": "parallel link forwarding"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "Equal-Cost Multipathing (ECMP) occurs when a single routing protocol identifies multiple loop-free paths to the same destination with identical lowest metrics and installs them (up to `maximum-paths`) into the RIB and CEF FIB.",
+          "why_others_fail": {
+            "A": "Cisco CEF defaults to per-session/per-destination hashing rather than per-packet load balancing to prevent out-of-order TCP delivery.",
+            "B": "Round-robin load balancing is not the term for installing equal-cost routes in the RIB and causes packet reordering if applied per packet.",
+            "D": "'Parallel link forwarding' is not standard Cisco routing terminology for installing equal-metric paths in the RIB."
+          }
+        },
+        {
+          "id": "6.2-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "A router's RIB contains three routes: `10.20.0.0/16` via OSPF (AD 110, metric 20), `10.20.4.0/22` via Static (AD 1), and `10.20.4.0/24` via RIPv2 (AD 120, metric 3). Which route is selected to forward a packet destined to `10.20.4.55`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`10.20.4.0/22` via Static, because AD 1 is lower than AD 110 and AD 120.",
+            "B": "`10.20.4.0/24` via RIPv2, because `/24` is the longest prefix match for `10.20.4.55`.",
+            "C": "`10.20.0.0/16` via OSPF, because OSPF is preferred over RIPv2.",
+            "D": "Traffic is load-balanced between the Static `/22` and RIPv2 `/24` routes."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "At packet forwarding time, the router always chooses the Longest Prefix Match. Because `10.20.4.55` matches `/24`, `/22`, and `/16`, the `/24` RIPv2 route is the most specific match and wins regardless of its higher AD (120).",
+          "why_others_fail": {
+            "A": "Administrative Distance is only compared when multiple sources advertise the *exact same* prefix and mask length, never across `/22` vs `/24`.",
+            "C": "`/16` is the least specific match and loses to both `/22` and `/24`.",
+            "D": "ECMP never load-balances across different prefix lengths or different routing protocols."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "6.3",
+      "title": "Static Routing",
+      "page_range": {
+        "book": "137-145",
+        "pdf": "190-198"
+      },
+      "exam_domain": "3.2 Layer 3 Routing Essentials",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Directly Attached, Recursive, and Fully Specified Static Routes",
+        "Floating Static Routing (AD Manipulation)",
+        "Static Routes to Null0 Interfaces (Loop Prevention)",
+        "IPv6 Static Routes"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Permanent Highway Signs, Covered Detour Boards, and the Dead-End Ravine",
+          "story": "Static routes are bolted highway signs installed manually by city engineers rather than updated automatically by traffic sensors. A sign saying 'Take Exit 4' (directly attached static route) forces drivers onto the exit ramp expecting the destination to answer right at the tollbooth; a sign saying 'Head toward Milepost 10' (recursive static route) forces drivers to consult a second map to find where Milepost 10 actually lies. Installing both Exit 4 and Milepost 10 on one sign (fully specified static route) eliminates any ambiguity.\n\nA floating static route is a backup detour sign kept covered by a tarp (high AD) that only reveals itself if the primary highway sensor fails. Finally, a static route to Null0 acts like a locked concrete barrier routing unauthorized or unassigned side-streets straight into a harmless ravine so lost cars don't bounce endlessly between two highway interchanges."
+        },
+        "what_it_is": "Static routing provides deterministic, administrator-defined entries in the RIB without control-plane protocol overhead. Depending on whether the route specifies an exit interface, a next-hop IP, or both, the router handles ARP resolution and recursive CEF lookups differently. Administrators also leverage Administrative Distance manipulation for backup paths (floating statics) and `Null0` blackhole routes for summary loop prevention.",
+        "diagram_mermaid": "flowchart LR\n    R1[\"R1 (Edge Router)\"] -->|\"Primary Dynamic Route (OSPF AD 110) + Recursive Lookup\"| R2[\"R2 (Primary Next-Hop 192.168.1.2)\"]\n    R1 -.->|\"Backup Floating Static (AD 115 - Promoted Only if OSPF Drops)\"| R3[\"R3 (Backup Next-Hop 172.16.1.2)\"]\n    R1 -->|\"Unassigned 10.1.2.50 Matches /22 Summary (LPM /22 over /0)\"| NULL0[\"Null0 (Silently Drops Potential Loop Back to R2)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Static Route Variants and Forwarding Mechanics\n\nStatic routes are manually programmed paths (`ip route` / `ipv6 route`) with a default Administrative Distance of **1**. While simple to configure, choosing between **Directly Attached**, **Recursive**, and **Fully Specified** static routes has major implications for ARP behavior, CEF performance, and multi-access Ethernet links.\n\n| Static Route Type | Syntax Example | Recursive Lookup? | Proxy ARP Hazard on Ethernet? |\n| :--- | :--- | :--- | :--- |\n| **Directly Attached** | `ip route 10.2.0.0 255.255.0.0 Gi0/0` | No | **Yes (High CPU/ARP table bloat)** |\n| **Recursive** | `ip route 10.2.0.0 255.255.0.0 172.16.1.2` | **Yes** (must resolve `172.16.1.2`) | No |\n| **Fully Specified** | `ip route 10.2.0.0 255.255.0.0 Gi0/0 172.16.1.2` | **No** (interface + next-hop bound) | **No (Best Practice)** |\n\n1. **Directly Attached Static Routes:** Specify **only** the outgoing interface (`Gi0/0`). On point-to-point serial links this is harmless, but on **multi-access Ethernet**, the router treats the destination prefix as directly connected on that wire and sends an **ARP Request for every unique destination IP** (`10.2.1.1`, `10.2.1.2`, etc.). This only works if the upstream router has **Proxy ARP** enabled, and it rapidly exhausts ARP cache memory.\n2. **Recursive Static Routes:** Specify **only** the next-hop IP (`172.16.1.2`). The router must perform a second (recursive) RIB lookup to find which exit interface reaches `172.16.1.2`. If the primary interface fails and another route in the RIB still reaches `172.16.1.2` via an unintended path, traffic may reroute unexpectedly.\n3. **Fully Specified Static Routes:** Specify **both** the exit interface **and** the next-hop IP (`Gi0/0 172.16.1.2`). This eliminates both the Proxy ARP hazard and recursive lookups, and binds the route strictly to `Gi0/0` going down.\n\n---\n\n### Floating Static Routes and IP SLA Tracking\n\nA **Floating Static Route** acts as a dormant backup path by assigning an **Administrative Distance higher than the primary dynamic routing protocol**. For example, if OSPF (AD **110**) or Internal EIGRP (AD **90**) provides the primary path, configuring a static route with AD **130** (or **250**) keeps it out of the RIB while the dynamic route is healthy. If the OSPF/EIGRP route disappears, the floating static route immediately enters the RIB.\n\nBecause an Ethernet interface connected to an intermediate switch may stay `up/up` even when an upstream ISP link fails, pair static routes with **IP SLA + Object Tracking** (`track <id>`) so the static route is withdrawn if end-to-end reachability fails:\n\n```ios\n! === Fully Specified Primary + Floating Backup + IP SLA Track ===\nR1(config)# ip sla 10\nR1(config-ip-sla)#  icmp-echo 172.16.1.2 source-interface GigabitEthernet0/0\nR1(config-ip-sla-echo)#  frequency 5\nR1(config-ip-sla-echo)# exit\nR1(config)# ip sla schedule 10 life forever start-time now\nR1(config)# track 10 ip sla 10 reachability\nR1(config-track)# exit\n!\n! === Primary Static (AD 1, tracked) & Floating Backup (AD 130) ===\nR1(config)# ip route 10.50.0.0 255.255.0.0 GigabitEthernet0/0 172.16.1.2 track 10\nR1(config)# ip route 10.50.0.0 255.255.0.0 GigabitEthernet0/1 172.16.2.2 130\n```\n\n---\n\n### Static Routes to Null0 (Loop Prevention & Blackholing)\n\nThe **`Null0`** virtual interface is a bit-bucket that silently drops all packets routed to it without forwarding them. Static routes pointing to `Null0` serve two vital production roles:\n1. **Summary Route Loop Prevention:** When an edge router advertises a supernet summary (e.g., `10.10.0.0/16`) toward a core/ISP while only holding `/24` subnets internally (`10.10.1.0/24`, `10.10.2.0/24`), a packet destined to an unused subnet like `10.10.99.5` would match the router's own default route `0.0.0.0/0` back to the core, creating a **routing loop**. Adding `ip route 10.10.0.0 255.255.0.0 Null0` (or using EIGRP/BGP auto-generated `Null0` summaries) catches unused subnets via Longest Prefix Match and drops them cleanly.\n2. **Remotely Triggered Blackhole (RTBH) / DDoS Mitigation:** Dropping traffic to a `/32` victim or attacker prefix at the network perimeter (`ip route 192.0.2.50 255.255.255.255 Null0`).\n\n---\n\n### IPv6 Static Routes (Link-Local vs. Global Unicast Next-Hop)\n\nIPv6 static routes use `ipv6 route <prefix>/<len> ...` and follow the same recursive, directly attached, fully specified, and floating (AD at the end) rules—with one **mandatory IPv6 rule**:\n- **Link-Local Next-Hop (`fe80::/10`):** Because `fe80::/10` addresses are non-unique across different interfaces, an IPv6 static route using a link-local next-hop **must** be **fully specified** (include the exit interface, e.g., `ipv6 route 2001:db8:2::/64 GigabitEthernet0/0 fe80::2`). IOS rejects `ipv6 route 2001:db8:2::/64 fe80::2` without an interface!\n- **Global Unicast Next-Hop:** May be recursive (`2001:db8:1::2`) or fully specified (`Gi0/0 2001:db8:1::2`).\n\n```ios\n! === IPv6 Static Routes (Fully Specified Link-Local + Floating Backup) ===\nR1(config)# ipv6 unicast-routing\nR1(config)# ipv6 route 2001:db8:20::/48 GigabitEthernet0/0 fe80::2\nR1(config)# ipv6 route 2001:db8:20::/48 GigabitEthernet0/1 2001:db8:12::2 130\n```\n\n---\n\n### Verification and Output Interpretation\n\n```ios\nR1# show ip route static\nCodes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP\n      10.0.0.0/8 is variably subnetted, 2 subnets, 2 masks\nS        10.10.0.0/16 is directly connected, Null0\nS        10.50.0.0/16 [1/0] via 172.16.1.2, GigabitEthernet0/0\n\nR1# show ipv6 route static\nIPv6 Routing Table - default - 4 entries\nS   2001:DB8:20::/48 [1/0]\n     via FE80::2, GigabitEthernet0/0\n```\n\n**Field-by-Field Interpretation:**\n- **`[1/0]`**: Administrative Distance `1` / Metric `0`. The floating backup route (AD `130`) is hidden from the RIB until `track 10` goes down.\n- **`is directly connected, Null0`**: Confirms the `Null0` discard route is active for `10.10.0.0/16`.\n- **`via FE80::2, GigabitEthernet0/0`**: Confirms the IPv6 link-local static route is bound to `Gi0/0`.\n\n---\n\n### Diagnosing Static Route Failures and Proxy ARP Hazards\n\nWhen a static route fails to enter the RIB—or forwards intermittently—check three common root causes:\n1. **Exit Interface Down or Next-Hop Unreachable:** A static route only enters the RIB if its outgoing interface is `up/up` (and if recursive, its next-hop IP resolves via another valid RIB route).\n2. **Proxy ARP Disabled on Neighbor:** If you mistakenly configure a directly attached static route (`ip route 10.2.0.0 255.255.0.0 Gi0/0`) on an Ethernet segment and the upstream router has `no ip proxy-arp` configured, R1 sends ARP Requests for `10.2.x.x` that go unanswered (`Incomplete` in `show arp`), blackholing traffic.\n3. **IP SLA Track State Down:** If `track 10` transitions to `Down`, the tracked static route is cleanly withdrawn from the RIB, allowing the floating static backup (AD 130) to take over.\n\n```ios\nR1# show track 10\nTrack 10\n  IP SLA 10 reachability\n  Reachability is Up\n    4 changes, last change 00:12:30\n  Latest operation return code: OK\n  Latest RTT (millisecs) 2\n  Tracked by:\n    STATIC-IP-ROUTING 0\n```\n**Output Interpretation:**\n- **`Reachability is Up`**: Confirms IP SLA 10 is receiving ICMP echo replies from `172.16.1.2`.\n- **`Tracked by: STATIC-IP-ROUTING 0`**: Confirms the primary static route is bound to `track 10`. As soon as `Reachability` flips to `Down`, `STATIC-IP-ROUTING` removes the AD 1 route and installs the AD 130 floating static route.",
+        "exam_traps": [
+          "Configuring a directly attached static route (`ip route <net> <mask> Gi0/0`) on a multi-access Ethernet link forces the router to ARP for every destination IP and breaks if Proxy ARP is disabled on the neighbor.",
+          "An IPv6 static route with a link-local (`fe80::`) next-hop MUST include the outgoing interface; omitting the interface is rejected by IOS.",
+          "A floating static route requires an AD strictly higher than the primary protocol (e.g., >110 for OSPF, >90 for Internal EIGRP, >20 for eBGP); using AD 100 against OSPF will hijack the OSPF route.",
+          "Static routes without `track` remain in the RIB as long as the local interface stays `up/up`, even if the remote next-hop across a switch is unreachable.",
+          "A `Null0` summary route prevents routing loops for unallocated subnets inside an advertised supernet when a default route (`0.0.0.0/0`) exists."
+        ],
+        "key_takeaways": [
+          "Always prefer Fully Specified static routes (`exit-interface + next-hop IP`) on Ethernet links to prevent Proxy ARP flooding and recursive RIB lookups.",
+          "Floating static routes provide automated backup by setting an Administrative Distance higher than the active dynamic routing protocol.",
+          "Combine static routes with IP SLA (`track`) to detect upstream next-hop failures even when the local Ethernet port remains physically up.",
+          "Use `Null0` static routes to discard traffic to unallocated portions of summarized address blocks and implement RTBH filtering.",
+          "IPv6 static routes pointing to link-local (`fe80::`) next-hops must always specify the outgoing interface."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "6.3-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Consider the following command:\n\n**What does the 5 at the end of the command signify?**",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": "ip route 192.168.10.0 255.255.255.0 10.10.10.2 5",
+          "options": {
+            "A": "metric",
+            "B": "exit interface",
+            "C": "administrative distance",
+            "D": "maximum number of hops to the 192.168.10.0/24 network"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "The trailing integer `5` in `ip route 192.168.10.0 255.255.255.0 10.10.10.2 5` sets the Administrative Distance of the static route to 5 (overriding the default static AD of 1).",
+          "why_others_fail": {
+            "A": "Static routes do not carry a configurable protocol metric at the end of the `ip route` command; the optional trailing number is Administrative Distance.",
+            "B": "An exit interface (such as `Gi0/1`) would appear before or instead of the next-hop IP, never as a bare integer `5` at the end.",
+            "D": "Static routes have no hop-count limit parameter."
+          }
+        },
+        {
+          "id": "6.3-mcq-2",
+          "source": "encor_v8_quiz",
+          "question": "What type of static route is created when the next-hop IP address and exit interface are specified?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "recursive static route",
+            "B": "directly connected static route",
+            "C": "fully specified static route",
+            "D": "floating static route"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "A static route that specifies both the outgoing exit interface and the next-hop IP address (`ip route <prefix> <mask> <exit-if> <next-hop-ip>`) is a fully specified static route.",
+          "why_others_fail": {
+            "A": "A recursive static route specifies only the next-hop IP address, forcing a second RIB lookup to resolve the exit interface.",
+            "B": "A directly attached (directly connected) static route specifies only the exit interface, causing Proxy ARP storms on multi-access Ethernet.",
+            "D": "A floating static route is defined by configuring an Administrative Distance higher than 1—not by specifying both exit interface and next-hop IP."
+          }
+        },
+        {
+          "id": "6.3-mcq-3",
+          "source": "encor_v8_quiz",
+          "question": "Which type of static route typically uses the *distance* parameter in the ip route global configuration command?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "summary static route",
+            "B": "default static route",
+            "C": "floating static route",
+            "D": "standard static route"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "A floating static route deliberately specifies the optional `distance` parameter (higher than the primary dynamic protocol's AD) so it remains hidden in the config until the primary route fails.",
+          "why_others_fail": {
+            "A": "Summary static routes aggregate smaller prefixes into a larger mask using default AD 1.",
+            "B": "Default static routes (`0.0.0.0 0.0.0.0`) typically use default AD 1 unless explicitly configured as a backup floating default.",
+            "D": "Standard primary static routes omit the `distance` parameter and default to AD 1."
+          }
+        },
+        {
+          "id": "6.3-mcq-4",
+          "source": "encor_v8_quiz",
+          "question": "Which route description best defines a floating static route?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "a route with a metric equal to the metric of a corresponding dynamic route",
+            "B": "a route with a metric less than the metric of a corresponding dynamic route",
+            "C": "a route with a metric greater than the metric of a corresponding dynamic route",
+            "D": "a route with an administrative distance less than the administrative distance of a corresponding dynamic route",
+            "E": "a route with an administrative distance greater than the administrative distance of a corresponding dynamic route"
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "A floating static route is configured with an Administrative Distance greater than the AD of the primary dynamic routing protocol so that the dynamic route wins the RIB during normal operation and the static route floats in only upon failure.",
+          "why_others_fail": {
+            "A": "Floating static routes manipulate Administrative Distance, not routing protocol metrics (which cannot be compared across protocols).",
+            "B": "Routing metrics are protocol-specific and do not govern cross-protocol static-vs-dynamic RIB precedence.",
+            "C": "Static routes do not compete via protocol metric against dynamic routes.",
+            "D": "Setting a static route's AD *lower* than the dynamic protocol's AD causes the static route to permanently override the dynamic route instead of acting as a passive backup."
+          }
+        },
+        {
+          "id": "6.3-mcq-5",
+          "source": "encor_v8_quiz",
+          "question": "Which static path would be the primary default path out of the network?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ip route 0.0.0.0 0.0.0.0 12.1.20.2 70",
+            "B": "ip route 0.0.0.0 0.0.0.0 19.68.6.1 60",
+            "C": "ip route 0.0.0.0 0.0.0.0 22.16.20.2 50",
+            "D": "ip route 0.0.0.0 0.0.0.0 22.68.6.1 40"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "When multiple static routes exist for the exact same prefix (`0.0.0.0/0`), the router selects the route with the lowest Administrative Distance. `40` is lower than `50`, `60`, and `70`, making option D the active primary path.",
+          "why_others_fail": {
+            "A": "AD `70` is higher (less trusted) than `40`, `50`, and `60`, making it the last-resort backup.",
+            "B": "AD `60` loses to `40` and `50`, so it stays out of the RIB while lower-AD paths are valid.",
+            "C": "AD `50` loses to AD `40` and only installs if the `22.68.6.1` path is withdrawn."
+          }
+        },
+        {
+          "id": "6.3-mcq-6",
+          "source": "encor_v8_dikta",
+          "question": "Which static route should be used to avoid unintentional forwarding paths with an Ethernet link failure?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "A directly attached static route",
+            "B": "A recursive static route",
+            "C": "A fully specified static route",
+            "D": "A static null route"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "On multi-access Ethernet segments, a fully specified static route (naming both exit interface and next-hop IP) binds the next hop strictly to that interface—preventing Proxy ARP storms and stopping recursive lookups from rerouting traffic out an unintended interface if the link fails.",
+          "why_others_fail": {
+            "A": "A directly attached (exit-interface-only) static route forces the router to ARP for every individual destination IP on Ethernet, breaking if Proxy ARP is disabled.",
+            "B": "A recursive (next-hop-only) static route can re-resolve the next-hop IP via another path (such as a default route) if the intended Ethernet link goes down.",
+            "D": "A static `Null0` route drops matching traffic into a bit-bucket for loop prevention rather than forwarding it out an Ethernet neighbor."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "6.3-lab-1",
+          "title": "Configure Fully Specified Primary & Floating Backup IPv4 Static Routes",
+          "difficulty": "Foundation",
+          "scenario": "Branch router R1 connects to HQ over a primary OSPF-enabled WAN link (`Gi0/0`, next-hop `10.1.12.2`) and a secondary backup Ethernet ISP link (`Gi0/1`, next-hop `172.16.13.2` to R3). Configure a fully specified static default route via R3 that remains passive unless OSPF withdraws its routes, plus a `Null0` summary blackhole route for `192.168.0.0/22` to prevent loops on unassigned subnets.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (Branch Edge)\"] -->|\"Gi0/0 (OSPF AD 110 -> 10.1.12.2)\"| R2[\"R2 (Primary HQ)\"]\n    R1 -.->|\"Gi0/1 (Floating Static AD 115 -> 172.16.13.2)\"| R3[\"R3 (Backup WAN)\"]\n    R1 -->|\"192.168.0.0/22 Summary Discard\"| NULL0[\"Null0\"]",
+          "task_requirements": [
+            "On R1, configure a **fully specified** floating static route for `10.50.0.0/16` pointing out `GigabitEthernet0/1` to next-hop `172.16.13.2` with Administrative Distance `115` (floating behind OSPF AD `110`).",
+            "Configure a static `Null0` loop-prevention discard route on R1 for summary prefix `192.168.0.0/22`.",
+            "Verify `192.168.0.0/22` points to `Null0` in the RIB while `10.50.0.0/16` stays absent as long as OSPF provides `10.50.0.0/16`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip route 10.50.0.0 255.255.0.0 GigabitEthernet0/1 172.16.13.2 115",
+              "ip route 192.168.0.0 255.255.252.0 Null0"
+            ],
+            "required_syntax_elements": [
+              "ip route 10.50.0.0 255.255.0.0 GigabitEthernet0/1 172.16.13.2 115",
+              "ip route 192.168.0.0 255.255.252.0 Null0"
+            ],
+            "verification_commands": [
+              "show ip route static",
+              "show running-config | include ip route",
+              "show ip cef 192.168.3.10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting `GigabitEthernet0/1` (creating a recursive route instead of fully specified) or omitting `172.16.13.2` (creating an exit-interface-only route prone to Proxy ARP issues).",
+              "Setting AD below `110` (e.g., `100` or default `1`), which immediately overrides OSPF instead of floating as a backup.",
+              "Using the wrong subnet mask for `/22` (`255.255.252.0`)."
+            ],
+            "grading_instructions": "Confirm the floating static uses both `GigabitEthernet0/1` and `172.16.13.2` with AD `115`, and `show ip route static` displays `192.168.0.0/22 is directly connected, Null0`."
+          }
+        },
+        {
+          "id": "6.3-lab-2",
+          "title": "Configure IPv6 Static Routes with Link-Local and Global Next Hops",
+          "difficulty": "Intermediate",
+          "scenario": "Enable IPv6 unicast routing on R1 and configure static IPv6 connectivity to two remote prefixes: `2001:db8:20::/64` via R2's link-local address `fe80::2` on `Gi0/0`, and a backup floating IPv6 static route for `2001:db8:30::/64` via global unicast `2001:db8:13::3` on `Gi0/1` with AD `210`.",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (IPv6 Unicast Routing)\"] -->|\"Gi0/0 (Next-Hop fe80::2)\"| R2[\"R2 (2001:db8:20::/64)\"]\n    R1 -.->|\"Gi0/1 (AD 210 -> 2001:db8:13::3)\"| R3[\"R3 (2001:db8:30::/64)\"]",
+          "task_requirements": [
+            "Enable IPv6 routing globally on R1 (`ipv6 unicast-routing`).",
+            "Configure a valid IPv6 static route for `2001:db8:20::/64` using exit interface `GigabitEthernet0/0` and link-local next-hop `fe80::2`.",
+            "Configure a floating IPv6 static route for `2001:db8:30::/64` via `GigabitEthernet0/1` `2001:db8:13::3` with Administrative Distance `210`.",
+            "Verify installed IPv6 static routes in the IPv6 RIB."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ipv6 unicast-routing",
+              "ipv6 route 2001:db8:20::/64 GigabitEthernet0/0 fe80::2",
+              "ipv6 route 2001:db8:30::/64 GigabitEthernet0/1 2001:db8:13::3 210"
+            ],
+            "required_syntax_elements": [
+              "ipv6 unicast-routing",
+              "ipv6 route 2001:db8:20::/64 GigabitEthernet0/0 fe80::2",
+              "210"
+            ],
+            "verification_commands": [
+              "show ipv6 route static",
+              "show ipv6 cef 2001:db8:20::1"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forgetting `ipv6 unicast-routing`, preventing IPv6 forwarding.",
+              "Omitting `GigabitEthernet0/0` before `fe80::2` (IOS rejects link-local static next hops without an explicit egress interface).",
+              "Leaving AD at default `1` on the backup route."
+            ],
+            "grading_instructions": "Confirm `ipv6 unicast-routing` is enabled, the link-local static route includes `GigabitEthernet0/0`, and `show ipv6 route static` shows `2001:db8:20::/64` installed via `FE80::2`."
+          }
+        }
+      ]
+    },
+    {
+      "id": "6.4",
+      "title": "Policy-Based Routing (PBR)",
+      "page_range": {
+        "book": "146-148",
+        "pdf": "199-201"
+      },
+      "exam_domain": "3.2.d Describe policy-based routing",
+      "practical_applicable": true,
+      "topics_covered": [
+        "PBR vs. Destination-Based RIB Forwarding",
+        "Route-Map Match/Set Logic, set ip next-hop vs. default next-hop, Local PBR"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The VIP Concierge Bypass at the Highway Tollbooth",
+          "story": "Ordinarily, every car entering a highway interchange is routed purely by the destination painted on its license plate—that is standard RIB forwarding. Policy-Based Routing (PBR) stations a VIP concierge right at the ingress tollbooth before cars ever read the standard highway signs. The concierge inspects the driver's origin city (source IP), cargo type (TCP/UDP port), or vehicle length (packet size).\n\nIf a vehicle matches a VIP policy rule, the concierge waves it directly onto a dedicated express lane (`set ip next-hop`)—bypassing the public highway signs completely. Alternatively, using a softer 'fallback concierge' rule (`set ip default next-hop`), the concierge lets cars follow standard highway signs if a specific posted route exists, stepping in only when the driver would otherwise be sent down the generic 'All Other Traffic' exit."
+        },
+        "what_it_is": "Policy-Based Routing (PBR) overrides normal destination-based RIB/FIB forwarding by evaluating inbound packets against a `route-map` on the ingress interface (or for locally originated traffic via Local PBR). It enables forwarding decisions based on source IP, application port, DSCP/ToS, or packet size, supporting multi-ISP steering, QoS marking, and selective traffic redirection.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Source 10.1.10.50)\"] -->|\"Ingress Gi0/0 (ip policy route-map)\"| R1_PBR{\"R1 PBR Engine (Before RIB)\"}\n    R1_PBR -->|\"permit match + set ip next-hop 10.1.12.2\"| R2[\"R2 (Policy Path / ISP-B)\"]\n    R1_PBR -->|\"deny or no match (Normal Forwarding)\"| R1_RIB[\"R1 Destination RIB / CEF FIB\"]\n    R1_RIB -->|\"LPM / Default Route 0.0.0.0/0\"| R3[\"R3 (Primary RIB Path / ISP-A)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Policy-Based Routing (PBR) Architecture\n\nStandard IP routing forwards packets exclusively based on **destination IP address** via the RIB/CEF table. **Policy-Based Routing (PBR)** overrides normal destination-based forwarding by inspecting **source IP, protocol, L4 port, packet length, or DSCP/Precedence** on ingress and steering matching traffic to a custom next-hop or exit interface—essential for multi-ISP source routing, VoIP/data path separation, and security scrubbing.\n\n#### PBR Order of Operations\n1. A packet arrives on an interface configured with `ip policy route-map <NAME>`.\n2. **Before** consulting the RIB/CEF table, the router evaluates the `route-map` sequences in ascending numerical order.\n3. **First Match Wins:**\n   - If a `permit` sequence matches, its `set` actions execute immediately (overriding normal routing).\n   - If a **`deny`** sequence matches, PBR **stops processing** and falls back to normal destination-based RIB/CEF routing (it does **not** drop the packet!).\n   - If the packet reaches the **implicit deny** at the end of the `route-map`, it falls back to normal RIB/CEF routing.\n\n---\n\n### PBR Match and Set Clauses\n\n**Common `match` Clauses:**\n- `match ip address <acl-name | acl-number | prefix-list>`: Matches source/destination IP, protocol, and TCP/UDP ports (extended ACLs are most common).\n- `match length <min> <max>`: Matches total Layer 3 packet size in bytes (e.g., routing small VoIP/ACK packets differently from jumbo bulk transfers).\n\n**Critical `set` Next-Hop Distinctions:**\n| `set` Command | Behavior When Next-Hop Is Valid | Behavior When Next-Hop Is Down / Unreachable |\n| :--- | :--- | :--- |\n| **`set ip next-hop <ip>`** | Overrides RIB **even if** a specific RIB route exists | Falls back to normal RIB routing (or next `set` IP) |\n| **`set ip default next-hop <ip>`** | Overrides **only** if NO specific route exists in RIB (acts like a policy default route) | Uses normal RIB route if one exists; otherwise uses this next-hop |\n| **`set interface <intf>`** | Forces packet out `<intf>` (use on point-to-point links; avoid on Ethernet without `next-hop`) | Falls back to normal RIB routing |\n| **`set ip precedence` / `set dscp`** | Marks QoS header bits without altering forwarding | N/A |\n\n> **Exam Rule:** `set ip next-hop` is evaluated **before** the routing table; `set ip default next-hop` is evaluated **after** checking the routing table for an explicit (non-default) route.\n\n---\n\n### Transit PBR vs. Local PBR\n\nBy default, `ip policy route-map <NAME>` on an interface applies **only to transit packets** entering that interface—it does **not** affect traffic originated by the router itself (such as router-sourced pings, BGP/OSPF, SSH, or syslog). To apply PBR to **locally generated** router traffic, configure **Local PBR** globally:\n\n```ios\n! === Extended ACLs for Selective Steering ===\nR1(config)# ip access-list extended ACL_CORP_NET\nR1(config-ext-acl)#  permit ip 10.10.10.0 0.0.0.255 any\nR1(config-ext-acl)# exit\nR1(config)# ip access-list extended ACL_LOCAL_PING\nR1(config-ext-acl)#  permit icmp host 10.1.1.1 any\nR1(config-ext-acl)# exit\n!\n! === Route-Map: Bypass internal 10.0.0.0/8 via deny, steer Corp Internet to ISP2 ===\nR1(config)# ip access-list extended ACL_INTERNAL\nR1(config-ext-acl)#  permit ip any 10.0.0.0 0.255.255.255\nR1(config-ext-acl)# exit\n!\nR1(config)# route-map PBR_STEER deny 10\nR1(config-route-map)#  match ip address ACL_INTERNAL\nR1(config-route-map)# exit\nR1(config)# route-map PBR_STEER permit 20\nR1(config-route-map)#  match ip address ACL_CORP_NET\nR1(config-route-map)#  set ip next-hop 203.0.113.2\nR1(config-route-map)#  set ip precedence priority\nR1(config-route-map)# exit\n!\n! === Apply to Ingress LAN Interface (Transit) and Globally (Local PBR) ===\nR1(config)# interface GigabitEthernet0/0\nR1(config-if)#  ip policy route-map PBR_STEER\nR1(config-if)# exit\nR1(config)# ip local policy route-map PBR_STEER\n```\n\nNotice sequence `deny 10` matching `ACL_INTERNAL`: traffic from `10.10.10.0/24` destined to internal `10.x.x.x` subnets matches `deny 10` and immediately falls back to the normal OSPF/EIGRP RIB instead of being sent out ISP2 (`203.0.113.2`).\n\n---\n\n### Verification and Output Interpretation\n\n```ios\nR1# show ip policy\nInterface      Route map\nGi0/0          PBR_STEER\nlocal          PBR_STEER\n\nR1# show route-map PBR_STEER\nroute-map PBR_STEER, deny, sequence 10\n  Match clauses:\n    ip address (access-lists): ACL_INTERNAL\n  Set clauses:\n  Policy routing matches: 142 packets, 11928 bytes\nroute-map PBR_STEER, permit, sequence 20\n  Match clauses:\n    ip address (access-lists): ACL_CORP_NET\n  Set clauses:\n    ip next-hop 203.0.113.2\n    ip precedence priority\n  Policy routing matches: 890 packets, 747600 bytes\n```\n\n**Field-by-Field Interpretation:**\n- **`show ip policy`**: Lists every interface running transit PBR (`Gi0/0`) plus `local` when `ip local policy route-map` is active.\n- **`Policy routing matches: 142 packets`** under `deny 10`: Confirms internal traffic hit sequence 10 and exited PBR to normal routing.\n- **`Policy routing matches: 890 packets`** under `permit 20`: Confirms 890 packets were policy-routed to `203.0.113.2` with IP Precedence set to `priority` (1). For real-time packet-by-packet verification in labs, use `debug ip policy` (or `traceroute` from a source host).\n\n---\n\n### Next-Hop Availability Verification (`verify-availability`) and Debug Output\n\nA classic PBR outage occurs when the PBR next-hop router (`203.0.113.2`) is connected across a Layer 2 switch: if `203.0.113.2` crashes, R1's `Gi0/1` interface stays `up/up` and ARP may remain cached briefly, causing PBR to blackhole traffic instead of failing over.\n\nSolve this by binding **IP SLA Object Tracking** directly inside the `route-map` using **`set ip next-hop verify-availability`**:\n\n```ios\nR1(config)# track 20 ip sla 20 reachability\nR1(config-track)# exit\nR1(config)# route-map PBR_STEER permit 20\nR1(config-route-map)#  match ip address ACL_CORP_NET\nR1(config-route-map)#  set ip next-hop verify-availability 203.0.113.2 10 track 20\nR1(config-route-map)#  set ip next-hop verify-availability 198.51.100.2 20 track 21\n```\nHere, sequence `10` (`203.0.113.2`) is used while `track 20` is `Up`. If `track 20` goes `Down`, PBR automatically skips to sequence `20` (`198.51.100.2`), or falls back to the RIB if both trackers are `Down`.\n\n#### Real-Time PBR Verification (`debug ip policy`)\n```ios\nR1# debug ip policy\n*Mar 15 14:30:11.210: IP: s=10.10.10.50 (GigabitEthernet0/0), d=8.8.8.8, len 100, FIB policy match\n*Mar 15 14:30:11.210: IP: s=10.10.10.50 (GigabitEthernet0/0), d=8.8.8.8, g=203.0.113.2, len 100, FIB policy routed\n*Mar 15 14:30:12.005: IP: s=10.10.10.50 (GigabitEthernet0/0), d=10.99.1.10, len 100, FIB policy rejected(no match) -> normal forwarding\n```\nNotice how `8.8.8.8` logs **`FIB policy routed`** with gateway `g=203.0.113.2`, whereas `10.99.1.10` logs **`normal forwarding`** after hitting `deny 10`.\n\n#### PBR Order of Operations with NAT and QoS\nOn an ingress interface, IOS-XE evaluates **Input QoS classification** and **Inbound ACLs** before **PBR**. Importantly, PBR executes **before** standard destination-based RIB/CEF lookup and **before** outbound NAT (`ip nat inside` -> `ip nat outside` translation). Therefore, if PBR steers traffic out an alternate ISP exit interface, make sure your NAT `route-map` matches that alternate exit interface so translated traffic uses the correct public IP pool.",
+        "exam_traps": [
+          "A `route-map ... deny` statement in PBR does NOT drop packets; it stops PBR evaluation and returns the packet to normal destination-based RIB/CEF routing.",
+          "`ip policy route-map` on an interface only affects transit traffic entering that interface; router-generated traffic requires `ip local policy route-map`.",
+          "`set ip next-hop` overrides the RIB unconditionally (when the next-hop is reachable), whereas `set ip default next-hop` only applies if no explicit non-default route exists in the RIB.",
+          "Multiple `match` commands on separate lines inside one route-map sequence use logical AND, whereas multiple values on the same `match` line use logical OR.",
+          "If the next-hop specified by `set ip next-hop` becomes unreachable (ARP/connected subnet down), PBR falls back to normal RIB routing unless `set ip next-hop verify-availability` or multiple next-hops are used."
+        ],
+        "key_takeaways": [
+          "PBR overrides destination-based routing on ingress interfaces using `route-map` sequences evaluated top-down (first match wins).",
+          "Use `deny` sequences at the top of a PBR `route-map` to exempt internal/management traffic so it follows the normal RIB.",
+          "Apply `ip policy route-map <name>` on the ingress interface for transit traffic and `ip local policy route-map <name>` globally for router-originated traffic.",
+          "Distinguish `set ip next-hop` (checked before RIB) from `set ip default next-hop` (checked only when no specific RIB route exists).",
+          "Verify PBR bindings and hit counters with `show ip policy` and `show route-map <name>`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "6.4-mcq-1",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer applies `ip policy route-map STEER` inbound on `Gi0/0`. Sequence 10 of `STEER` uses `deny` matching traffic from `10.1.50.0/24`, while sequence 20 uses `permit` matching `10.1.0.0/16` with `set ip next-hop 192.0.2.2`. What happens to a packet sourced from `10.1.50.10` entering `Gi0/0`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It exits PBR evaluation immediately and is forwarded normally using the router's destination-based RIB/CEF FIB.",
+            "B": "It is dropped silently by the PBR engine without consulting the routing table.",
+            "C": "It falls through to sequence 20 and is forwarded to `192.0.2.2`.",
+            "D": "It is punted to `Null0` and generates an ICMP Unreachable message back to `10.1.50.10`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "In a PBR `route-map`, a `deny` sequence does NOT drop packets; it terminates PBR processing for matched traffic and hands the packet back to normal destination-based RIB/FIB forwarding.",
+          "why_others_fail": {
+            "B": "PBR `deny` clauses exempt traffic from policy routing rather than acting as a security ACL drop (to drop in PBR, a `permit` clause must `set interface Null0`).",
+            "C": "Because sequence 10 matched the packet, evaluation stops at sequence 10 and never proceeds to sequence 20.",
+            "D": "Traffic only goes to `Null0` if explicitly configured with `set interface Null0` inside a `permit` sequence."
+          }
+        },
+        {
+          "id": "6.4-mcq-2",
+          "source": "encor_v1_2_generated",
+          "question": "A router's RIB contains an OSPF route for internal subnet `10.20.0.0/16` via `172.16.1.2` and a default route `0.0.0.0/0` via `198.51.100.1` (ISP-A). An ingress PBR policy on the LAN interface matches host `10.1.1.10` and applies `set ip default next-hop 203.0.113.2` (ISP-B). Where does the router forward packets from `10.1.1.10` destined to `10.20.5.5` versus `8.8.8.8`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Traffic to `10.20.5.5` uses OSPF (`172.16.1.2`), while traffic to `8.8.8.8` uses ISP-B (`203.0.113.2`).",
+            "B": "Both `10.20.5.5` and `8.8.8.8` are policy-routed to ISP-B (`203.0.113.2`).",
+            "C": "Traffic to `10.20.5.5` uses ISP-B (`203.0.113.2`), while traffic to `8.8.8.8` uses ISP-A (`198.51.100.1`).",
+            "D": "Both destinations follow the RIB (`172.16.1.2` and `198.51.100.1`) because `set ip default next-hop` only activates if `0.0.0.0/0` is absent from the RIB."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "`set ip default next-hop` checks the RIB first for an explicit non-default route: `10.20.5.5` matches `10.20.0.0/16` (OSPF), so normal RIB forwarding wins; `8.8.8.8` only matches `0.0.0.0/0` (no explicit specific route), so PBR overrides the default route and forwards via `203.0.113.2`.",
+          "why_others_fail": {
+            "B": "Overriding *all* RIB routes—including explicit non-default routes like `10.20.0.0/16`—is the behavior of `set ip next-hop`, not `set ip default next-hop`.",
+            "C": "This reverses the `set ip default next-hop` evaluation order.",
+            "D": "Even when a `0.0.0.0/0` default route exists in the RIB, `set ip default next-hop` overrides it whenever no *more specific* non-default route matches the destination."
+          }
+        },
+        {
+          "id": "6.4-mcq-3",
+          "source": "encor_v1_2_generated",
+          "question": "An administrator applies `ip policy route-map ISP_BACKUP` on `Gi0/1` to steer ICMP echo requests toward `192.0.2.50` via a secondary WAN router. Transit pings from an attached PC follow the secondary path as expected, but when the administrator runs `ping 192.0.2.50` directly from the router CLI, packets still follow the primary RIB path. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Interface-applied `ip policy route-map` evaluates only transit packets entering that interface; router-originated traffic requires `ip local policy route-map` globally.",
+            "B": "PBR does not inspect ICMP packets; it only evaluates TCP and UDP flows.",
+            "C": "CEF must be disabled globally before PBR can evaluate traffic generated by the router.",
+            "D": "Interface PBR applies outbound on the egress WAN interface rather than inbound on `Gi0/1`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Standard `ip policy route-map` operates exclusively on transit packets arriving inbound on that interface. Traffic generated locally by the router itself (CLI `ping`, SSH, Syslog, NTP) bypasses ingress interface PBR unless `ip local policy route-map <name>` is configured in global configuration mode.",
+          "why_others_fail": {
+            "B": "PBR route-maps support extended ACLs matching any IP protocol, including ICMP, TCP, and UDP.",
+            "C": "CEF accelerates PBR in hardware/software and does not need to be disabled for transit or local PBR.",
+            "D": "PBR is always evaluated inbound on ingress interfaces (`ip policy route-map`), never outbound."
+          }
+        },
+        {
+          "id": "6.4-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures PBR over an Ethernet WAN segment shared via a switch using `set ip next-hop 198.51.100.2`. If the upstream ISP router `198.51.100.2` crashes while the local switch link stays `up/up`, what prevents PBR from blackholing matched traffic?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Configuring `set ip next-hop verify-availability` coupled with an IP SLA tracked object.",
+            "B": "Adding a second `route-map` sequence with `deny` below sequence 10.",
+            "C": "Configuring `ip cef` globally so the FIB automatically removes unreachable PBR next hops.",
+            "D": "Replacing `set ip next-hop` with `set interface GigabitEthernet0/0`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Over a switched Ethernet segment, the router's physical interface remains `up/up` even if the ISP router behind the switch dies, and an ARP entry may linger briefly or remain stale. Using `set ip next-hop verify-availability <ip> <seq> track <obj>` ties PBR next-hop validity to an active IP SLA probe, falling back to normal RIB routing immediately on probe failure.",
+          "why_others_fail": {
+            "B": "A trailing `deny` sequence is never reached if sequence 10 matches the packet.",
+            "C": "CEF accelerates valid adjacencies, but without `verify-availability` tracking, PBR does not perform active L3 keepalive probing of the upstream ISP gateway.",
+            "D": "`set interface` on a multi-access Ethernet segment fails or causes Proxy ARP problems and still remains `up/up` if the switch link stays active."
+          }
+        },
+        {
+          "id": "6.4-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer applies `ip policy route-map STEER_ISP2` on R1's LAN interface `Gi0/0`. Workstations on `Gi0/0` now exit via ISP2, but when the engineer runs `ping 8.8.8.8 source Gi0/0` directly from R1's CLI, packets still exit via ISP1. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "ICMP echo packets are never evaluated by PBR.",
+            "B": "Interface-level `ip policy route-map` only applies to transit packets; router-generated traffic requires `ip local policy route-map STEER_ISP2`.",
+            "C": "PBR only inspects packets when `set ip default next-hop` is configured.",
+            "D": "CEF must be disabled globally before PBR can match router-sourced traffic."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Packets generated locally by the router's own control/management plane do not enter an ingress interface and bypass `ip policy route-map`. Global `ip local policy route-map STEER_ISP2` is required to policy-route locally originated traffic.",
+          "why_others_fail": {
+            "A": "PBR can match ICMP, TCP, UDP, or any IP protocol via extended ACLs.",
+            "C": "`set ip next-hop` works for both transit and local PBR; `default next-hop` simply changes RIB precedence.",
+            "D": "CEF works alongside PBR in IOS-XE and should remain enabled."
+          }
+        },
+        {
+          "id": "6.4-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "A PBR `route-map` has sequence `10 deny` matching `10.1.1.0/24 -> 10.2.2.0/24` and sequence `20 permit` matching `10.1.1.0/24 -> any` with `set ip next-hop 198.51.100.2`. What happens to a packet from `10.1.1.5` destined to `10.2.2.10`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The packet is dropped immediately by sequence 10.",
+            "B": "The packet exits sequence 10 and is forwarded using R1's normal destination-based routing table.",
+            "C": "The packet skips sequence 10 and is policy-routed to `198.51.100.2` by sequence 20.",
+            "D": "The packet is sent to `Null0` because no `set` clause is defined in sequence 10."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In PBR, matching a `deny` sequence terminates `route-map` evaluation and falls back to normal destination-based RIB/CEF routing—it never drops the packet.",
+          "why_others_fail": {
+            "A": "ACLs drop packets on `deny`, whereas PBR `route-map ... deny` simply exempts the packet from PBR and hands it back to normal routing.",
+            "C": "Route-maps are first-match-wins; once sequence 10 matches, sequence 20 is never evaluated.",
+            "D": "PBR never sends traffic to `Null0` unless `set interface Null0` is explicitly configured."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "6.4-lab-1",
+          "title": "Steer Selective Source Traffic with PBR & Local PBR",
+          "difficulty": "Intermediate",
+          "scenario": "R1 forwards standard corporate traffic out `Gi0/1` to primary ISP-A (`203.0.113.2`), while a secondary ISP-B link sits on `Gi0/2` (`198.51.100.2`). Configure Policy-Based Routing on LAN ingress `Gi0/0` so subnet `10.1.20.0/24` is steered to ISP-B (exempting internal `10.0.0.0/8` destinations via `deny`), and configure Local PBR so router-originated management traffic sourced from Loopback0 (`10.255.1.1`) also uses ISP-B.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (10.1.20.10/24)\"] -->|\"Ingress Gi0/0 (PBR)\"| R1[\"R1 (PBR + Local PBR)\"]\n    R1 -->|\"Primary RIB (Gi0/1)\"| R2[\"R2 (ISP-A: 203.0.113.2)\"]\n    R1 -->|\"PBR Policy Path (Gi0/2)\"| R3[\"R3 (ISP-B: 198.51.100.2)\"]",
+          "task_requirements": [
+            "Create extended ACL `ACL_INTERNAL` matching `10.1.20.0 0.0.0.255` to `10.0.0.0 0.255.255.255`, and `ACL_GUEST_WEB` matching `10.1.20.0 0.0.0.255` to `any`.",
+            "Create `route-map PBR_ISP_B`: sequence `10` `deny` matching `ACL_INTERNAL` (falling back to RIB), and sequence `20` `permit` matching `ACL_GUEST_WEB` with `set ip next-hop 198.51.100.2`.",
+            "Apply `PBR_ISP_B` inbound on `GigabitEthernet0/0`.",
+            "Create ACL `ACL_LOCAL_MGMT` matching host `10.255.1.1` to `any`, build `route-map LOCAL_PBR permit 10` setting `next-hop 198.51.100.2`, and apply it via `ip local policy route-map LOCAL_PBR`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "ip access-list extended ACL_INTERNAL",
+              " permit ip 10.1.20.0 0.0.0.255 10.0.0.0 0.255.255.255",
+              "ip access-list extended ACL_GUEST_WEB",
+              " permit ip 10.1.20.0 0.0.0.255 any",
+              "ip access-list extended ACL_LOCAL_MGMT",
+              " permit ip host 10.255.1.1 any",
+              "route-map PBR_ISP_B deny 10",
+              " match ip address ACL_INTERNAL",
+              "route-map PBR_ISP_B permit 20",
+              " match ip address ACL_GUEST_WEB",
+              " set ip next-hop 198.51.100.2",
+              "interface GigabitEthernet0/0",
+              " ip policy route-map PBR_ISP_B",
+              "route-map LOCAL_PBR permit 10",
+              " match ip address ACL_LOCAL_MGMT",
+              " set ip next-hop 198.51.100.2",
+              "ip local policy route-map LOCAL_PBR"
+            ],
+            "required_syntax_elements": [
+              "route-map PBR_ISP_B deny 10",
+              "set ip next-hop 198.51.100.2",
+              "ip policy route-map PBR_ISP_B",
+              "ip local policy route-map LOCAL_PBR"
+            ],
+            "verification_commands": [
+              "show ip policy",
+              "show route-map PBR_ISP_B",
+              "show route-map LOCAL_PBR"
+            ],
+            "common_mistakes_to_penalize": [
+              "Placing `permit` before `deny` in `PBR_ISP_B`, causing internal `10.0.0.0/8` traffic to get policy-routed out to ISP-B.",
+              "Applying `ip policy route-map` on egress `Gi0/1` or `Gi0/2` instead of ingress `Gi0/0`.",
+              "Omitting `ip local policy route-map` when testing or steering router-originated Loopback0 traffic."
+            ],
+            "grading_instructions": "Verify `show ip policy` shows `Gi0/0 -> PBR_ISP_B` and global Local PBR `LOCAL_PBR`, and `show route-map` confirms packet/byte match counters increment during traffic tests."
+          }
+        }
+      ]
+    },
+    {
+      "id": "6.5",
+      "title": "Virtual Routing and Forwarding (VRF)",
+      "page_range": {
+        "book": "149-151",
+        "pdf": "202-204"
+      },
+      "exam_domain": "2.2.a Configure and verify VRF (10% Virtualization)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "VRF-Lite Control-Plane & RIB/FIB Isolation",
+        "VRF-Aware Routing Protocols, Overlapping Subnets & Verification"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Separate Mailrooms Inside One Apartment Tower",
+          "story": "Consider two competing companies—Alpha Corp and Beta Inc—renting separate floors inside the exact same office tower. Both companies happen to label their main executive suite 'Suite 100.' If the building shared a single mailroom, letters addressed to 'Suite 100' would collide hopelessly.\n\nInstead, the building builds two completely walled-off mailrooms (VRFs) in the basement, each with its own sorting rack (RIB), delivery cart (FIB), and uniformed courier (VRF-aware routing protocol). Letters arriving through Alpha's lobby chute go strictly into Alpha's mailroom and can only reach Alpha's 'Suite 100,' never leaking across the wall into Beta's mailroom unless management constructs a deliberate, heavily guarded transfer window."
+        },
+        "what_it_is": "Virtual Routing and Forwarding (VRF) virtualizes a single physical router into multiple independent Layer 3 routing instances, each with its own isolated RIB, CEF FIB, and Layer 3 interfaces. When deployed without MPLS/MP-BGP across enterprise campuses or WAN edges (known as VRF-Lite), it enables multi-tenant segmentation and overlapping IP address spaces on shared hardware.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (10.10.10.10/24 - Tenant Blue)\"] -->|\"Gi0/1 (vrf forwarding Blue)\"| R1_BLUE[\"R1 VRF Blue (Isolated RIB / CEF FIB)\"]\n    PC2[\"PC2 (10.10.10.10/24 - Tenant Red)\"] -->|\"Gi0/2 (vrf forwarding Red)\"| R1_RED[\"R1 VRF Red (Isolated RIB / CEF FIB)\"]\n    R1_BLUE -->|\"Gi0/0.10 (802.1Q VLAN 10)\"| R2_BLUE[\"R2 VRF Blue\"]\n    R1_RED -->|\"Gi0/0.20 (802.1Q VLAN 20)\"| R2_RED[\"R2 VRF Red\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Virtual Routing and Forwarding (VRF) and VRF-Lite Architecture\n\n**Virtual Routing and Forwarding (VRF)** virtualizes a single physical router into multiple completely isolated Layer 3 routing instances—analogous to how VLANs virtualize a Layer 2 switch. Each VRF maintains its own:\n- **Independent Routing Information Base (RIB)** and **CEF Forwarding Information Base (FIB)**.\n- **Independent ARP / Neighbor Discovery table** and **dynamic routing protocol instances**.\n- **Complete IP Overlap Support:** Two different VRFs (e.g., `CUST_A` and `CUST_B`) can simultaneously use the exact same `10.1.1.0/24` subnet on the same physical router with zero address collision or cross-tenant leakage.\n\nWhen VRF is deployed **without** MPLS or MP-BGP—typically across campus, branch, or data center segmentation boundaries—it is called **VRF-Lite**. Multi-hop VRF-Lite extends each VRF across switches or routers by mapping each VRF to a dedicated **802.1Q VLAN / subinterface** on inter-router trunks.\n\n---\n\n### VRF Configuration: Modern `vrf definition` vs. Legacy `ip vrf`\n\nCisco IOS-XE supports two configuration styles:\n1. **Modern Multi-Address-Family (`vrf definition <NAME>`):** Supports both `address-family ipv4` and `address-family ipv6` under one VRF, and binds interfaces with `vrf forwarding <NAME>`. **Recommended for ENCOR / IOS-XE.**\n2. **Legacy IPv4-Only (`ip vrf <NAME>`):** Supports IPv4 only and binds interfaces with `ip vrf forwarding <NAME>`.\n\n> **Critical Operational Hazard:** Executing `vrf forwarding <NAME>` (or `ip vrf forwarding <NAME>`) on an interface that already has an IP address **immediately removes the IP address** from the interface (`% Interface GigabitEthernet0/1 IPv4 disabled and address(es) removed due to enabling VRF CUST_A`). Always re-apply the IP address **after** binding the VRF!\n\n```ios\n! === Define Multi-AF VRFs ===\nR1(config)# vrf definition CUST_A\nR1(config-vrf)#  description Tenant_Alpha\nR1(config-vrf)#  address-family ipv4\nR1(config-vrf-af)#  exit-address-family\nR1(config-vrf)#  address-family ipv6\nR1(config-vrf-af)#  exit-address-family\nR1(config-vrf)# exit\n!\nR1(config)# vrf definition CUST_B\nR1(config-vrf)#  address-family ipv4\nR1(config-vrf-af)#  exit-address-family\nR1(config-vrf)# exit\n!\n! === Bind Interfaces (Overlapping 10.1.1.0/24 Subnets) ===\nR1(config)# interface GigabitEthernet0/1\nR1(config-if)#  vrf forwarding CUST_A\nR1(config-if)#  ip address 10.1.1.1 255.255.255.0\nR1(config-if)# exit\nR1(config)# interface GigabitEthernet0/2\nR1(config-if)#  vrf forwarding CUST_B\nR1(config-if)#  ip address 10.1.1.1 255.255.255.0\nR1(config-if)# exit\n!\n! === Multi-Hop VRF-Lite 802.1Q Subinterfaces ===\nR1(config)# interface GigabitEthernet0/0.10\nR1(config-subif)#  encapsulation dot1Q 10\nR1(config-subif)#  vrf forwarding CUST_A\nR1(config-subif)#  ip address 172.16.10.1 255.255.255.252\nR1(config-subif)# exit\nR1(config)# interface GigabitEthernet0/0.20\nR1(config-subif)#  encapsulation dot1Q 20\nR1(config-subif)#  vrf forwarding CUST_B\nR1(config-subif)#  ip address 172.16.20.1 255.255.255.252\n```\n\n---\n\n### VRF-Aware Routing Protocols and Static Routes\n\nRouting protocols must be explicitly bound to each VRF so updates stay isolated:\n- **Static Routes:** `ip route vrf CUST_A 192.168.50.0 255.255.255.0 172.16.10.2`\n- **OSPF:** Uses a separate process ID per VRF (`router ospf 10 vrf CUST_A`)\n- **EIGRP (Named Mode):** Uses a single `router eigrp ENTERPRISE` process with separate `address-family ipv4 unicast vrf CUST_A autonomous-system 100` blocks.\n\n```ios\n! === VRF-Aware OSPF & EIGRP Named Mode ===\nR1(config)# router ospf 10 vrf CUST_A\nR1(config-router)#  router-id 10.10.10.1\nR1(config-router)#  network 10.1.1.0 0.0.0.255 area 0\nR1(config-router)#  network 172.16.10.0 0.0.0.3 area 0\nR1(config-router)# exit\n!\nR1(config)# router eigrp VRF_CORE\nR1(config-router)#  address-family ipv4 unicast vrf CUST_B autonomous-system 200\nR1(config-router-af)#   network 10.1.1.0 0.0.0.255\nR1(config-router-af)#   network 172.16.20.0 0.0.0.3\n```\n\n---\n\n### VRF Verification and Troubleshooting Commands\n\nStandard `show ip route` and `ping` inspect **only the global (default) routing table**. You must pass `vrf <NAME>` to every show and diagnostic command:\n\n```ios\nR1# show vrf\n  Name                             Default RD            Protocols   Interfaces\n  CUST_A                           <not set>             ipv4,ipv6   Gi0/0.10\n                                                                     Gi0/1\n  CUST_B                           <not set>             ipv4        Gi0/0.20\n                                                                     Gi0/2\n\nR1# show ip route vrf CUST_A\nRouting Table: CUST_A\nCodes: L - local, C - connected, S - static, O - OSPF\nGateway of last resort is not set\n\n      10.0.0.0/8 is variably subnetted, 2 subnets, 2 masks\nC        10.1.1.0/24 is directly connected, GigabitEthernet0/1\nL        10.1.1.1/32 is directly connected, GigabitEthernet0/1\nO        10.2.2.0/24 [110/2] via 172.16.10.2, 00:05:14, GigabitEthernet0/0.10\n\nR1# ping vrf CUST_A 10.2.2.1\nType escape sequence to abort.\nSending 5, 100-byte ICMP Echos to 10.2.2.1, timeout is 2 seconds:\n!!!!!\nSuccess rate is 100 percent (5/5), round-trip min/avg/max = 1/2/3 ms\n```\n\n**Field-by-Field Interpretation:**\n- **`Default RD <not set>`**: In VRF-Lite (without MP-BGP), a Route Distinguisher (`rd`) is **optional**; it is only mandatory when exporting VRF routes into MP-BGP.\n- **`show ip route vrf CUST_A`**: Confirms `10.1.1.0/24` and OSPF-learned `10.2.2.0/24` exist solely inside `CUST_A`'s RIB.\n- **`ping vrf CUST_A 10.2.2.1`**: Explicitly sources the ICMP echo inside `CUST_A`'s routing table; omitting `vrf CUST_A` would fail because `10.2.2.1` does not exist in the global table.\n\n---\n\n### Legacy `ip vrf` vs. Modern `vrf definition` and Management Isolation\n\n| Feature | Legacy `ip vrf <NAME>` | Modern `vrf definition <NAME>` |\n| :--- | :--- | :--- |\n| **Address Families** | IPv4 only | **IPv4 and IPv6** (Dual-Stack) |\n| **Interface Command** | `ip vrf forwarding <NAME>` | **`vrf forwarding <NAME>`** |\n| **IOS-XE Support** | Deprecated on newer platforms | **Standard / Recommended** |\n| **Management VRF (`Mgmt-vrf`)** | Supported | **Default on Catalyst 9000 (`Gi0/0`)** |\n\n#### Out-of-Band Management VRF (`Mgmt-vrf`)\nModern Catalyst 9200/9300/9500 switches and ISR/ASR routers place the dedicated RJ-45 management port (`GigabitEthernet0/0`) inside a pre-built VRF named **`Mgmt-vrf`**. This isolates SSH, SNMP, TACACS+, and Syslog traffic from the global production routing table. Remember to specify the VRF when sourcing management services or testing reachability from the switch:\n\n```ios\n! === VRF-Aware Traceroute and Management Services ===\nSW1# traceroute vrf CUST_A 10.2.2.1\nSW1# ping vrf Mgmt-vrf 192.168.254.10\nSW1(config)# ip ssh source-interface GigabitEthernet0/0\nSW1(config)# logging host 192.168.254.10 vrf Mgmt-vrf\nSW1(config)# snmp-server host 192.168.254.10 vrf Mgmt-vrf version 3 auth MON_USER\n```\n\nWithout `vrf Mgmt-vrf` on `logging host` or `snmp-server host`, the router attempts to send syslog/SNMP traps via the **global** RIB rather than the out-of-band management interface.\n\n#### VRF Route Leaking and CEF Verification\nBy default, traffic can never cross between two VRFs or between a VRF and the global routing table. When shared services (DNS, NTP, Active Directory) reside in a `SHARED` VRF or the global table, **Static VRF Route Leaking** can bridge specific `/32` or `/24` prefixes by specifying `global` at the end of a static route (e.g., `ip route vrf CUST_A 192.168.50.10 255.255.255.255 10.255.1.2 global` alongside a return route `ip route 10.1.1.0 255.255.255.0 GigabitEthernet0/1 10.1.1.2` in global).\n\nVerify VRF hardware forwarding entries with `show ip cef vrf CUST_A`:\n\n```ios\nR1# show ip cef vrf CUST_A 10.2.2.0/24\n10.2.2.0/24\n  nexthop 172.16.10.2 GigabitEthernet0/0.10\n```\nThis confirms `CUST_A`'s FIB programs `10.2.2.0/24` exclusively out subinterface `Gi0/0.10` with zero visibility into `CUST_B`.",
+        "exam_traps": [
+          "Applying `vrf forwarding <NAME>` to an interface immediately wipes any previously configured IPv4/IPv6 address on that interface; always configure the IP address *after* binding the VRF.",
+          "Running `show ip route` or `ping <ip>` without `vrf <NAME>` checks only the global routing table and will appear to show missing routes or failed pings.",
+          "A Route Distinguisher (`rd`) is NOT required for VRF-Lite; it is only needed when carrying VRF prefixes across MP-BGP.",
+          "Modern `vrf definition <NAME>` uses `vrf forwarding <NAME>` on interfaces, whereas legacy `ip vrf <NAME>` uses `ip vrf forwarding <NAME>`—the two interface commands are not interchangeable.",
+          "In VRF-Lite, each VRF requires its own dedicated Layer 3 link or 802.1Q subinterface between routers; a single untagged interface cannot belong to two VRFs simultaneously."
+        ],
+        "key_takeaways": [
+          "VRFs isolate Layer 3 RIBs, CEF FIBs, ARP tables, and routing processes on a single router, enabling overlapping IP subnets across tenants.",
+          "VRF-Lite extends VRFs across multiple routers/switches without MPLS by mapping each VRF to a dedicated 802.1Q VLAN/subinterface.",
+          "Use `vrf definition <NAME>` with `address-family ipv4` / `ipv6` and bind interfaces with `vrf forwarding <NAME>` before assigning IP addresses.",
+          "Bind routing protocols per VRF (`router ospf <id> vrf <NAME>`, `ip route vrf <NAME>`, or EIGRP named-mode VRF address families).",
+          "Always include `vrf <NAME>` in verification commands (`show vrf`, `show ip route vrf <NAME>`, `ping vrf <NAME>`)."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "6.5-mcq-1",
+          "source": "encor_v8_quiz",
+          "question": "Which technology creates segmentation between network interfaces, IP addresses, and routing tables?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "virtual routing and forwarding",
+            "B": "virtual LANs",
+            "C": "multiprotocol label switching",
+            "D": "virtual router redundancy protocol"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Virtual Routing and Forwarding (VRF) virtualizes a single physical router into multiple independent Layer 3 routing domains, isolating interfaces, IP address spaces, ARP caches, RIBs, and CEF FIBs.",
+          "why_others_fail": {
+            "B": "VLANs segment Layer 2 broadcast domains at the data-link layer; they do not maintain independent Layer 3 routing tables.",
+            "C": "MPLS performs Layer 2.5 label switching across a provider core; while MPLS L3VPNs *use* VRFs on PE routers, VRF itself is the routing table isolation mechanism.",
+            "D": "VRRP is a First Hop Redundancy Protocol providing virtual default-gateway failover, not routing-table virtualization."
+          }
+        },
+        {
+          "id": "6.5-mcq-2",
+          "source": "encor_v8_dikta",
+          "question": "Virtual routing and forwarding (VRF) is useful with _____ addresses.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MAC",
+            "B": "IPv4",
+            "C": "IPv6",
+            "D": "IPv4 and IPv6"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Modern Cisco IOS `vrf definition <name>` supports both IPv4 and IPv6 address families (`address-family ipv4` and `address-family ipv6`) inside a single VRF instance (unlike legacy `ip vrf`, which supported IPv4 only).",
+          "why_others_fail": {
+            "A": "VRFs operate at Layer 3 using IPv4/IPv6 routing tables and do not virtualize Layer 2 MAC forwarding tables.",
+            "B": "While legacy `ip vrf` was IPv4-only, `vrf definition` in IOS/IOS-XE natively supports both IPv4 and IPv6.",
+            "C": "VRFs are not restricted to IPv6; they support IPv4 and IPv6 concurrently."
+          }
+        },
+        {
+          "id": "6.5-mcq-3",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `Gi0/1` with `ip address 10.10.10.1 255.255.255.0` and `no shutdown`, and immediately afterward binds the interface to VRF `TENANT_A` with `vrf forwarding TENANT_A`. When checking `show ip interface brief`, `Gi0/1` shows `unassigned` for its IP address. Why?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Cisco IOS automatically strips existing IPv4/IPv6 addresses when an interface is bound to a VRF to prevent accidental route leaking; the IP must be re-applied after `vrf forwarding`.",
+            "B": "VRF `TENANT_A` is missing a Route Distinguisher (`rd`), which prevents interfaces in that VRF from holding IP addresses.",
+            "C": "The interface must use legacy `ip vrf forwarding TENANT_A` syntax; `vrf forwarding` is valid only on loopback interfaces.",
+            "D": "Overlapping IP addresses are not permitted inside VRFs without configuring `allow-overlap` under `vrf definition`."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "As a built-in safety mechanism against leaking routes between the global routing table and a VRF, IOS immediately removes any configured IPv4/IPv6 addresses when you enter `vrf forwarding <name>`. Always configure `vrf forwarding` first, then apply `ip address`.",
+          "why_others_fail": {
+            "B": "A Route Distinguisher (`rd`) is optional in standalone VRF-Lite (without MP-BGP) and is not what caused the existing IP to vanish.",
+            "C": "`vrf forwarding <name>` is the modern multi-AF command for all L3 interfaces (including physical interfaces and subinterfaces) defined with `vrf definition`.",
+            "D": "Overlapping IPs across separate VRFs work natively by design without any special `allow-overlap` keyword."
+          }
+        },
+        {
+          "id": "6.5-mcq-4",
+          "source": "encor_v1_2_generated",
+          "question": "Router R1 runs VRF-Lite with `VRF_BLUE` (`Gi0/1`, `10.1.1.1/24`) and `VRF_RED` (`Gi0/2`, `10.2.2.1/24`), and learns remote route `192.168.50.0/24` via OSPF inside `VRF_BLUE`. When the administrator runs `ping 192.168.50.10` from R1's exec prompt, all five packets fail (`.....`). Which command accurately verifies data-plane reachability inside `VRF_BLUE`?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`ping vrf VRF_BLUE 192.168.50.10`",
+            "B": "`ping 192.168.50.10 source Gi0/1`",
+            "C": "`show ip route 192.168.50.0`",
+            "D": "`ping global 192.168.50.10`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Plain `ping <ip>` searches only the global (default) routing table. To source and route packets through a specific VRF's RIB and CEF FIB, you must specify `ping vrf VRF_BLUE 192.168.50.10`.",
+          "why_others_fail": {
+            "B": "Specifying `source Gi0/1` without `vrf VRF_BLUE` still performs the destination route lookup in the global RIB, failing to find `192.168.50.0/24`.",
+            "C": "`show ip route <prefix>` inspects the global RIB; inspecting VRF routes requires `show ip route vrf VRF_BLUE` (and does not test data-plane forwarding like `ping vrf`).",
+            "D": "`ping global` is invalid/incorrect here because `192.168.50.0/24` resides in `VRF_BLUE`, not the global routing table."
+          }
+        },
+        {
+          "id": "6.5-mcq-5",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise router R1 runs OSPF inside `VRF_CORP` (`router ospf 10 vrf VRF_CORP`) as a VRF-Lite CE connected to an MPLS PE router. `show ip ospf neighbor` shows the PE is `FULL`, and `show ip ospf database` shows Type 3 Summary LSAs from the PE, yet none of those routes appear in `show ip route vrf VRF_CORP`. Which command under `router ospf 10 vrf VRF_CORP` resolves this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`capability vrf-lite`",
+            "B": "`no passive-interface default`",
+            "C": "`redistribute ospf 10 match internal external`",
+            "D": "`ispf`"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "When an OSPF process runs inside a VRF, IOS enables MPLS PE-CE loop-prevention checks by default and ignores Type 3/5/7 LSAs that carry the Down-bit (DN-bit) or matching VPN domain-tag. Configuring `capability vrf-lite` disables the PE-only DN-bit/domain-tag checks so the VRF-Lite router installs those LSAs into its VRF RIB.",
+          "why_others_fail": {
+            "B": "The neighbor is already `FULL` and LSAs are present in the LSDB, proving Hellos and flooding are not blocked by `passive-interface`.",
+            "C": "Self-redistribution does not install LSAs rejected by the PE-CE DN-bit loop-prevention check.",
+            "D": "`ispf` enables Incremental SPF calculation and has no effect on DN-bit filtering in VRF OSPF processes."
+          }
+        },
+        {
+          "id": "6.5-mcq-6",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer configures `ip address 10.10.10.1 255.255.255.0` on `Gi0/1`, and then enters `vrf forwarding CORP_FIN`. Afterward, hosts on `10.10.10.0/24` cannot reach `10.10.10.1`, and `show ip interface brief` shows `Gi0/1` as `unassigned`. What caused this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The VRF `CORP_FIN` is missing a Route Distinguisher (`rd`).",
+            "B": "Enabling `vrf forwarding` on an interface automatically strips any existing IP address from that interface.",
+            "C": "`vrf forwarding` only supports 802.1Q subinterfaces, not physical interfaces.",
+            "D": "The `address-family ipv4` submode was not enabled, which shuts down the physical interface."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "By design, IOS-XE removes existing IPv4/IPv6 addresses whenever `vrf forwarding` is applied to an interface so the old global-table IP cannot leak into the new VRF. The IP address must be reconfigured after `vrf forwarding`.",
+          "why_others_fail": {
+            "A": "VRF-Lite does not require an RD, and a missing RD never erases an interface IP.",
+            "C": "`vrf forwarding` works on physical interfaces, SVIs, Loopbacks, Port-channels, and subinterfaces alike.",
+            "D": "Omitting `address-family ipv4` prevents binding `vrf forwarding` for IPv4, rather than silently leaving the interface `unassigned`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "6.5-lab-1",
+          "title": "Configure Multi-Tenant VRF-Lite with Overlapping IP Subnets",
+          "difficulty": "Intermediate",
+          "scenario": "Router R1 serves two isolated customers—`BLUE` and `RED`—that both happen to use the exact same internal subnet `10.10.10.0/24` on their local LAN interfaces (`Gi0/1` for BLUE, `Gi0/2` for RED). Configure VRF-Lite using modern `vrf definition` syntax so both overlapping subnets operate simultaneously on R1 with full RIB/FIB isolation.",
+          "topology_mermaid": "flowchart LR\n    PC1[\"PC1 (BLUE: 10.10.10.10/24)\"] -->|\"Gi0/1 (vrf forwarding BLUE)\"| R1[\"R1 (Isolated VRF RIBs)\"]\n    PC2[\"PC2 (RED: 10.10.10.10/24)\"] -->|\"Gi0/2 (vrf forwarding RED)\"| R1",
+          "task_requirements": [
+            "Create `vrf definition BLUE` (`rd 65001:10`) and `vrf definition RED` (`rd 65001:20`), each with `address-family ipv4` enabled.",
+            "Bind `Gi0/1` to `BLUE` and assign `10.10.10.1 255.255.255.0`; bind `Gi0/2` to `RED` and assign `10.10.10.1 255.255.255.0`.",
+            "Configure a VRF-scoped static route inside `BLUE` for `192.168.100.0/24` via `10.10.10.254`.",
+            "Verify isolated VRF tables and test reachability with VRF-aware `ping`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "vrf definition BLUE",
+              " rd 65001:10",
+              " address-family ipv4",
+              " exit-address-family",
+              "vrf definition RED",
+              " rd 65001:20",
+              " address-family ipv4",
+              " exit-address-family",
+              "interface GigabitEthernet0/1",
+              " vrf forwarding BLUE",
+              " ip address 10.10.10.1 255.255.255.0",
+              " no shutdown",
+              "interface GigabitEthernet0/2",
+              " vrf forwarding RED",
+              " ip address 10.10.10.1 255.255.255.0",
+              " no shutdown",
+              "ip route vrf BLUE 192.168.100.0 255.255.255.0 10.10.10.254"
+            ],
+            "required_syntax_elements": [
+              "vrf definition BLUE",
+              "address-family ipv4",
+              "vrf forwarding BLUE",
+              "vrf forwarding RED",
+              "ip route vrf BLUE"
+            ],
+            "verification_commands": [
+              "show vrf detail",
+              "show ip route vrf BLUE",
+              "show ip route vrf RED",
+              "ping vrf BLUE 10.10.10.10"
+            ],
+            "common_mistakes_to_penalize": [
+              "Configuring `ip address` before `vrf forwarding`, causing IOS to strip the IP address.",
+              "Using legacy `ip vrf` instead of `vrf definition` when multi-AF support is required, or forgetting `address-family ipv4` inside `vrf definition` (which causes `vrf forwarding` to reject IPv4).",
+              "Running `ping` or `show ip route` without `vrf <name>`."
+            ],
+            "grading_instructions": "Confirm `show vrf` maps `Gi0/1 -> BLUE` and `Gi0/2 -> RED`, both interfaces hold `10.10.10.1/24` `up/up` concurrently, and `show ip route vrf BLUE` shows both the connected `/24` and the static `192.168.100.0/24` route while `RED` does not."
+          }
+        },
+        {
+          "id": "6.5-lab-2",
+          "title": "Extend Multi-Hop VRF-Lite with 802.1Q Subinterfaces and VRF-Aware OSPF",
+          "difficulty": "Advanced",
+          "scenario": "Extend VRF `BLUE` and VRF `RED` between R1 and R2 across a single physical trunk cable (`Gi0/0`) using 802.1Q subinterfaces (`Gi0/0.10` for BLUE, `Gi0/0.20` for RED) and isolated VRF-aware OSPF processes (`capability vrf-lite` enabled to guard against DN-bit route drops).",
+          "topology_mermaid": "flowchart LR\n    R1[\"R1 (VRF BLUE + RED)\"] -->|\"Gi0/0.10 (VLAN 10: OSPF 10 VRF BLUE)\"| R2[\"R2 (VRF BLUE + RED)\"]\n    R1 -->|\"Gi0/0.20 (VLAN 20: OSPF 20 VRF RED)\"| R2",
+          "task_requirements": [
+            "On R1 and R2, create `Gi0/0.10` (`encapsulation dot1Q 10`) in VRF `BLUE` (`10.1.10.1/30` on R1, `10.1.10.2/30` on R2) and `Gi0/0.20` (`encapsulation dot1Q 20`) in VRF `RED` (`10.1.20.1/30` on R1, `10.1.20.2/30` on R2).",
+            "Configure `router ospf 10 vrf BLUE` on both routers with `capability vrf-lite` and advertise `10.1.10.0/30` into Area 0.",
+            "Configure `router ospf 20 vrf RED` on both routers with `capability vrf-lite` and advertise `10.1.20.0/30` into Area 0.",
+            "Verify separate OSPF neighbors in each VRF and end-to-end reachability using `ping vrf`."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "! On R1 (mirror on R2 with .2 IPs)",
+              "interface GigabitEthernet0/0",
+              " no shutdown",
+              "interface GigabitEthernet0/0.10",
+              " encapsulation dot1Q 10",
+              " vrf forwarding BLUE",
+              " ip address 10.1.10.1 255.255.255.252",
+              "interface GigabitEthernet0/0.20",
+              " encapsulation dot1Q 20",
+              " vrf forwarding RED",
+              " ip address 10.1.20.1 255.255.255.252",
+              "router ospf 10 vrf BLUE",
+              " capability vrf-lite",
+              " network 10.1.10.0 0.0.0.3 area 0",
+              "router ospf 20 vrf RED",
+              " capability vrf-lite",
+              " network 10.1.20.0 0.0.0.3 area 0"
+            ],
+            "required_syntax_elements": [
+              "encapsulation dot1Q 10",
+              "vrf forwarding BLUE",
+              "router ospf 10 vrf BLUE",
+              "capability vrf-lite",
+              "router ospf 20 vrf RED"
+            ],
+            "verification_commands": [
+              "show ip ospf 10 neighbor",
+              "show ip ospf 20 neighbor",
+              "show ip route vrf BLUE ospf",
+              "ping vrf BLUE 10.1.10.2"
+            ],
+            "common_mistakes_to_penalize": [
+              "Putting `ip address` before `vrf forwarding` on subinterfaces.",
+              "Placing both VRFs into the same OSPF process ID without distinct `vrf <name>` separation (IOS prohibits mixing VRFs in one OSPFv2 process).",
+              "Omitting `capability vrf-lite` when peering in VRF-Lite across multi-hop/PE-like boundaries."
+            ],
+            "grading_instructions": "Confirm `show ip ospf 10 neighbor` and `show ip ospf 20 neighbor` each reach `FULL`, `capability vrf-lite` is configured under both VRF OSPF processes, and `ping vrf BLUE 10.1.10.2` / `ping vrf RED 10.1.20.2` succeed."
+          }
+        }
+      ]
+    }
+  ]
+}

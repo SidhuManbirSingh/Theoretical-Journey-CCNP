@@ -1,0 +1,720 @@
+{
+  "chapter_id": "22",
+  "part": "Part VII — Architecture",
+  "title": "Enterprise Network Architecture",
+  "page_range": {
+    "book": "622-641",
+    "pdf": "675-694"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "1.1.a High-level enterprise network design (2-tier, 3-tier, fabric, cloud)",
+      "1.1.b HA techniques (redundancy, FHRP, SSO)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter11_Network_Design_Tech.pdf",
+    "CCNP_Advanced_Notes/Chapter10_High_Avail_Techniques.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "22.1",
+      "title": "Hierarchical LAN Design Model",
+      "page_range": {
+        "book": "624-628",
+        "pdf": "677-681"
+      },
+      "exam_domain": "1.1.a High-level enterprise network design",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Access Layer Functions (PoE, NAC, QoS Trust, STP Edge)",
+        "Distribution Layer Functions (L2/L3 Boundary, Aggregation, Policy, FHRP)",
+        "Core Layer Functions (High-Speed L3 Transport, No ACL/Policy Overhead)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Residential Streets, City Boulevard Interchanges & the Interstate Highway",
+          "story": "A well-engineered campus LAN mirrors a city road hierarchy. **Access Layer** switches are the residential streets and driveways—every home (PC, IP phone, AP) connects here, security gates check badges at the curb (NAC/802.1X), and streetlights keep neighborhood traffic orderly (PoE, QoS trust boundary, PortFast/BPDU Guard).\n\n**Distribution Layer** switches are the major boulevard interchanges with tollbooths and traffic lights: they collect traffic from dozens of neighborhoods, enforce city zoning laws (ACLs, route summarization, FHRP default gateways), and bridge local streets onto the expressway. The **Core Layer** is the pure interstate highway: zero tollbooths, zero stoplights, zero local driveways—just multi-lane pavement built exclusively for ultra-fast, uninterrupted transit between interchanges."
+        },
+        "what_it_is": "The Cisco Hierarchical LAN Design Model divides the enterprise campus into three modular functional layers—Access, Distribution, and Core—to isolate failure domains, enable deterministic scalability, and simplify troubleshooting. Each layer has strictly separated responsibilities so policy enforcement and packet-filtering overhead never slow down high-speed backbone transport.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Endpoint / IP Phone / AP)\"] -->|PoE + 802.1X NAC + PortFast and BPDU Guard| S1[\"S1 (Access Layer - QoS Trust Boundary)\"]\n    S1 -->|L2 Trunks or L3 Uplinks| S2[\"S2 (Distribution Layer - L2/L3 Boundary, FHRP, ACLs, Summarization)\"]\n    S2 -->|High-Speed L3 ECMP| R1[\"R1 (Core Layer - Pure L3 Transport, No ACLs)\"]\n    R1 -->|Backbone Transit| DC[\"Other Distribution Blocks / WAN / DC\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Purpose of the Hierarchical LAN Design Model\nEnterprise campus networks connect thousands of endpoints—workstations, IP phones, wireless access points, IoT sensors, and printers—to data center applications and cloud services. Without a structured hierarchy, flat Layer 2 switching topologies suffer from unbounded broadcast domains, Spanning Tree Protocol (STP) topology recalculation storms, unpredictable convergence, and operational complexity. Cisco's three-tier **Hierarchical LAN Design Model** divides the campus into three distinct functional layers: **Access**, **Distribution**, and **Core**. Each layer enforces strict boundaries for fault isolation, routing summarization, security policy, and deterministic failover.\n\n### 1. Access Layer\nThe **Access layer** is the physical edge of the campus where end-user devices and endpoints attach to the network. Access switches (such as Catalyst 9200/9300 series) prioritize high port density, cost-effective PoE delivery, and granular edge security.\n\nKey responsibilities of the Access layer include:\n- **Endpoint Connectivity & PoE:** Providing 1G/mGig (2.5G/5G/10G) copper and fiber connectivity along with Power over Ethernet (802.3af PoE 15.4W, 802.3at PoE+ 30W, 802.3bt UPOE 60W, and UPOE+ 90W) for IP phones, Wi-Fi 6/6E/7 access points, and IoT devices.\n- **QoS Trust Boundary:** Cisco best practice places the QoS trust boundary as close to the endpoint as possible—typically at the Access switch port (trusting DSCP/CoS from authenticated Cisco IP phones, or re-marking untrusted PC traffic to DSCP 0). Classifying and marking traffic at ingress prevents downstream congestion from starving latency-sensitive voice and video.\n- **Layer 2 Edge Safeguards:** Enforcing **PortFast** on host-facing ports to bypass STP Listening/Learning delays, paired with **BPDU Guard** (`spanning-tree bpduguard enable`) to err-disable ports if an unauthorized switch is plugged in. **Root Guard** protects upstream topology stability, while **Storm Control**, **DHCP Snooping**, **Dynamic ARP Inspection (DAI)**, and **IP Source Guard** mitigate Layer 2 spoofing and broadcast floods.\n- **Network Access Control (NAC):** Authenticating endpoints via IEEE 802.1X, MAC Authentication Bypass (MAB), or WebAuth before granting VLAN/SGT assignment.\n\n```ios\n! Typical Cisco IOS-XE Access Layer Port Configuration\ninterface GigabitEthernet1/0/10\n description User_Workstation_and_IP_Phone\n switchport access vlan 10\n switchport mode access\n switchport voice vlan 20\n mls qos trust device cisco-phone\n mls qos trust cos\n spanning-tree portfast\n spanning-tree bpduguard enable\n storm-control broadcast level 5.00\n ip arp inspection limit rate 15\n```\n\n```text\nSwitch-Acc1# show spanning-tree interface GigabitEthernet1/0/10 detail\n Port 10 (GigabitEthernet1/0/10) of VLAN0010 is designated forwarding\n   Port path cost 4, Port priority 128, Port Identifier 128.10.\n   Designated root has priority 24586, address 001e.13a4.5500\n   The port is in the portfast mode\n   Bpdu guard is enabled\n```\n\n### 2. Distribution Layer\nThe **Distribution layer** (also called the Aggregation layer) aggregates uplinks from multiple Access switches and serves as the **Layer 2 / Layer 3 demarcation boundary** in traditional campus designs. Catalyst 9400/9500 switches typically operate here in redundant pairs.\n\nKey responsibilities of the Distribution layer include:\n- **Layer 2/Layer 3 Boundary & Default Gateways:** Terminating Access-layer VLANs on Switched Virtual Interfaces (SVIs) and providing redundant first-hop gateways via **FHRP** (HSRP, VRRP, or GLBP) in traditional L2 access designs, or acting as the upstream L3 peer in L3 routed access designs.\n- **Routing Summarization & Domain Isolation:** Summarizing contiguous Access-layer subnets into a single summary prefix advertised toward the Core. Summarization keeps Core routing tables small and prevents localized Access/Distribution link flaps from triggering SPF or DUAL recalculations across the entire enterprise.\n- **Policy Enforcement:** Applying ingress/egress IP Access Control Lists (RACLs/VACLs), QoS policing/shaping, and route filtering (distribute-lists/prefix-lists). Because policy enforcement requires TCAM lookups and CPU/ASIC inspection, it belongs at the Distribution layer rather than the Core.\n- **STP Root & Multicast Services:** Acting as the deterministic **STP Root Bridge** (Primary and Secondary) for Access VLANs, and hosting IGMP Snooping Queriers or PIM Rendezvous Points (RPs).\n\n```ios\n! Distribution Layer SVI with HSRP, Summarization, and STP Root\nspanning-tree vlan 10,20 root primary\n\ninterface Vlan10\n description Data_VLAN_Gateway\n ip address 10.10.10.2 255.255.255.0\n ip access-group CORP_IN in\n standby version 2\n standby 10 ip 10.10.10.1\n standby 10 priority 110\n standby 10 preempt\n\nrouter ospf 1\n area 10 range 10.10.0.0 255.255.0.0\n```\n\n```text\nDist-SW1# show standby brief\n                     P indicates configured to preempt.\n                     |\nInterface   Grp  Pri P State   Active          Standby         Virtual IP\nVl10        10   110 P Active  local           10.10.10.3      10.10.10.1\n```\n\n### 3. Core Layer\nThe **Core layer** is the high-speed, non-blocking Layer 3 backbone connecting multiple Distribution blocks, the Data Center, WAN/Internet edge, and Campus Services blocks. Catalyst 9500/9600 switches operate here.\n\nKey responsibilities of the Core layer include:\n- **High-Speed Packet Switching:** Forwarding packets at line rate across 40G/100G/400G fiber uplinks using pure **Layer 3 Equal-Cost Multi-Path (ECMP)** routing (OSPF, EIGRP, or IS-IS) with **BFD (Bidirectional Forwarding Detection)** for sub-second link-failure detection.\n- **Zero Policy Overhead:** The Core must **never** perform packet-filtering ACLs, NAT, deep packet inspection, or direct endpoint attachment. Any CPU-intensive or stateful feature in the Core introduces latency and single-point-of-failure risk.\n- **Deterministic Redundancy:** Mesh or redundant triangle topologies ensure no single link or chassis failure isolates any Distribution block.\n\n### Layer Comparison Summary\n\n| Attribute | Access Layer | Distribution Layer | Core Layer |\n| :--- | :--- | :--- | :--- |\n| **Primary Role** | Endpoint attachment & PoE | L2/L3 boundary, aggregation, policy | High-speed L3 backbone transport |\n| **Switching / Routing** | Mostly L2 (or L3 Routed Access) | L2/L3 boundary (SVIs, FHRP) | Pure L3 ECMP routing |\n| **Policy & Security** | 802.1X/MAB, Port Security, QoS trust | RACLs, VACLs, route filtering, QoS | None (maximum forwarding speed) |\n| **Summarization** | No | Yes (summarizes toward Core) | Receives summaries only |\n| **STP Role** | Edge ports (PortFast, BPDU Guard) | STP Primary / Secondary Root | No STP (pure L3 routed links) |\n| **Typical Platforms** | Catalyst 9200 / 9300 | Catalyst 9400 / 9500 | Catalyst 9500 / 9600 |\n\n### Packet Walk & Failure-Domain Isolation\nConsider a campus user on `GigabitEthernet1/0/10` (VLAN 10) sending traffic to a data center application server. At the **Access layer**, the switch port validates the endpoint via 802.1X, checks the QoS trust boundary (honoring CoS/DSCP from an IP phone or remarking PC traffic), and forwards the Ethernet frame over an 802.1Q trunk (or routed uplink) to the **Distribution layer**. At the Distribution switch, the SVI terminates VLAN 10, applies any ingress RACL or QoS policy, performs a CEF lookup, and forwards the packet toward the **Core layer** using a `/16` summary route rather than granular `/24` access prefixes.\n\nIf an Access-to-Distribution link fails:\n- **STP / MEC Impact:** Only the local Distribution block experiences a link-state event. Because the Distribution layer summarizes `10.10.0.0/16` toward the Core, the Core routing table does **not** change, and other Distribution blocks experience zero routing churn.\n- **Deterministic Gateway Failover:** With HSRP/VRRP configured on the Distribution SVIs (and `preempt` + object tracking on upstream Core uplinks), gateway failover completes in sub-second intervals when paired with tuned timers or BFD.\n\n### Design Checklist for Each Layer\n- **Access Layer:** Always enable `spanning-tree portfast` and `spanning-tree bpduguard enable` on user-facing ports; configure `switchport voice vlan` for IP phones; enable DHCP Snooping, Dynamic ARP Inspection (DAI), and IP Source Guard to prevent rogue DHCP servers and ARP poisoning.\n- **Distribution Layer:** Place the Primary and Secondary STP Root Bridges on the two Distribution switches (`spanning-tree vlan X root primary` / `secondary`) so the active HSRP/VRRP gateway aligns with the STP Root Bridge (preventing suboptimal L2 hairpinning across the Distribution inter-switch link). Always summarize routes toward the Core (`area X range` in OSPF, `ip summary-address` in EIGRP).\n- **Core Layer:** Use point-to-point `/30` or `/31` Layer 3 links with equal bandwidths for deterministic ECMP load-sharing, enable BFD for sub-second link failure detection, and keep Core configurations minimal and uniform across all chassis.",
+        "exam_traps": [
+          "Placing packet-filtering ACLs, NAT, or direct user attachments in the **Core layer**: policy enforcement belongs at the Distribution (or Access/Perimeter) layer so the Core stays optimized for line-rate L3 ECMP forwarding.",
+          "Assuming the **QoS trust boundary** belongs at the Distribution layer: Cisco best practice places the trust boundary at the **Access switch** (or authenticated IP phone) so traffic is classified and marked before uplink congestion occurs.",
+          "Failing to **summarize routes at the Distribution layer** toward the Core: without summarization, a single Access VLAN or link flap propagates LSA/topology updates across every campus block.",
+          "Enabling **PortFast without BPDU Guard** on Access ports: if a user plugs a rogue switch into a PortFast port without BPDU Guard, it can trigger a bridging loop or claim the STP Root Bridge role.",
+          "Configuring **FHRP on Core switches**: first-hop redundancy (HSRP/VRRP/GLBP) belongs on the Distribution layer SVI boundary, never in the L3 Core."
+        ],
+        "key_takeaways": [
+          "The **Access layer** provides endpoint connectivity, PoE/UPOE, NAC (802.1X/MAB), QoS trust/marking, and STP edge protection (PortFast + BPDU Guard).",
+          "The **Distribution layer** acts as the L2/L3 boundary, hosts FHRP gateways and STP Root Bridges, enforces ACL/QoS policies, and summarizes routes toward the Core.",
+          "The **Core layer** provides high-speed, redundant Layer 3 ECMP transport with BFD and zero ACL, NAT, or endpoint attachment overhead.",
+          "Route summarization at the Distribution layer isolates routing churn and keeps the Core routing table compact and stable.",
+          "Clear separation of roles across the three layers ensures deterministic convergence, simplified troubleshooting, and modular scalability."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "22.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "What is a characteristic of the distribution layer in the three layer hierarchical model?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "acts as the backbone for the network, aggregating and distributing network traffic throughout the campus",
+            "B": "provides access to the rest of the network through switching, routing, and network access policies",
+            "C": "distributes access to end users",
+            "D": "represents the network edge"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The distribution layer aggregates access-layer switches and serves as the Layer 2/Layer 3 boundary where routing, route summarization, FHRP, and network access policies are enforced. It connects the access layer to the core backbone.",
+          "why_others_fail": {
+            "A": "Acting as the high-speed network backbone that transports traffic between distribution blocks is the role of the core layer.",
+            "C": "Distributing network access directly to end users and endpoints is the primary role of the access layer.",
+            "D": "Representing the network edge where end devices connect is a characteristic of the access layer, not the distribution layer."
+          }
+        },
+        {
+          "id": "22.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "A network technician is evaluating the desirable features of both access and distribution layer switches. Which two features are common to switches at these two layers? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "QoS",
+            "B": "PoE",
+            "C": "connectivity to the data center",
+            "D": "link aggregation",
+            "E": "application based filtering"
+          },
+          "correct_options": [
+            "A",
+            "D"
+          ],
+          "why_correct": "Both access and distribution switches commonly implement QoS (classification/marking at access, queuing/policing at distribution) and link aggregation (EtherChannel) for redundant, higher-bandwidth uplinks. These features ensure deterministic performance and resiliency across both tiers.",
+          "why_others_fail": {
+            "B": "Power over Ethernet (PoE) is an access-layer feature used to power IP phones and APs, not a distribution-layer requirement.",
+            "C": "Direct connectivity to the data center is typically provided by the core/distribution boundary rather than access switches.",
+            "E": "Deep application-based filtering is handled by firewalls/security appliances rather than standard access and distribution switching."
+          }
+        },
+        {
+          "id": "22.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "What are two benefits of extending access layer connectivity to users through a wireless medium? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "increased flexibility",
+            "B": "decreased number of critical points of failure",
+            "C": "reduced costs",
+            "D": "increased bandwidth availability",
+            "E": "increased network management options"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Extending the access layer via wireless LANs increases user mobility and deployment flexibility while reducing cabling and infrastructure costs. Organizations can adapt workspace layouts without pulling new twisted-pair drops.",
+          "why_others_fail": {
+            "B": "Wireless access points can actually introduce additional central points of failure rather than decreasing them.",
+            "D": "Wireless is a shared half-duplex RF medium and provides lower bandwidth per user than dedicated switched Ethernet ports.",
+            "E": "Adding wireless controllers and RF management increases operational complexity rather than simply expanding basic management options."
+          }
+        },
+        {
+          "id": "22.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "Which task would typically require only services that are located at the access layer of the hierarchical design model?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "connecting to the corporate web server to update sales figures",
+            "B": "using a VPN from home to send data to the main office server farm",
+            "C": "responding to an email from a co-worker in another department",
+            "D": "printing a meeting agenda on a departmental network printer in a different VLAN",
+            "E": "intra-VLAN communications between two hosts that reside on the same local departmental network"
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "Intra-VLAN communication between two hosts on the same local access switch (or local departmental switch) is switched purely at Layer 2 within the access layer. It never needs to traverse the distribution layer's Layer 3 boundary.",
+          "why_others_fail": {
+            "A": "Connecting to a corporate web server in the data center requires traffic to traverse the distribution and core layers.",
+            "B": "Using a remote VPN to reach the main office server farm traverses the Internet/WAN edge, core, and data center blocks.",
+            "C": "Communicating with a coworker in another department typically crosses VLANs/subnets via the distribution layer.",
+            "D": "Printing to a device in a different VLAN requires inter-VLAN routing at the distribution layer."
+          }
+        },
+        {
+          "id": "22.1-q05",
+          "source": "encor_v8_quiz",
+          "question": "What feature is more important at the core layer than at any other hierarchical network design layer?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "easy access of end devices",
+            "B": "aggregation of network links",
+            "C": "QoS classification and marking",
+            "D": "data security",
+            "E": "packet switching speed"
+          },
+          "correct_options": [
+            "E"
+          ],
+          "why_correct": "The core layer acts as the high-speed campus backbone, so packet-switching speed and low-latency forwarding are its highest priorities. Policy enforcement and packet inspection are intentionally omitted from the core to avoid slowing transit.",
+          "why_others_fail": {
+            "A": "Easy access for end devices is the responsibility of the access layer.",
+            "B": "Aggregating access-switch links and broadcast domains is the primary function of the distribution layer.",
+            "C": "QoS classification and marking are performed as close to the source as possible at the access layer.",
+            "D": "Port-level security belongs at the access layer and policy-based ACL filtering belongs at the distribution layer."
+          }
+        },
+        {
+          "id": "22.1-q06",
+          "source": "encor_v8_quiz",
+          "question": "Which Cisco Enterprise Architecture module consists of a building or group of buildings consisting of many LANs in a fixed geographic area?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "enterprise branch",
+            "B": "enterprise edge",
+            "C": "enterprise campus",
+            "D": "enterprise data center"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "The Enterprise Campus module encompasses a building or group of buildings containing interconnected LANs within a fixed geographic area. It houses the access, distribution, and core layers for local users.",
+          "why_others_fail": {
+            "A": "The enterprise branch module represents remote offices connected over the WAN rather than a multi-building local campus.",
+            "B": "The enterprise edge module aggregates external connectivity such as Internet, VPN, and WAN links.",
+            "D": "The enterprise data center module hosts centralized servers, storage, and applications rather than campus user LANs."
+          }
+        },
+        {
+          "id": "22.1-q07",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is planning the upgrade of an enterprise LAN to feature Layer 3 support for the application of data security policies, aggregated links, and redundant devices and links. Which switches in the hierarchical three-layer design model support these network requirements?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "core switches",
+            "B": "access switches",
+            "C": "backbone switches",
+            "D": "distribution switches"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Distribution switches sit at the Layer 2/Layer 3 boundary, aggregating access switches with redundant links while enforcing Layer 3 routing and data security policies (ACLs). Deploying them in pairs provides hardware redundancy and FHRP gateway resiliency.",
+          "why_others_fail": {
+            "A": "Core switches focus strictly on high-speed Layer 3 packet transport and avoid security policy enforcement overhead.",
+            "B": "Access switches provide endpoint attachment and Layer 2 edge security rather than Layer 3 policy aggregation.",
+            "C": "Backbone switches is another term for core-layer switches, which should not run complex security policies."
+          }
+        },
+        {
+          "id": "22.1-q08",
+          "source": "encor_v8_quiz",
+          "question": "Which two devices would commonly be found at the access layer of the hierarchical enterprise LAN design model? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "access point",
+            "B": "firewall",
+            "C": "Layer 2 switch",
+            "D": "Layer 3 device",
+            "E": "modular switch"
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "In the traditional hierarchical enterprise LAN model, Layer 2 switches and wireless access points sit at the access layer to provide wired and wireless connectivity to end users. They form the network edge where endpoints attach.",
+          "why_others_fail": {
+            "B": "Firewalls are placed at the Internet edge, WAN edge, or data center perimeter rather than the campus access layer.",
+            "D": "Layer 3 routing devices typically operate at the distribution and core layers in a standard hierarchical LAN.",
+            "E": "Large modular chassis switches are typically deployed at the core or distribution layers for high-density aggregation."
+          }
+        },
+        {
+          "id": "22.1-q09",
+          "source": "encor_v8_quiz",
+          "question": "What do companies gain from the services performed at the network edge?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "faster communication with server farms",
+            "B": "stronger security against malicious attacks",
+            "C": "faster communication with Internet destinations",
+            "D": "enhanced performance and reliability through VLANs and redundant trunk links"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The access layer (network edge) enforces port-level security such as 802.1X, port security, DHCP snooping, and DAI right where endpoints connect. This stops unauthorized devices and malicious attacks before they enter the campus.",
+          "why_others_fail": {
+            "A": "Server farm connectivity speed is primarily governed by core and data-center switching rather than edge services.",
+            "C": "Internet destination speed depends on the WAN/Internet edge and ISP circuits rather than access-layer edge policies.",
+            "D": "VLAN aggregation and redundant trunking between wiring closets are distribution-layer functions, not the primary security gain of the network edge."
+          }
+        },
+        {
+          "id": "22.1-q10",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following best describe the hierarchical LAN design model? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It allows for easier troubleshooting.",
+            "B": "It is highly scalable.",
+            "C": "It provides a simplified design.",
+            "D": "It offers improved performance.",
+            "E": "It is the best design for modern data centers.",
+            "F": "It allows for faster problem isolation."
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "F"
+          ],
+          "why_correct": "The hierarchical LAN design model provides modularity, simplified design, high scalability, improved performance, easier troubleshooting, and faster fault isolation by separating access, distribution, and core roles.",
+          "why_others_fail": {
+            "E": "Modern data centers with heavy east-west traffic use a leaf-spine (Clos) fabric architecture rather than a three-tier hierarchical campus model."
+          }
+        },
+        {
+          "id": "22.1-q11",
+          "source": "encor_v8_dikta",
+          "question": "The access layer is also commonly referred to as the _____.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "endpoint layer",
+            "B": "aggregation layer",
+            "C": "end-user layer",
+            "D": "network edge"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "The access layer is commonly called the network edge because it is the boundary where end-user devices, IP phones, and APs attach to the wired or wireless campus.",
+          "why_others_fail": {
+            "A": "'Endpoint layer' is not the standard Cisco architectural term for the access layer.",
+            "B": "The aggregation layer is another name for the distribution layer, which aggregates access switches.",
+            "C": "'End-user layer' is not the standard architectural term used in Cisco documentation."
+          }
+        },
+        {
+          "id": "22.1-q12",
+          "source": "encor_v8_dikta",
+          "question": "What is the maximum number of distribution switches that can be deployed within a hierarchical LAN design building block?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Four",
+            "B": "Two",
+            "C": "Six",
+            "D": "No limit"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Within a single hierarchical LAN building block (place in the network), distribution switches are deployed in pairs (maximum of two) to provide redundancy without creating overly complex routing/STP triangles.",
+          "why_others_fail": {
+            "A": "Deploying four distribution switches in one building block adds unnecessary FHRP, STP, and routing mesh complexity.",
+            "C": "Six distribution switches in a single building block violates the paired-distribution block design principle.",
+            "D": "Distribution blocks follow a strict paired (two-switch) design rather than unlimited switches per block."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "22.2",
+      "title": "High Availability Network Design",
+      "page_range": {
+        "book": "629-631",
+        "pdf": "682-684"
+      },
+      "exam_domain": "1.1.b High availability techniques (redundancy, FHRP, SSO)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Redundant Hardware (RPs, Power, StackWise/VSS/StackWise Virtual)",
+        "SSO & NSF (Non-Stop Forwarding) with Graceful Restart (GR)",
+        "Non-Stop Routing (NSR) vs. GR Architectural Trade-Offs"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Co-Pilot Taking Over Mid-Flight While Air Traffic Control Watches",
+          "story": "Imagine a twin-pilot cargo jet (a chassis switch with two Route Processors). With **Stateful Switchover (SSO)** alone, the co-pilot sits ready in the cockpit with identical flight instruments, but if the captain faints, the co-pilot forgets the radio frequencies and has to call Air Traffic Control (neighbor routers) to re-establish every flight plan from scratch—while the plane flies blind.\n\n**NSF with Graceful Restart (GR)** is the co-pilot telling Air Traffic Control *beforehand*: 'If my captain faints, keep sending planes along our last known radar vector (the frozen CEF/FIB table) for 120 seconds while I rebuild my maps.' **Non-Stop Routing (NSR)** is even tighter: the co-pilot secretly mirrors every single radio call and TCP routing session in real time, so when the captain faints, Air Traffic Control never even notices a pilot swap occurred."
+        },
+        "what_it_is": "High Availability (HA) in enterprise networks minimizes packet loss during hardware or control-plane failures by combining redundant hardware (dual power supplies, dual Route Processors, StackWise, and StackWise Virtual/VSS) with control-plane resiliency mechanisms: Stateful Switchover (SSO), Non-Stop Forwarding (NSF) with Graceful Restart (GR), and Non-Stop Routing (NSR). Understanding how SSO, NSF/GR, and NSR differ in neighbor dependency and control-plane state synchronization is essential for ENCOR 1.1.b.",
+        "diagram_mermaid": "flowchart TD\n    subgraph R1_Chassis[\"R1 Modular Chassis (Dual Route Processors)\"]\n        ActRP[\"Active RP (Routing + TCP + CEF/FIB)\"]\n        StbRP[\"Standby RP (SSO L2 / Platform State Synced)\"]\n        ActRP -->|SSO Sync - Interfaces, L2, Platform| StbRP\n        ActRP -.->|NSR Option - Mirrors Full IGP/BGP + TCP State| StbRP\n    end\n    R1_FIB[\"R1 Hardware CEF / FIB (Data Plane Continues Forwarding)\"]\n    R2[\"R2 (Neighbor Router)\"]\n    ActRP -->|Normal Routing Adjacency| R2\n    StbRP -->|NSF + GR Failover - Rebuilds L3 via GR Helper| R2\n    StbRP -.->|NSR Failover - Transparent to R2 with Zero Flap| R2\n    ActRP --> R1_FIB\n    StbRP --> R1_FIB",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### High Availability Network Design Goals\nEnterprise networks require sub-second recovery from link, line-card, and Route Processor (RP) failures so voice, video, and transactional applications remain uninterrupted. High availability (HA) combines **hardware redundancy** (dual power supplies, fans, supervisor engines), **chassis/link aggregation** (StackWise, VSS, StackWise Virtual, Multi-Chassis EtherChannel), and **control-plane/forwarding-plane separation** (SSO, NSF/GR, and NSR).\n\n### 1. High Availability Technologies\n- **Hardware & Power Redundancy:** Dual hot-swappable power supplies (1+1 or N+1), redundant fan trays, and dual Supervisor Engines / Route Processors (Active + Standby) inside modular chassis (e.g., Catalyst 9400/9600).\n- **StackWise / StackWise-480 / StackWise-1T:** Combines up to 8–9 fixed-configuration switches (e.g., Catalyst 9300) using dedicated rear stacking cables into **one logical switch** with a single Active control plane and Standby control plane.\n- **VSS (Virtual Switching System) & StackWise Virtual (SVL):** Merges two modular or fixed-core switches (e.g., Catalyst 9500/9600) over standard 10G/40G/100G Ethernet **StackWise Virtual Links (SVL)** into a single logical switch. This enables **Multi-Chassis EtherChannel (MEC)** from downstream Access switches—eliminating STP-blocked uplinks and removing the need for FHRP.\n- **Dual-Active Detection (DAD):** If the SVL/VSL between two StackWise Virtual peers fails while both chassis remain powered on, both switches could assume the Active role with identical IP/MAC addresses (split-brain). **DAD** (via **ePAgP**, **BFD**, or **Fast-Hello**) detects the split and puts the former Active chassis into recovery/shutdown mode so only one switch forwards traffic.\n\n```ios\n! StackWise Virtual (SVL) and BFD Dual-Active Detection on Catalyst 9500\nstackwise-virtual\n domain 10\n\ninterface HundredGigE1/0/49\n stackwise-virtual link 1\n\ninterface TenGigabitEthernet1/0/1\n stackwise-virtual dual-active-detection\n```\n\n```text\nCore-SVL# show stackwise-virtual dual-active-detection\nIn dual-active-detection mode: No\nRecovery Reload: Enabled\nDual-active-detection BFD/Pagp:\n  TenGigabitEthernet1/0/1  Link Status: Up\n  TenGigabitEthernet2/0/1  Link Status: Up\n```\n\n### 2. Stateful Switchover (SSO)\n**SSO** synchronizes Layer 2 protocol state (MAC tables, VLANs, STP, LACP, 802.1X sessions) and platform/chassis state between the Active RP and Hot-Standby RP in real time. When the Active RP fails, the Standby RP takes over within **sub-second (<1s)** without resetting physical line cards or Layer 2 port states.\n- **Limitation:** SSO **by itself** does **not** synchronize Layer 3 dynamic routing protocol state (OSPF LSAs, BGP TCP sessions, EIGRP topology tables). Without NSF/GR or NSR, L3 neighbors detect dead timers expiring and tear down adjacencies, causing black-holing until routing reconverges.\n\n### 3. SSO and Non-Stop Forwarding (NSF) with Graceful Restart (GR)\n**NSF/GR** pairs SSO with **CEF forwarding-plane preservation**:\n1. Before failure, the Active RP syncs Layer 2 state via SSO and populates the hardware **FIB (Forwarding Information Base)** on line cards.\n2. During an RP switchover, the newly Active RP **freezes the FIB** so packets continue forwarding in hardware while the control plane restarts routing processes.\n3. **Graceful Restart (GR) Signaling:** The restarting router sends protocol-specific GR notifications (OSPF Grace-LSA, BGP Graceful Restart capability, EIGRP NSF) asking neighboring routers (\"GR helpers\") **not** to tear down the adjacency or withdraw routes while control-plane state resyncs.\n- **Critical Requirement:** **NSF/GR requires neighbor support** (neighbors must be NSF/GR-aware). If a neighbor does not support GR, it drops the adjacency on hold-timer expiration.\n\n```ios\n! Configuring SSO + NSF/GR for OSPF and BGP\nredundancy\n mode sso\n\nrouter ospf 1\n nsf cisco\n!\nrouter bgp 65001\n bgp graceful-restart\n```\n\n```text\nDist-SW1# show redundancy\nRedundant System Information :\n       Available system uptime = 14 weeks, 2 days\n        Switchovers system experienced = 1\n              Configured Redundancy Mode = sso\n               Operating Redundancy Mode = sso\n```\n\n### 4. SSO/NSF with Non-Stop Routing (NSR)\n**NSR** eliminates the dependency on neighbor support by mirroring **full Layer 3 routing state AND TCP session state** (e.g., BGP TCP sequence numbers, OSPF neighbor/LSA state) continuously from the Active RP to the Standby RP.\n- When an RP switchover occurs, the Standby RP seamlessly resumes the exact TCP/routing sessions.\n- **Neighbors have zero awareness** that a switchover occurred—no Grace-LSAs or GR capabilities are needed.\n- **Trade-off:** NSR consumes **higher CPU and memory** on both RPs due to continuous state checkpointing and is supported on fewer protocols/platforms than NSF/GR.\n\n```ios\n! Configuring BGP NSR (and OSPF NSR)\nrouter bgp 65001\n neighbor 10.255.1.2 remote-as 65001\n neighbor 10.255.1.2 ha-mode sso\n\nrouter ospf 1\n nsf ietf\n nsr\n```\n\n### 5. Combining SSO/NSF with NSR and GR\nIn large enterprise cores, Cisco platforms allow **SSO + NSF + NSR + GR** to be enabled simultaneously (or per-protocol: e.g., NSR for internal iBGP/OSPF peers and GR for external eBGP peers that may not support NSR or where memory is constrained). NSR handles peers invisibly when supported, while GR acts as a fallback or handles protocols where NSR is not active.\n\n### SSO vs. NSF/GR vs. NSR Comparison\n\n| Feature | SSO Only | SSO + NSF/GR | SSO + NSF + NSR |\n| :--- | :--- | :--- | :--- |\n| **L2 & Platform State Sync** | Yes | Yes | Yes |\n| **FIB Preserved During Switchover** | Briefly (L3 routes flushed) | Yes (FIB frozen during resync) | Yes (uninterrupted) |\n| **L3 Routing / TCP State Sync** | No | No (re-learned from neighbors) | Yes (mirrored to Standby RP) |\n| **Neighbor Support Required?** | N/A (peers drop) | **Yes** (NSF/GR-aware helpers) | **No** (failover invisible to peers) |\n| **CPU / Memory Overhead** | Low | Low–Moderate | **High** |\n\n### Control-Plane vs. Forwarding-Plane Separation Mechanics\nTo understand why **SSO**, **NSF/GR**, and **NSR** behave differently, trace how a modular Cisco Catalyst chassis (with dual Supervisors) or a StackWise Virtual pair handles an unexpected Active RP crash:\n1. **Hardware FIB Preservation:** Modern Catalyst platforms separate the control plane (RP CPU executing OSPF/BGP/LISP) from the forwarding plane (hardware ASICs holding the CEF FIB and adjacency table). When the Active RP fails, the ASICs already have programmed next-hop MACs and egress interfaces.\n2. **SSO Switchover (< 1 second):** The Standby RP immediately assumes Active control, preserving interface up/down states, EtherChannel bundles, STP port states, and MAC address tables. Without Layer 3 protection, however, the newly Active RP starts with an **empty OSPF/BGP routing process**, causing routing peers to time out and withdraw routes.\n3. **NSF/GR Resync Sequence:** With NSF/GR enabled, the newly Active RP freezes the existing hardware FIB so transit traffic never drops. Simultaneously, it sends **OSPF Grace-LSAs** (Type 9/10 opaque LSAs) or **BGP OPEN** messages with the Graceful Restart capability bit set. GR-aware neighbors act as **Helpers**—they keep forwarding traffic to the restarting router while re-advertising LSAs/BGP prefixes so the restarting router can rebuild its RIB and unfreeze/refresh its FIB cleanly.\n4. **NSR Checkpoint Sequence:** With NSR enabled, every incoming BGP TCP segment, OSPF Hello/LSA, and RIB update is checkpointed in real time to the Standby RP. Upon switchover, the Standby RP continues incrementing the exact same TCP sequence numbers and OSPF hello timers—neighbors never even know a failover occurred.\n\n### Verification of StackWise Virtual & HA State\n```text\nCore-SVL# show stackwise-virtual\nStackwise Virtual Configuration:\n--------------------------------\nStackwise Virtual : Enabled\nDomain Number : 10\n\nSwitch  Stackwise Virtual Link  Ports\n------  ----------------------  ------\n1       1                       HundredGigE1/0/49\n                                HundredGigE1/0/50\n2       1                       HundredGigE2/0/49\n                                HundredGigE2/0/50\n```\nIn production, always verify `show redundancy`, `show ip ospf nsf`, `show bgp all neighbors | include Graceful`, and `show stackwise-virtual dual-active-detection` after any maintenance window to confirm both RPs are in `STANDBY HOT` state and DAD links are `Up`.",
+        "exam_traps": [
+          "Thinking **SSO alone** prevents Layer 3 routing adjacency drops: SSO only preserves Layer 2 and platform state; without **NSF/GR** or **NSR**, OSPF/EIGRP/BGP neighbors time out and tear down adjacencies.",
+          "Reversing the neighbor requirement between **NSF/GR** and **NSR**: **NSF/GR requires neighbor support** (GR-aware helpers), whereas **NSR requires zero neighbor support** because TCP/routing state is mirrored locally.",
+          "Forgetting **Dual-Active Detection (DAD)** in VSS / StackWise Virtual: if the SVL/VSL fails without DAD (BFD, ePAgP, Fast-Hello), both switches become Active simultaneously with identical IPs/MACs.",
+          "Assuming **NSR has no downside**: NSR consumes significantly more **CPU and memory** on the Standby RP because it checkpoints full TCP and routing state in real time.",
+          "Confusing **NSF (Cisco)** with **GR (IETF)**: both freeze the FIB during RP failover, and both require helper support on neighboring routers."
+        ],
+        "key_takeaways": [
+          "StackWise, VSS, and StackWise Virtual merge multiple physical switches into one logical control plane, enabling Multi-Chassis EtherChannel (MEC) and eliminating STP blocked links.",
+          "**Dual-Active Detection (DAD)** via BFD, ePAgP, or Fast-Hello is mandatory in StackWise Virtual/VSS designs to prevent split-brain outages.",
+          "**SSO** provides sub-second RP failover for Layer 2 and platform state, but requires NSF/GR or NSR to protect Layer 3 routing.",
+          "**NSF with Graceful Restart (GR)** freezes the hardware FIB during RP switchover while relying on **GR-aware neighbors** to hold routes during control-plane resync.",
+          "**Non-Stop Routing (NSR)** mirrors full routing and TCP state to the Standby RP, making RP failover **invisible to neighbors** at the cost of higher local CPU/memory.",
+          "Combining SSO/NSF with NSR and GR lets enterprises use NSR for critical internal peers and GR where neighbor helper mode is preferred."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "22.2-q01",
+          "source": "encor_v1_2_generated",
+          "question": "An enterprise core modular chassis with dual Route Processors (RPs) peers via BGP with a third-party ISP router that does NOT support Graceful Restart (GR). Which high-availability mechanism ensures zero BGP session flap and uninterrupted forwarding during an Active RP failover?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Stateful Switchover (SSO) alone",
+            "B": "Non-Stop Routing (NSR)",
+            "C": "Non-Stop Forwarding (NSF) with Graceful Restart",
+            "D": "Route Processor Redundancy (RPR)"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Non-Stop Routing (NSR) mirrors full routing protocol and TCP session state to the Standby RP, making an RP switchover completely transparent to neighbors. Because the ISP router never detects a peer restart, NSR works without neighbor Graceful Restart support.",
+          "why_others_fail": {
+            "A": "SSO alone only synchronizes Layer 2 and platform state; without NSF or NSR, Layer 3 BGP adjacencies will time out and reset.",
+            "C": "NSF with Graceful Restart requires the neighboring ISP router to support GR helper mode so it continues forwarding during the control-plane resync.",
+            "D": "RPR is a legacy cold/warm failover mode that resets interfaces and drops all routing adjacencies for minutes during a switchover."
+          }
+        },
+        {
+          "id": "22.2-q02",
+          "source": "encor_v1_2_generated",
+          "question": "During a planned supervisor switchover on a router configured with SSO and NSF/Graceful Restart, how does the router prevent packet loss while its OSPF control plane rebuilds adjacencies?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The Standby RP mirrors every OSPF LSA and TCP ACK in real time so OSPF never restarts.",
+            "B": "The restarting router marks its CEF/FIB entries as stale and continues forwarding in hardware while GR-aware neighbors maintain their adjacencies.",
+            "C": "The Standby RP disables all forwarding interfaces until full SPF recalculation completes.",
+            "D": "The router relies on HSRP preemption to shift all traffic to a backup chassis."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "With NSF and Graceful Restart, the restarting router freezes its existing hardware CEF/FIB entries (marking them stale) so data-plane forwarding continues uninterrupted. Meanwhile, GR-aware neighbor routers act as helpers and keep forwarding along the last known paths until adjacencies resync.",
+          "why_others_fail": {
+            "A": "Mirroring full routing and TCP state so the control plane never restarts describes Non-Stop Routing (NSR), not NSF/GR.",
+            "C": "Disabling forwarding interfaces during SPF recalculation would cause a complete traffic blackhole, defeating NSF.",
+            "D": "HSRP provides first-hop gateway redundancy between separate switches/routers, not internal Route Processor failover within a single chassis."
+          }
+        },
+        {
+          "id": "22.2-q03",
+          "source": "encor_v1_2_generated",
+          "question": "A network architect deploys two Catalyst 9500 distribution switches in StackWise Virtual (SVL) mode with Multi-Chassis EtherChannel (MEC) uplinks from access switches. What happens if the StackWise Virtual Link (SVL) fails and Dual-Active Detection (DAD) is NOT configured?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both switches simultaneously assume the Active role with identical IP and MAC addresses, causing duplicate-IP outages and traffic blackholing.",
+            "B": "The Standby switch automatically reloads and stays offline until the SVL fiber is replaced.",
+            "C": "The switches automatically fall back to HSRP to elect a single active gateway.",
+            "D": "STP immediately blocks one of the MEC uplinks to prevent dual-active conflicts."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Without Dual-Active Detection (such as ePAGP, BFD, or Fast-Hello), a failed SVL causes each chassis to believe the other is offline and promote itself to Active. Both switches then advertise identical SVI IPs, MACs, and routing IDs, causing severe duplicate-address and forwarding failures.",
+          "why_others_fail": {
+            "B": "Shutting down or putting the former Active chassis into recovery mode only happens when Dual-Active Detection (DAD) is configured and detects a split-brain event.",
+            "C": "StackWise Virtual does not run HSRP as a fallback; both chassis share one logical configuration.",
+            "D": "Because the access switch sees both distribution switches as a single EtherChannel neighbor, STP cannot detect or resolve a dual-active control-plane split."
+          }
+        },
+        {
+          "id": "22.2-q04",
+          "source": "encor_v1_2_generated",
+          "question": "Which two statements accurately compare Non-Stop Routing (NSR) and Non-Stop Forwarding with Graceful Restart (NSF/GR)? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "NSR consumes more local RP CPU and memory than NSF/GR because it continuously mirrors protocol and TCP state.",
+            "B": "NSF/GR requires neighboring routers to support Graceful Restart helper capability.",
+            "C": "NSR requires neighboring routers to run specialized NSR helper extensions.",
+            "D": "NSF/GR preserves OSPF/BGP adjacencies without any control-plane restart on the local RP.",
+            "E": "Neither NSR nor NSF/GR requires Stateful Switchover (SSO) as a foundation."
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "NSR trades higher local RP CPU and memory consumption for complete transparency, as it mirrors full routing and TCP state to the Standby RP. By contrast, NSF/GR uses less local RP overhead but depends on neighboring routers supporting Graceful Restart helper mode.",
+          "why_others_fail": {
+            "C": "NSR is completely transparent to peers and requires zero neighbor support or protocol extensions.",
+            "D": "In NSF/GR, the local routing protocol control plane actually restarts and resynchronizes with neighbors during the grace window.",
+            "E": "Both NSF/GR and NSR build upon Stateful Switchover (SSO) to synchronize interface and platform state between Active and Standby RPs."
+          }
+        },
+        {
+          "id": "22.2-q05",
+          "source": "encor_v1_2_generated",
+          "question": "A network architect deploys two Catalyst 9500 switches in a StackWise Virtual (SVL) pair as the campus core. What mechanism must be configured to prevent both switches from simultaneously assuming the Active role with duplicate IP and MAC addresses if the SVL link fails?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Non-Stop Routing (NSR)",
+            "B": "Dual-Active Detection (DAD) using BFD or ePAgP",
+            "C": "Bidirectional Forwarding Detection (BFD) for OSPF only",
+            "D": "HSRP with preempt enabled on the core SVIs"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Dual-Active Detection (DAD) via BFD, ePAgP, or Fast-Hello detects when the StackWise Virtual Link (SVL) is lost while both switches remain online, placing the former Active switch into recovery mode to prevent split-brain duplicate IPs/MACs.",
+          "why_others_fail": {
+            "A": "NSR mirrors routing and TCP state between RPs in a single logical chassis; it does not detect split-brain across a severed SVL.",
+            "C": "OSPF BFD detects L3 routing peer failures, not StackWise Virtual chassis split-brain.",
+            "D": "StackWise Virtual operates as a single logical switch and does not use HSRP between its two member chassis."
+          }
+        },
+        {
+          "id": "22.2-q06",
+          "source": "encor_v1_2_generated",
+          "question": "Which statement accurately compares NSF with Graceful Restart (GR) to Non-Stop Routing (NSR) during a Supervisor Engine failover?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "NSF/GR requires neighboring routers to support helper mode, whereas NSR hides the failover from neighbors without requiring neighbor support.",
+            "B": "NSR requires neighboring routers to support helper mode, whereas NSF/GR mirrors TCP state to the Standby RP.",
+            "C": "Both NSF/GR and NSR require neighboring routers to run identical Cisco IOS-XE releases.",
+            "D": "NSF/GR mirrors BGP TCP sequence numbers to the Standby RP, whereas NSR flushes the FIB during switchover."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "NSF/GR relies on GR-aware neighbors (helpers) to keep forwarding through the frozen FIB while the restarting router resyncs. NSR mirrors full routing and TCP state to the Standby RP so neighbors never detect a failover.",
+          "why_others_fail": {
+            "B": "This reverses the two technologies: NSF/GR needs neighbor helper support, while NSR mirrors TCP/routing state locally.",
+            "C": "Neither NSF/GR (IETF standards) nor NSR (invisible to peers) requires neighbors to run identical IOS-XE releases.",
+            "D": "Mirroring TCP sequence numbers describes NSR, not NSF/GR, and neither flushes the FIB during switchover."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "22.3",
+      "title": "Enterprise Network Architecture Options",
+      "page_range": {
+        "book": "632-640",
+        "pdf": "685-693"
+      },
+      "exam_domain": "1.1.a 2-tier, 3-tier, fabric, and cloud design",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Two-Tier (Collapsed Core) vs. Three-Tier Campus Design",
+        "Layer 2 Access (STP-Based) vs. Layer 3 Routed Access",
+        "Simplified Campus Design, SD-Access Fabric & Cloud/Hybrid Connectivity"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "The Boutique Office Building vs. The Multi-Building Airport Hub",
+          "story": "A **Two-Tier (Collapsed Core)** campus is like a mid-sized corporate headquarters where every floor's elevators drop straight into a central main lobby that doubles as both the building security desk (Distribution) and the city transit terminal (Core). For a single building or small campus, adding a separate underground train station just to connect two hallways wastes money and floor space.\n\nA **Three-Tier** design becomes necessary when the campus grows into a massive multi-terminal international airport: each terminal has its own local concourse check-in (Distribution) feeding an ultra-fast automated people-mover ring (Core) so Terminal A's traffic never congests Terminal B's security checkpoints. Meanwhile, **Layer 3 Routed Access** and **SD-Access Fabrics** eliminate one-way bridges (STP) altogether, turning every hallway into a multi-lane, automated expressway."
+        },
+        "what_it_is": "Enterprise architects select among Two-Tier (Collapsed Core), Three-Tier, Layer 2 vs. Layer 3 Routed Access, Simplified Campus (StackWise Virtual), SD-Access Fabric, and Hybrid/Multi-Cloud connectivity models based on campus size, fault-domain isolation, convergence speed, and mobility requirements.",
+        "diagram_mermaid": "flowchart LR\n    PC1[\"PC1 (Campus Endpoint)\"] --> S1[\"S1 (Access Switch)\"]\n    S1 -->|2-Tier L2 Access - STP or MEC Trunk| CC[\"R1 (Collapsed Core + Dist SVI/FHRP or SVL)\"]\n    S1 -->|L3 Routed Access - /31 ECMP OSPF/EIGRP| R1[\"R1 (Dist / Core - No VLAN Stretch)\"]\n    S1 ==>|SD-Access - VXLAN-GPO over IS-IS Underlay| CP[\"R1 (SD-Access Border / Control Plane)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Choosing an Enterprise Campus Architecture\nEnterprise campus requirements vary by site size, budget, high-availability SLA, mobility needs, and automation maturity. Cisco defines six primary campus architecture options—ranging from compact Two-Tier designs to automated SD-Access fabrics and Cloud/Hybrid extensions.\n\n### 1. Two-Tier Design (Collapsed Core)\nIn small-to-medium campuses (typically fewer than 200–500 users or a single building), a dedicated physical Core layer is unnecessary. A **Two-Tier (Collapsed Core)** design combines the **Distribution and Core functions** onto a single redundant pair of L3 switches.\n- **Pros:** Lower hardware, power, rack-space, and fiber cabling costs; simpler management.\n- **Cons:** Limited scalability—adding multiple Distribution blocks later requires re-cabling or migrating to a Three-Tier Core.\n- **Key Exam Fact:** The Core *function* (high-speed L3 switching between blocks/WAN) still exists logically; it is simply co-located on the Distribution switch pair.\n\n### 2. Three-Tier Design\nLarge enterprises with multiple buildings, dedicated Data Center modules, and WAN/Internet edges deploy a **Three-Tier** architecture separating **Access**, **Distribution**, and **Core** onto dedicated hardware.\n- **Pros:** Scales cleanly to thousands of endpoints; isolates failure domains per Distribution block; allows independent upgrades of Core vs. Distribution.\n- **Cons:** Higher CapEx/OpEx, more rack space, and more fiber links.\n\n### 3. Layer 2 Access Layer (STP-Based)\nIn a traditional **Layer 2 Access** design, Access switches forward Ethernet frames to Distribution switches over **802.1Q trunks**, and the L2/L3 boundary sits at the Distribution SVIs using **FHRP (HSRP/VRRP/GLBP)**.\n- **Spanning Tree Impact:** Because redundant uplinks from an Access switch to two Distribution switches form a Layer 2 loop, STP blocks one uplink—wasting 50% of uplink bandwidth unless Multi-Chassis EtherChannel (MEC) is used.\n- **Pros:** Allows VLANs to span multiple Access switches in the same Distribution block (supporting legacy L2-dependent apps or printers).\n- **Cons:** Broadcast domains span multiple switches; STP recalculations can cause transient outages; 50% uplink waste without MEC.\n\n```ios\n! Traditional L2 Access Uplink Trunk (STP may block alternate path)\ninterface GigabitEthernet1/0/48\n description Uplink_to_Dist1\n switchport trunk encapsulation dot1q\n switchport mode trunk\n switchport trunk allowed vlan 10,20,30\n```\n\n### 4. Layer 3 Access Layer (Routed Access)\nIn a **Layer 3 Routed Access** design, the L2/L3 boundary moves **down to the Access switch**. Access-to-Distribution links are configured as **routed point-to-point Layer 3 interfaces** (`no switchport`) running OSPF, EIGRP, or IS-IS.\n- **Pros:** Eliminates STP on all uplinks; utilizes **100% of uplink bandwidth via ECMP**; achieves sub-second convergence (especially with BFD); confines broadcast storms and VLANs to a single Access switch.\n- **Cons:** A VLAN cannot natively span across multiple Access switches—endpoints moving between Access switches change IP subnets unless an overlay (like VXLAN/SD-Access) is used.\n\n```ios\n! Layer 3 Routed Access Uplink on Catalyst Access Switch\ninterface GigabitEthernet1/0/48\n description L3_Uplink_to_Dist1\n no switchport\n ip address 10.1.1.2 255.255.255.252\n ip ospf network point-to-point\n bfd interval 50 min_rx 50 multiplier 3\n\nrouter ospf 1\n network 10.1.1.0 0.0.0.3 area 10\n```\n\n```text\nAcc-SW1# show ip route ospf\n      10.0.0.0/8 is variably subnetted, 4 subnets, 2 masks\nO        10.20.0.0/16 [110/2] via 10.1.1.1, 02:14:11, GigabitEthernet1/0/48\n                      [110/2] via 10.1.1.5, 02:14:11, GigabitEthernet1/0/47\n```\n\n### 5. Simplified Campus Design\n**Simplified Campus** uses **StackWise Virtual (SVL)** or **VSS** at the Distribution/Collapsed-Core layer paired with **Multi-Chassis EtherChannel (MEC)** (LACP port-channels) from every Access switch.\n- **Why It Matters:** Both Distribution switches appear as **one logical switch** to Access switches. Consequently, all uplinks are active in a single EtherChannel (no STP-blocked ports), **and FHRP is eliminated** because one logical SVI IP/MAC serves as the default gateway across both physical chassis.\n\n```text\nAcc-SW1# show etherchannel summary\nGroup  Port-channel  Protocol    Ports\n------+-------------+-----------+-----------------------------------------------\n1      Po1(SU)         LACP      Gi1/0/47(P)   Gi1/0/48(P)\n```\n\n### 6. Software-Defined Access (SD-Access) Design\n**SD-Access** combines the stability of a **Layer 3 Routed Underlay** (IS-IS with ECMP, zero STP) with an automated **LISP + VXLAN-GPO Overlay** orchestrated by **Cisco Catalyst Center (DNA Center)** and **Cisco ISE**.\n- **Solves the L3 Access Trade-Off:** Endpoints keep seamless Layer 2 mobility and Anycast Gateway reachability anywhere in the fabric without STP, while **Scalable Group Tags (SGTs)** carried in VXLAN-GPO headers enforce micro-segmentation independent of IP addressing.\n\n### 7. Cloud & Hybrid Enterprise Integration\nModern campuses extend beyond physical buildings to IaaS (AWS, Azure, GCP) and SaaS (Microsoft 365, Salesforce) via **IPsec VPNs**, dedicated private circuits (**AWS Direct Connect / Azure ExpressRoute**), or **Cisco Catalyst SD-WAN Cloud OnRamp** for automated, SLA-driven cloud connectivity.\n\n### Enterprise Architecture Comparison\n\n| Architecture | L2/L3 Boundary | STP on Uplinks? | Uplink Utilization | FHRP Needed? | Native Cross-Switch VLAN Mobility? |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **Two-Tier (Collapsed Core)** | Distribution/Core pair | Yes (unless MEC) | 50% (100% w/ MEC) | Yes (unless SVL/VSS) | Yes (within block) |\n| **Three-Tier (L2 Access)** | Distribution layer | Yes (unless MEC) | 50% (100% w/ MEC) | Yes (unless SVL/VSS) | Yes (within block) |\n| **Layer 3 Routed Access** | **Access switch** | **No** | **100% (ECMP)** | **No** | **No** (local to switch) |\n| **Simplified Campus (SVL/VSS)** | Logical Dist pair | **No (MEC)** | **100% (MEC)** | **No** | Yes (within block) |\n| **SD-Access** | Edge Node (Anycast GW) | **No (L3 Underlay)** | **100% (ECMP)** | **No (Anycast GW)** | **Yes (VXLAN Overlay)** |\n\n### Deep Dive: Choosing Between Campus Designs\nSelecting the right campus architecture requires balancing **operational simplicity**, **Layer 2 mobility**, **convergence speed**, and **segmentation requirements**:\n- **When to Choose Two-Tier (Collapsed Core):** Best for single-building campuses or regional branches with 1–20 access switches where budget and rack space are constrained. Pairing two Catalyst 9500 switches in StackWise Virtual as the Collapsed Core yields 100% MEC uplink utilization without FHRP overhead.\n- **When to Choose Three-Tier (Dedicated Core):** Mandatory when a campus spans multiple buildings or connects distinct modules (Campus Access Blocks, Data Center, WAN Edge, Internet Perimeter, Services Block). A dedicated Core keeps inter-block traffic off Distribution switch backplanes and provides a clean point for high-speed 100G/400G expansion.\n- **When to Choose Layer 3 Routed Access:** Ideal when applications do not require stretching VLANs across multiple access closets and sub-second ECMP convergence is prioritized over L2 flexibility. Every access switch acts as its own L3 fault domain—completely eliminating STP loops, broadcast storms across closets, and FHRP configuration.\n- **When to Choose Simplified Campus (SVL/VSS + MEC):** Ideal when legacy applications or building-management systems require a VLAN to span multiple access switches in a block, yet the network team wants to eliminate STP-blocked ports and HSRP/VRRP complexity.\n- **When to Choose SD-Access:** Ideal when the enterprise needs **both** the stability of a loop-free L3 routed underlay **and** seamless cross-campus wired/wireless L2 mobility, automated PnP provisioning, and identity-based **SGT micro-segmentation** (Zero Trust).\n\n### Cloud & Hybrid WAN Connectivity Models\nModern enterprise architectures extend seamlessly to public cloud providers (AWS, Azure, GCP) and SaaS platforms:\n- **IPsec VPN over Internet:** Fast to deploy and low cost, suitable for small branches or backup paths, but limited by Internet jitter and per-tunnel throughput ceilings.\n- **Dedicated Private Circuits (AWS Direct Connect / Azure ExpressRoute):** Provides predictable, low-latency, high-bandwidth Layer 2/Layer 3 connectivity via colocation providers (e.g., Equinix) directly into enterprise Core/WAN border routers using eBGP.\n- **SD-WAN Cloud OnRamp:** Automates virtual router (Catalyst 8000V) deployment in cloud VPCs/VNets and dynamically selects the optimal SaaS/IaaS path based on real-time loss, latency, and jitter probes.",
+        "exam_traps": [
+          "Assuming **Two-Tier campuses** lack a Core function: in a Collapsed Core design, Core and Distribution roles still exist logically—they are simply co-located on the same redundant switch pair.",
+          "Claiming **Layer 3 Routed Access** supports stretching a VLAN across multiple Access switches natively: L3 Routed Access confines each VLAN to its local Access switch; cross-switch L2 mobility over L3 uplinks requires an overlay such as **SD-Access (VXLAN)**.",
+          "Forgetting why **Simplified Campus (StackWise Virtual / VSS)** eliminates FHRP: because both Distribution switches form a **single logical switch** with one active control plane, a single SVI IP/MAC serves all MEC uplinks.",
+          "Confusing **L3 Routed Access** uplink utilization with L2 Access: L3 Routed Access achieves 100% uplink utilization via **ECMP** without needing MEC or STP.",
+          "Assuming **SD-Access** uses STP in the underlay: SD-Access uses a pure **Layer 3 routed underlay** (typically IS-IS) and achieves L2 mobility through the **VXLAN overlay**."
+        ],
+        "key_takeaways": [
+          "**Two-Tier (Collapsed Core)** reduces hardware cost and complexity for smaller sites while retaining logical Core/Distribution functions on one pair.",
+          "**Three-Tier** separates Access, Distribution, and Core onto dedicated hardware for large campuses with multiple buildings and Data Center/WAN modules.",
+          "**Layer 2 Access** allows VLANs to span multiple Access switches within a block, but relies on STP/FHRP unless paired with MEC and SVL/VSS.",
+          "**Layer 3 Routed Access** replaces STP on uplinks with ECMP IP routing and BFD for sub-second convergence and 100% uplink utilization, confining VLANs to local switches.",
+          "**Simplified Campus** uses StackWise Virtual/VSS + MEC to eliminate STP loops and FHRP overhead while keeping L2 VLAN flexibility.",
+          "**SD-Access** delivers both a loop-free L3 ECMP underlay and seamless L2 mobility + SGT micro-segmentation via a LISP/VXLAN-GPO overlay."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "22.3-q01",
+          "source": "encor_v8_quiz",
+          "question": "What is a definition of a two-tier LAN network design?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "access and core layers collapsed into one tier, and the distribution layer on a separate tier",
+            "B": "access and distribution layers collapsed into one tier, and the core layer on a separate tier",
+            "C": "distribution and core layers collapsed into one tier, and the access layer on a separate tier",
+            "D": "access, distribution, and core layers collapsed into one tier, with a separate backbone layer"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "A two-tier (collapsed core) LAN design combines the distribution and core functions into a single redundant switch tier while keeping the access layer separate. This reduces hardware cost and complexity for smaller campuses.",
+          "why_others_fail": {
+            "A": "Collapsing the access and core layers while keeping distribution separate is not a valid hierarchical design because endpoints do not connect to the core.",
+            "B": "Collapsing access and distribution into one tier with a separate core is not the standard two-tier collapsed-core model.",
+            "D": "Collapsing all three layers into one tier with an extra backbone layer contradicts the definition of a two-tier design."
+          }
+        },
+        {
+          "id": "22.3-q02",
+          "source": "encor_v8_quiz",
+          "question": "On a campus network, personnel who are located in a five site college have access to servers found in one location. In which network block of the campus network architecture would these servers be found?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "WAN edge",
+            "B": "data center",
+            "C": "Internet edge",
+            "D": "network services"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In the Cisco Enterprise Architecture, business-critical application, web, email, and storage servers reside in the Data Center (or server room) block. The campus core/distribution connects users across buildings to this centralized block.",
+          "why_others_fail": {
+            "A": "The WAN edge block interconnects remote branches and remote sites over private or SD-WAN circuits.",
+            "C": "The Internet edge block handles public Internet access, DMZ services, and remote-access VPNs.",
+            "D": "The network services block houses infrastructure appliances such as WLCs, ISE, and CUCM rather than general business application servers."
+          }
+        },
+        {
+          "id": "22.3-q03",
+          "source": "encor_v8_quiz",
+          "question": "A network engineer has to decide between a Layer 2 Access Layer (STP-based) and a Layer 3 Access Layer (Routed access) campus design option. Which statement must be considered for a decision to be made?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The STP based access option supports spanning VLANs across multiple access switches, whereas the Routed access option does not.",
+            "B": "The Routed access option is the best cost-effective solution.",
+            "C": "The STP based option does not require FHRP, whereas the Routed access option does.",
+            "D": "The Routed access option offers easier troubleshooting than the STP-based option."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "A Layer 3 Routed Access design simplifies troubleshooting because standard IP tools like ping and traceroute work end-to-end without STP-blocked paths. It also eliminates STP and FHRP complexity by using ECMP routing from the access layer up.",
+          "why_others_fail": {
+            "A": "Best-practice STP-based hierarchical designs also confine VLANs to a single access switch/wiring closet and do not span VLANs across multiple access switches.",
+            "B": "Routed access switches require Layer 3 licensing/hardware, which often costs more than basic Layer 2 access switches.",
+            "C": "The opposite is true: STP-based L2 access requires FHRP at the distribution layer, whereas Routed access places the default gateway directly on the access switch and needs no FHRP."
+          }
+        },
+        {
+          "id": "22.3-q04",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following enterprise network architectures is also known as the collapsed core?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Three-tier design",
+            "B": "Simplified campus design",
+            "C": "Two-tier design",
+            "D": "Leaf–spine design"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "A two-tier design is known as a collapsed core because the core and distribution functions are merged onto the same redundant pair of switches. This suits small-to-medium sites that do not need a dedicated core tier.",
+          "why_others_fail": {
+            "A": "A three-tier design keeps the core, distribution, and access layers on separate dedicated hardware tiers.",
+            "B": "A simplified campus design uses VSS or StackWise Virtual to merge distribution switches logically, rather than defining the collapsed-core tier count.",
+            "D": "A leaf-spine design is a two-stage Clos topology used in data centers, not the campus collapsed-core architecture."
+          }
+        },
+        {
+          "id": "22.3-q05",
+          "source": "encor_v8_dikta",
+          "question": "Which network blocks can provide access to cloud providers for end users? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "WAN edge",
+            "B": "Internet edge",
+            "C": "Network services edge",
+            "D": "Data center"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Enterprise users reach cloud providers either through the WAN edge (via dedicated private interconnects like Direct Connect or ExpressRoute) or through the Internet edge (via IPsec VPN or public Internet).",
+          "why_others_fail": {
+            "C": "The network services edge hosts internal campus control services like ISE and WLCs rather than external cloud connectivity.",
+            "D": "The on-premises data center block hosts local enterprise servers rather than providing external cloud provider edge access."
+          }
+        },
+        {
+          "id": "22.3-q06",
+          "source": "encor_v8_dikta",
+          "question": "Which technologies are used to deploy a simplified campus design? (Choose all that apply.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Clustering technologies",
+            "B": "Stacking technologies",
+            "C": "Virtual switching systems (VSSs)",
+            "D": "StackWise",
+            "E": "Daisy-chaining"
+          },
+          "correct_options": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "why_correct": "A simplified campus design uses switch clustering technologies such as Virtual Switching System (VSS) and stacking technologies such as StackWise to merge multiple physical switches into a single logical control plane. This eliminates STP-blocked ports and FHRP overhead.",
+          "why_others_fail": {
+            "E": "Daisy-chaining standalone switches creates single points of failure and STP bottlenecks rather than a unified logical control plane."
+          }
+        }
+      ],
+      "practical": null
+    }
+  ]
+}

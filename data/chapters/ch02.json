@@ -1,0 +1,974 @@
+{
+  "chapter_id": "2",
+  "part": "Part II — Layer 2",
+  "title": "Spanning Tree Protocol",
+  "page_range": {
+    "book": "36-57",
+    "pdf": "89-110"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.1.c Configure and verify common Spanning Tree Protocols (RSTP, MST)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter3_STP_RSTP_MSTP.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "2.1",
+      "title": "Spanning Tree Protocol Fundamentals",
+      "page_range": {
+        "book": "38-40",
+        "pdf": "91-93"
+      },
+      "exam_domain": "3.1.c STP/RSTP (30% Infrastructure)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "IEEE 802.1D STP Purpose & Loop Prevention",
+        "802.1D Port States (Disabled, Blocking, Listening, Learning, Forwarding)",
+        "802.1D Port Types & STP Key Terminology (BPDU, BID, RPC)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Circular Mountain Highway Barricades and Radio Beacons",
+          "story": "Imagine a ring of mountain towns connected by redundant bridges to survive rockslides. Because cars have no trip-expiration counter (Ethernet frames have no TTL), a delivery truck looking for an unknown address would circle the ring forever, multiplying at every intersection until gridlock freezes every road (a broadcast storm). To prevent chaos while keeping backup bridges ready, civil engineers place automated barricades on strategic redundant approaches.\n\nEach bridge intersection broadcasts periodic radio beacons (BPDUs) carrying its serial badge (Bridge ID) and distance from the central headquarters (Root Path Cost). Before lifting a barricade to open traffic, a gate moves carefully from locked (Blocking), to clearing old radio echoes (Listening), to logging license plates without letting cars through yet (Learning), and finally to full green light (Forwarding)."
+        },
+        "what_it_is": "IEEE 802.1D Spanning Tree Protocol (STP) guarantees a loop-free Layer 2 topology across physically redundant switch fabrics by logically blocking redundant links into a single loop-free tree rooted at a central Root Bridge. Because Layer 2 Ethernet frames lack a TTL field, unblocked loops cause broadcast storms, MAC table instability, and duplicate frame delivery. Switches exchange Bridge Protocol Data Units (BPDUs) every 2 seconds and transition ports through strict stateful timers (Blocking, Listening, Learning, Forwarding) to prevent transient loops.",
+        "diagram_mermaid": "stateDiagram-v2\n    [*] --> Disabled\n    Disabled --> Blocking : Admin no shut or Link UP\n    Blocking --> Listening : Elected RP or DP or MaxAge 20s expires\n    Listening --> Learning : Forward Delay 15s - No Data, No MAC\n    Learning --> Forwarding : Forward Delay 15s - Learns MACs, No Data\n    Forwarding --> Blocking : Inferior path or Loop detected\n    Listening --> Blocking : Loses RP or DP role\n    Learning --> Blocking : Loses RP or DP role\n    Forwarding --> Disabled : Admin shutdown or Link DOWN",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### IEEE 802.1D STP Purpose and Loop Hazards\n\nEthernet Layer 2 headers have **no Time-to-Live (TTL)** field. Consequently, if redundant Layer 2 links form a physical loop, broadcast frames (`FF:FF:FF:FF:FF:FF`), unknown unicast frames, and multicast frames circulate endlessly—amplifying into a **broadcast storm** that saturates 100% of link bandwidth and starves switch CPUs. Simultaneously, the same Source MAC arriving on multiple ingress ports triggers **MAC address table (CAM) instability / flapping**, causing constant CAM overwrites and frame duplication. **IEEE 802.1D Spanning Tree Protocol (STP)** prevents loops by logically blocking redundant paths while keeping them ready for automatic failover.\n\n### 802.1D BPDU Frame Structure & Key Terminology\n\nSwitches exchange **Bridge Protocol Data Units (BPDUs)** every **Hello Time (2 seconds)** encapsulated in IEEE 802.3 Ethernet + 802.2 LLC (`DSAP=0x42, SSAP=0x42, Control=0x03`) destined to the STP multicast MAC **`01:80:C2:00:00:00`** (for IEEE 802.1D) or **`01:00:0C:CC:CC:CD`** (for Cisco PVST+/Rapid PVST+ on non-native VLANs).\n\n| BPDU Field | Size | Purpose & Default Values |\n| :--- | :--- | :--- |\n| **Protocol ID / Version / Type** | 2B / 1B / 1B | `0x0000` (STP), Version `0x00` (802.1D) or `0x02` (RSTP), Type `0x00` (Config) or `0x80` (TCN) |\n| **Flags** | 1 byte (8 bits) | Bit 0: **TC** (Topology Change); Bit 7: **TCA** (Topology Change Acknowledgment) |\n| **Root Bridge ID (Root BID)** | 8 bytes (64 bits) | 2-byte Priority (4-bit priority + 12-bit Extended System ID/VLAN) + 6-byte Base MAC |\n| **Root Path Cost (RPC)** | 4 bytes (32 bits) | Cumulative cost from sender to the Root Bridge (`0` when sent by Root) |\n| **Sender Bridge ID (Sender BID)** | 8 bytes (64 bits) | BID of the switch transmitting this BPDU |\n| **Port ID (PID)** | 2 bytes (16 bits) | 1-byte Port Priority (`128` default, increments of `16`) + 1-byte Port Number |\n| **Message Age / Max Age** | 2B / 2B | `Message Age` increments by 1 per hop from Root; `Max Age` = **20 seconds** default |\n| **Hello Time / Forward Delay** | 2B / 2B | `Hello` = **2 seconds** default; `Forward Delay` = **15 seconds** default |\n\n**Extended System ID (802.1t)**: Classic 802.1D used a 16-bit Bridge Priority (`0–65535`). Because Cisco **PVST+ / Rapid PVST+** runs a separate STP instance per VLAN, switches rarely have 4,096 unique MAC addresses. Cisco borrows the lower 12 bits of the 16-bit priority field for the **VLAN ID (`1–4094`)**, leaving the upper **4 bits** as configurable priority in increments of **4096** (default `32768 + VLAN ID`, e.g., `32778` for VLAN 10).\n\n### 802.1D Port States & State Machine Transitions\n\nIEEE 802.1D defines **five port states**. A port transitions through Listening and Learning before Forwarding, taking **2 × Forward Delay = 30 seconds** (or **50 seconds** if waiting for Max Age `20s` first):\n\n| 802.1D Port State | Forwards User Data? | Learns MACs (CAM)? | Receives/Processes BPDUs? | Sends BPDUs? | Duration |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **Disabled** | No | No | No | No | Admin down / err-disabled |\n| **Blocking** | No | No | **Yes** | No | Until topology change (`Max Age = 20s`) |\n| **Listening** | No | No | **Yes** | **Yes** (if Designated) | `Forward Delay` (**15s**) |\n| **Learning** | No | **Yes** | **Yes** | **Yes** (if Designated) | `Forward Delay` (**15s**) |\n| **Forwarding** | **Yes** | **Yes** | **Yes** | **Yes** (if Designated) | Steady state |\n\n**Why Listening and Learning Both Exist**:\n- **Listening (15s)**: Flushes stale topology assumptions and completes Root/Designated/Blocked role elections before any MAC learning occurs.\n- **Learning (15s)**: Populates the CAM table with Source MACs without forwarding user frames yet, preventing massive unknown-unicast flooding the instant the port enters Forwarding.\n\n### 802.1D Port Types (Roles)\n\nOnce the Root Bridge is elected, every active port assumes one of three 802.1D roles:\n1. **Root Port (RP)**: The single port on a **non-root switch** with the lowest-cost path to the Root Bridge. Always **Forwarding**. Receives superior BPDUs from upstream.\n2. **Designated Port (DP)**: The single port on a **network segment** (link) responsible for forwarding traffic toward that segment from the Root Bridge. All ports on the Root Bridge are Designated Ports. Always **Forwarding**.\n3. **Non-Designated (Blocked) Port**: Any port that is neither a Root Port nor a Designated Port, placed in the **Blocking** state to break the Layer 2 loop. It still listens to incoming BPDUs to detect upstream failures.\n\n### IOS-XE STP Verification Output & Field Analysis\n\n```ios\n! Verify STP mode, Root Bridge, and port states on Catalyst IOS-XE\nSW2# show spanning-tree vlan 10\n```\n\n```text\nVLAN0010\n  Spanning tree enabled protocol ieee\n  Root ID    Priority    24586\n             Address     001e.4a10.0001\n             Cost        4\n             Port        1 (GigabitEthernet1/0/1)\n             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec\n\n  Bridge ID  Priority    32778  (priority 32768 sys-id-ext 10)\n             Address     001e.4a20.0002\n             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec\n             Aging Time  300 sec\n\nInterface           Role Sts Cost      Prio.Nbr Type\n------------------- ---- --- --------- -------- --------------------------------\nGi1/0/1             Root FWD 4         128.1    P2p\nGi1/0/2             Altn BLK 4         128.2    P2p\nGi1/0/10            Desg FWD 19        128.10   P2p\n```\n\n**Diagnostic Notes**:\n- **`Spanning tree enabled protocol ieee`**: Indicates classic **PVST+ (802.1D)** is active (whereas `rstp` indicates Rapid PVST+ and `mstp` indicates MST).\n- **`Root ID` vs. `Bridge ID`**: `Priority 24586` = `24576 + 10 (sys-id-ext)`. Because `Root ID` MAC (`001e.4a10.0001`) differs from local `Bridge ID` MAC (`001e.4a20.0002`), `SW2` is **not** the Root Bridge; its `Cost 4` to Root exits `Port 1 (Gi1/0/1)`.\n- **`Gi1/0/2` (`Altn BLK`)**: Blocked non-designated port (Cisco IOS-XE displays `Altn` even in PVST+ output for a blocked alternate path to Root). It discards user data and does not learn MACs, but continues receiving BPDUs.",
+        "exam_traps": [
+          "Assuming `Blocking` ports ignore BPDUs: a Blocking port drops user data and does not learn MACs, but it MUST still receive and process incoming BPDUs so it can detect if the Designated Port fails and transition to Listening.",
+          "Forgetting the Extended System ID (`sys-id-ext`) math: a configured priority of `24576` on VLAN 10 appears in `show spanning-tree` as `24586` (`24576 + 10`), and only multiples of `4096` are valid.",
+          "Confusing `Disabled` with `Blocking`: a `Disabled` port is administratively `shutdown` or `err-disabled` and neither sends nor receives BPDUs; a `Blocking` port is operationally `up/up` and actively listening to BPDUs.",
+          "Thinking `show spanning-tree` `ieee` means a single CST across all VLANs: on Cisco switches, `ieee` indicates **PVST+**, which runs a separate 802.1D instance per VLAN using `01:00:0C:CC:CC:CD` for tagged VLANs.",
+          "Believing a Root Bridge has Root Ports: the Root Bridge has **zero** Root Ports; every active port on the Root Bridge is a **Designated Port** in the Forwarding state."
+        ],
+        "key_takeaways": [
+          "IEEE 802.1D STP eliminates Layer 2 broadcast storms and CAM flapping by logically blocking redundant paths while preserving physical redundancy.",
+          "BPDUs carry Root BID, Root Path Cost, Sender BID, Port ID, and timers (`Hello 2s`, `Max Age 20s`, `Forward Delay 15s`) every 2 seconds.",
+          "Extended System ID embeds the 12-bit VLAN ID into the 16-bit Bridge Priority, restricting configurable priority to multiples of `4096` (`0–61440`).",
+          "802.1D transitions through `Blocking -> Listening (15s) -> Learning (15s) -> Forwarding`, requiring 30–50 seconds for convergence.",
+          "Only the `Learning` and `Forwarding` states populate the CAM table; only `Forwarding` passes user data frames."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "2.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "What additional information is contained in the 12-bit extended system ID of a BPDU?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MAC address",
+            "B": "VLAN ID",
+            "C": "IP address",
+            "D": "port ID"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco PVST+/Rapid PVST+ embeds the 12-bit Extended System ID inside the 2-byte Bridge Priority field of the 8-byte Bridge ID to carry the specific VLAN ID (1–4094), allowing unique BIDs per VLAN.",
+          "why_others_fail": {
+            "A": "The 48-bit (6-byte) switch base MAC address occupies the lower 6 bytes of the 8-byte Bridge ID, not the 12-bit Extended System ID.",
+            "C": "STP is a Layer 2 protocol and never embeds IP addresses inside Bridge Protocol Data Units.",
+            "D": "The Port ID (port priority + port number) is a separate 2-byte field in the BPDU outside the Bridge ID's Extended System ID."
+          }
+        },
+        {
+          "id": "2.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which STP port type is permitted to forward traffic, but is not the port closest to the root bridge?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "root port",
+            "B": "backup port",
+            "C": "alternate port",
+            "D": "designated port"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "A Designated Port (DP) forwards traffic downstream onto a network segment and is present on every non-blocked segment (and on all ports of the Root Bridge), whereas the Root Port is the single port on a non-root switch with the lowest-cost path toward the Root Bridge.",
+          "why_others_fail": {
+            "A": "The Root Port IS the single port on a non-root switch that has the lowest cumulative path cost to the Root Bridge.",
+            "B": "In RSTP, a Backup Port provides a redundant backup to a Designated Port on the same switch/shared segment and remains in the Discarding state (does not forward traffic).",
+            "C": "In RSTP, an Alternate Port provides an alternate path to the Root Bridge and remains in the Discarding state (does not forward traffic)."
+          }
+        },
+        {
+          "id": "2.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "What is the purpose of STP?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "STP blocks redundant paths to prevent Layer 2 loops.",
+            "B": "It prevents unauthorized users from accessing a wireless network.",
+            "C": "It is used to automatically create trunk links between two devices.",
+            "D": "It ensures that only a specific number of devices can be connected to a port."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Because Ethernet Layer 2 headers have no TTL/hop-limit field, redundant physical links would cause endless broadcast storms and MAC table flapping; STP prevents Layer 2 loops by logically blocking redundant paths.",
+          "why_others_fail": {
+            "B": "Wireless client authentication and authorization are handled by 802.1X/RADIUS or WPA2/WPA3, not STP.",
+            "C": "Dynamic trunk negotiation between Cisco switches is performed by DTP (Dynamic Trunking Protocol), not STP.",
+            "D": "Limiting the number of learned MAC addresses per switch port is the function of Port Security, not STP."
+          }
+        },
+        {
+          "id": "2.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "In which two port states does a switch learn MAC addresses and process BPDUs in a PVST network? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "blocking",
+            "B": "disabled",
+            "C": "forwarding",
+            "D": "learning",
+            "E": "listening"
+          },
+          "correct_options": [
+            "C",
+            "D"
+          ],
+          "why_correct": "In 802.1D/PVST+, a port learns Source MAC addresses into the CAM table only in the Learning and Forwarding states, while still receiving and processing BPDUs in both states.",
+          "why_others_fail": {
+            "A": "A Blocking port receives and processes BPDUs, but it does NOT learn MAC addresses or forward data frames.",
+            "B": "A Disabled port is administratively shut down or link-down and neither processes BPDUs nor learns MACs.",
+            "E": "A Listening port sends and processes BPDUs to converge the topology, but does NOT learn MAC addresses yet."
+          }
+        },
+        {
+          "id": "2.1-q05",
+          "source": "encor_v8_dikta",
+          "question": "How many different BPDU types are there?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "One",
+            "B": "Two",
+            "C": "Three",
+            "D": "Four"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "IEEE 802.1D STP defines two BPDU frame types: the Configuration BPDU (used for Root election and topology maintenance) and the Topology Change Notification (TCN) BPDU (sent upstream on link/state changes).",
+          "why_others_fail": {
+            "A": "A single BPDU type cannot distinguish steady-state topology advertisements from upstream topology change notifications.",
+            "C": "While Configuration BPDUs carry TCA and TC flags inside the frame, there are only two distinct BPDU message types in 802.1D (Type 0x00 Config and Type 0x80 TCN).",
+            "D": "Four BPDU types do not exist in the 802.1D specification."
+          }
+        },
+        {
+          "id": "2.1-q06",
+          "source": "encor_v8_dikta",
+          "question": "All of the ports on a root bridge are assigned what role?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Root port",
+            "B": "Designated port",
+            "C": "Superior port",
+            "D": "Master port"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Every active port on the Root Bridge advertises a Root Path Cost of 0 and the Root BID itself, ensuring all active Root Bridge ports win the Designated Port role and enter Forwarding.",
+          "why_others_fail": {
+            "A": "Root Ports exist only on non-root switches as the single best uplink toward the Root Bridge.",
+            "C": "'Superior port' is not a valid STP port role (superiority describes a BPDU comparison result).",
+            "D": "'Master port' is an MSTP boundary port role for MSTIs inside a region facing the CIST root, not an 802.1D Root Bridge port role."
+          }
+        },
+        {
+          "id": "2.1-q07",
+          "source": "encor_v8_dikta",
+          "question": "Using default settings, how long does a port stay in the listening state?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "2 seconds",
+            "B": "5 seconds",
+            "C": "10 seconds",
+            "D": "15 seconds"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "IEEE 802.1D sets the default Forward Delay timer to 15 seconds, meaning a transitioning port spends 15 seconds in Listening and another 15 seconds in Learning before reaching Forwarding.",
+          "why_others_fail": {
+            "A": "2 seconds is the default STP Hello timer between periodic BPDUs, not the Listening state duration.",
+            "B": "5 seconds is neither a default STP Hello, Forward Delay, nor MaxAge timer.",
+            "C": "10 seconds is not a default 802.1D timer (though 20 seconds is MaxAge)."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "2.2",
+      "title": "Building the STP Topology",
+      "page_range": {
+        "book": "41-48",
+        "pdf": "94-101"
+      },
+      "exam_domain": "3.1.c STP/RSTP (30% Infrastructure)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "Spanning Tree Path Cost (802.1D-1998 vs. 802.1t Long Cost)",
+        "Root Bridge Election & Bridge ID Tie-Breakers",
+        "Root Port & Designated / Blocked Port Selection",
+        "Verification of VLANs on Trunk Links (PVST+ / Rapid PVST+)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Mountain Outposts Calculating Trail Difficulty from Basecamp",
+          "story": "Suppose four alpine outposts want to pick a single Headquarters Basecamp and map one clear supply road to every hut without loops. First, everyone broadcasts their seniority badge (Bridge ID); whoever holds the lowest number becomes Basecamp (Root Bridge). Next, each outpost adds the trail difficulty (Path Cost) of every incoming path from Basecamp—narrow muddy footpaths cost far more than paved highways (10G vs. 100M).\n\nIf an outpost sees two identical-difficulty trails back to Basecamp, it breaks the tie using strict seniority rules: first by which neighbor guide has the lower badge number (Sender BID), then by the neighbor's lower gate number (Sender Port ID), and finally by its own local doorway number (Local Port ID). Every bridge segment then picks one Designated guide to announce the best route down that road, while any leftover redundant trailhead locks its gate."
+        },
+        "what_it_is": "STP constructs a deterministic loop-free tree in three phases: electing the single Root Bridge with the lowest Bridge ID, choosing one Root Port per non-root switch based on lowest cumulative Root Path Cost, and electing one Designated Port per segment. Cisco switches run PVST+ or Rapid PVST+ by default, maintaining an independent STP instance per VLAN over 802.1Q trunks. Understanding 802.1D short path costs versus 802.1t long path costs and the 4-step BPDU tie-breaker vector is mandatory for predicting forwarding paths.",
+        "diagram_mermaid": "flowchart TD\n    S1[\"S1 (Root Bridge - Priority 4096, MAC 0001)\"] -->|\"Gi0/1 DP (Cost 4) to S2 Gi0/1 RP (Fwd)\"| S2[\"S2 (Priority 32768, MAC 0002, RPC 4)\"]\n    S1 -->|\"Gi0/2 DP (Cost 4) to S3 Gi0/1 RP (Fwd)\"| S3[\"S3 (Priority 32768, MAC 0003, RPC 4)\"]\n    S2 -.->|\"Gi0/2 DP (Fwd, Lower Sender BID) vs S3 Gi0/2 BLK (Blocking)\"| S3",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Root Bridge Election & Bridge ID Tie-Breakers\n\nEvery switch in a broadcast domain (or per VLAN in PVST+/Rapid PVST+) initially claims to be the Root Bridge by advertising `Root BID == Sender BID` and `RPC = 0`. When a switch receives a BPDU, it compares the **4-step Superior BPDU Vector** (lowest value wins at each step):\n\n1. **Lowest Root Bridge ID (Root BID)**: 2-byte Priority (`Priority + VLAN ID`) followed by 6-byte Base MAC address.\n2. **Lowest Cumulative Root Path Cost (RPC)**: Total cost to reach the Root Bridge.\n3. **Lowest Sender Bridge ID (Sender BID)**: The upstream neighbor's BID (used when two paths to the Root have equal RPC).\n4. **Lowest Sender Port ID (Sender PID)**: Upstream neighbor's Port Priority (`128` default) + Port Number (used when two parallel links connect to the *same* upstream switch). If a switch still ties on sender PID (e.g., via a hub), it falls back to its own **lowest local receiving Port ID**.\n\n### Spanning Tree Path Cost: 802.1D-1998 (Short) vs. 802.1t (Long)\n\nClassic 802.1D-1998 defined 16-bit path costs (`1–65535`) that could not differentiate 10 Gbps, 40 Gbps, and 100 Gbps links (all collapsed to cost `2` or `1`). IEEE **802.1t** introduced 32-bit **Long Path Costs** (`1–200,000,000`). **Both ends of a network should use the same cost method** to avoid unexpected port role selections:\n\n| Link Bandwidth | 802.1D-1998 Short Cost (Default on some PVST+) | 802.1t Long Cost (`spanning-tree pathcost method long`) |\n| :--- | :--- | :--- |\n| **10 Mbps** | `100` | `2,000,000` |\n| **100 Mbps (FastEthernet)** | `19` | `200,000` |\n| **1 Gbps (GigabitEthernet)** | `4` | `20,000` |\n| **10 Gbps (TenGigabitEthernet)** | `2` | `2,000` |\n| **40 Gbps / 100 Gbps** | `1` / `1` | `500` / `200` |\n\n### Locating Root Ports, Designated Ports, and Blocked Ports\n\nOnce the single **Root Bridge** is elected (all its ports become **Designated Forwarding**), the topology builds outward in two deterministic phases:\n1. **Select One Root Port per Non-Root Switch**: Each non-root switch calculates the total RPC on every port (`Incoming BPDU RPC + Local Port Cost`). The port with the lowest total RPC becomes the **Root Port**. Ties break by lowest Sender BID, then lowest Sender PID, then lowest local PID.\n2. **Select One Designated Port per Segment (and Block the Rest)**: On every shared link between two switches, the switch advertising the **lowest RPC to the Root** wins the **Designated Port (DP)** role on that link. If both switches have equal RPC to the Root (e.g., a horizontal link between two access switches at equal distance from Root), the switch with the **lowest Sender BID** becomes Designated, and the higher-BID switch places its port into **Blocking (Non-Designated)**.\n\n### Verification of VLANs on Trunk Links (PVST+ / Rapid PVST+)\n\nIn Cisco PVST+ and Rapid PVST+, each VLAN maintains an independent STP topology. A trunk link can be **Forwarding for VLAN 10** and **Blocking for VLAN 20** on the exact same physical interface—enabling Layer 2 **per-VLAN load balancing** across redundant uplinks. However, if a VLAN is pruned (`switchport trunk allowed vlan`) or not created in `vlan.dat` on one switch, STP does not run for that VLAN on that trunk, and `show spanning-tree` will omit it.\n\n### IOS-XE Configuration & Verification Example\n\n```ios\n! Configure Long Path Cost globally and set Primary/Secondary Root per VLAN\nspanning-tree mode rapid-pvst\nspanning-tree pathcost method long\n!\n! On Distribution Switch D1 (Primary for VLAN 10, Secondary for VLAN 20)\nspanning-tree vlan 10 root primary\nspanning-tree vlan 20 root secondary\n!\n! On Distribution Switch D2 (Primary for VLAN 20, Secondary for VLAN 10)\nspanning-tree vlan 20 root primary\nspanning-tree vlan 10 root secondary\n```\n\n```text\nSW-ACC1# show spanning-tree interface GigabitEthernet1/0/1\nVlan                Role Sts Cost      Prio.Nbr Type\n------------------- ---- --- --------- -------- --------------------------------\nVLAN0010            Root FWD 20000     128.1    P2p\nVLAN0020            Altn BLK 20000     128.1    P2p\n\nSW-ACC1# show interfaces trunk\nPort        Mode             Encapsulation  Status        Native vlan\nGi1/0/1     on               802.1q         trunking      999\nGi1/0/2     on               802.1q         trunking      999\n\nPort        Vlans allowed on trunk\nGi1/0/1     10,20,999\nGi1/0/2     10,20,999\n\nPort        Vlans in spanning tree forwarding state and not pruned\nGi1/0/1     10,999\nGi1/0/2     20,999\n```\n\n**Diagnostic Notes**:\n- **`Cost 20000` on `Gi1/0/1`**: Confirms 802.1t `long` pathcost is active on a 1 Gbps interface.\n- **Per-VLAN Load Balancing**: `show interfaces trunk` (`Vlans in spanning tree forwarding state and not pruned`) confirms VLAN 10 forwards over `Gi1/0/1` while VLAN 20 forwards over `Gi1/0/2`, with `Gi1/0/1` holding `Altn BLK` for VLAN 20.\n\n### Deep Dive: Step-by-Step Topology Walkthrough & PortFast/Trunk Interactions\n\nConsider a classic 3-switch triangle (`SW1`, `SW2`, `SW3`) connected with 1 Gbps (`20,000` 802.1t cost) trunks:\n- **Step 1 — Root Bridge Election**: `SW1` has Priority `24576` (`sys-id-ext 10` -> `24586`), `SW2` has `28672` (`28682`), and `SW3` has `32768` (`32778`). `SW1` wins Root Bridge; all `SW1` ports become **Designated Forwarding**.\n- **Step 2 — Root Port Selection**: `SW2` and `SW3` both receive `RPC = 0` directly from `SW1` (`local RPC = 0 + 20,000 = 20,000`), and `RPC = 20,000 + 20,000 = 40,000` via the horizontal link between `SW2` and `SW3`. Therefore, `SW2` and `SW3` each select their direct uplink to `SW1` as their **Root Port**.\n- **Step 3 — Designated vs. Blocked on the Horizontal Link (`SW2–SW3`)**: Both `SW2` and `SW3` advertise `RPC = 20,000` onto the horizontal segment. Because `RPC` ties, they compare **Sender Bridge ID**: `SW2` (`28682`) < `SW3` (`32778`). Thus `SW2` wins the **Designated Port (Forwarding)** role, and `SW3` places its horizontal port into **Blocking / Alternate**.\n\n### Verifying Per-VLAN Trunk Forwarding vs. VTP/VLAN Pruning\n\nOn a trunk link, a VLAN can fail to forward for three distinct reasons—each verified differently:\n1. **Excluded by Allowed List**: Check `Vlans allowed on trunk` in `show interfaces trunk`.\n2. **Inactive / Missing VLAN in `vlan.dat`**: Check `Vlans allowed and active in management domain` in `show interfaces trunk` and `show vlan brief`.\n3. **STP Blocked (`Altn BLK`)**: Check `Vlans in spanning tree forwarding state and not pruned` in `show interfaces trunk` and `show spanning-tree vlan <id>`.",
+        "exam_traps": [
+          "Confusing *local* Port ID with *Sender* Port ID during tie-breaking: when two parallel links connect to the same upstream switch, the downstream switch breaks the Root Port tie using the **upstream (Sender) Port ID**, not its own local port number.",
+          "Mixing 802.1D Short Path Costs (`4` for 1G) on one switch and 802.1t Long Path Costs (`20000` for 1G) on a neighbor: this creates asymmetric path cost calculations and unpredictable Root/Blocked port placements.",
+          "Assuming `spanning-tree vlan 10 root primary` is a permanent dynamic macro: it is a one-time macro that inspects the current Root BID and sets local priority to `24576` (or `current_root - 4096`). If a new switch later joins with priority `4096`, it will preempt the Root role.",
+          "Forgetting that STP adds path cost on **ingress** (when receiving a BPDU from upstream), not on egress: the Root Bridge always advertises `RPC = 0`, and each downstream switch adds the cost of its *receiving* port.",
+          "Overlooking `Vlans in spanning tree forwarding state and not pruned` in `show interfaces trunk`: a trunk can be `trunking` at Layer 1/2 yet drop a VLAN because it is either pruned (`allowed vlan`) or in STP `BLK` state."
+        ],
+        "key_takeaways": [
+          "STP elects one Root Bridge per broadcast domain (or per VLAN in PVST+) using the lowest Bridge ID (`Priority + Extended System ID + Base MAC`).",
+          "Port roles are decided by the 4-step BPDU comparison: Lowest Root BID -> Lowest RPC -> Lowest Sender BID -> Lowest Sender Port ID.",
+          "802.1t Long Path Costs (`20,000` for 1G, `2,000` for 10G) differentiate modern high-speed links; configure `spanning-tree pathcost method long` consistently across all switches.",
+          "Every non-root switch has exactly one Root Port; every segment has exactly one Designated Port; all remaining ports are Blocked.",
+          "Use `show spanning-tree interface <intf>` and `show interfaces trunk` to verify per-VLAN forwarding and load balancing across redundant trunks."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "2.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. Which switch will be the root bridge after the election process is complete?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod02_01_2020-12-17_141434.jpg",
+          "code_block": null,
+          "options": {
+            "A": "S1",
+            "B": "S2",
+            "C": "S3",
+            "D": "S4"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In the exhibit, all four switches share an identical Bridge Priority of 32769 (32768 + VLAN 1). STP breaks the tie by selecting the switch with the lowest base MAC address: S2 (000A00031111) is lower than S4 (000A00031212), S1 (000A00032222), and S3 (000A00033333).",
+          "why_others_fail": {
+            "A": "S1 has MAC 000A00032222, which is higher than both S2 (000A00031111) and S4 (000A00031212).",
+            "C": "S3 has MAC 000A00033333, the highest MAC address among all four switches.",
+            "D": "S4 has MAC 000A00031212, which is lower than S1 and S3 but higher than S2's 000A00031111."
+          }
+        },
+        {
+          "id": "2.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is the value used to determine which port on a non-root bridge will become a root port in a STP network?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "the highest MAC address of all the ports in the switch",
+            "B": "the lowest MAC address of all the ports in the switch",
+            "C": "the VTP revision number",
+            "D": "the path cost"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "After Root Bridge election, each non-root switch selects its single Root Port by comparing the cumulative Root Path Cost (received BPDU cost + ingress port path cost) and picking the lowest total cost.",
+          "why_others_fail": {
+            "A": "Switch port MAC addresses are never used as a tie-breaker in Root Port selection (nor are highest values preferred).",
+            "B": "Lowest BID and lowest Sender Port ID break path-cost ties, not port MAC addresses.",
+            "C": "VTP configuration revision numbers govern VLAN database synchronization and play no role in STP elections."
+          }
+        },
+        {
+          "id": "2.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "If no bridge priority is configured in PVST, which criteria is considered when electing the root bridge?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "lowest IP address",
+            "B": "lowest MAC address",
+            "C": "highest IP address",
+            "D": "highest MAC address"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When all switches retain the default priority (32768 + VLAN ID in PVST+), their priority fields tie, forcing STP to elect the switch with the lowest base MAC address in the Bridge ID.",
+          "why_others_fail": {
+            "A": "STP operates strictly at Layer 2 and never examines switch management or SVI IP addresses during elections.",
+            "C": "IP addresses are absent from BPDUs, and STP always prefers lowest values rather than highest.",
+            "D": "STP always favors the lowest Bridge ID (and therefore the lowest MAC address on a priority tie), never the highest."
+          }
+        },
+        {
+          "id": "2.2-q04",
+          "source": "encor_v8_quiz",
+          "question": "An administrator is troubleshooting a switch and wants to verify if it is a root bridge. What command can be used to do this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "show spanning-tree",
+            "B": "show running-config",
+            "C": "show startup-config",
+            "D": "show vlan"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The 'show spanning-tree' command outputs both the Root ID and local Bridge ID per VLAN—and prints 'This bridge is the root' when the local switch won the election.",
+          "why_others_fail": {
+            "B": "'show running-config' only reveals static priority commands and cannot confirm whether another switch has a lower MAC or priority unless live STP state is checked.",
+            "C": "'show startup-config' displays saved NVRAM configuration rather than live operational STP election state.",
+            "D": "'show vlan' lists VLAN IDs, names, and access port memberships, with no STP Root Bridge information."
+          }
+        },
+        {
+          "id": "2.2-q05",
+          "source": "encor_v8_quiz",
+          "question": "Which port role will be assigned to all active trunk switch ports on the root bridge of a Layer 2 switched domain?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "root port",
+            "B": "designated port",
+            "C": "alternate port",
+            "D": "disabled port"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Because the Root Bridge advertises a Root Path Cost of 0 out all of its active interfaces, its BPDUs always beat any neighbor on every attached segment, making all active ports on the Root Bridge Designated Ports.",
+          "why_others_fail": {
+            "A": "Root Ports exist only on non-root switches to point back toward the Root Bridge; the Root Bridge itself has no Root Port.",
+            "C": "Alternate Ports are blocking backup Root Ports on non-root switches (unless a switch is looped directly back to itself, where a port can become Backup/blocking).",
+            "D": "Disabled is an administrative/link-down port state, not the role assigned to active forwarding trunks on the Root Bridge."
+          }
+        },
+        {
+          "id": "2.2-q06",
+          "source": "encor_v8_quiz",
+          "question": "During the implementation of Spanning Tree Protocol, all switches are rebooted by the network administrator. What is the first step of the spanning-tree election process?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Each switch with a lower root ID than its neighbor will not send BPDUs.",
+            "B": "All the switches send out BPDUs advertising themselves as the root bridge.",
+            "C": "Each switch determines the best path to forward traffic.",
+            "D": "Each switch determines what port to block to prevent a loop from occurring."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Upon bootup, every switch has no neighbor STP knowledge yet and initially claims to be the Root Bridge by sending BPDUs with Root ID = Local BID and Root Path Cost = 0, until superior BPDUs arrive.",
+          "why_others_fail": {
+            "A": "Switches that hear a superior Root ID stop originating their own root claim and instead relay the superior Root's BPDUs out Designated Ports—and initial bootup begins with every switch claiming root.",
+            "C": "Selecting the best Root Port path cost can only occur after the Root Bridge is determined.",
+            "D": "Selecting Designated and Blocked ports occurs in the final step after Root Bridge and Root Port selection."
+          }
+        },
+        {
+          "id": "2.2-q07",
+          "source": "encor_v8_dikta",
+          "question": "What attributes are used to elect a root bridge?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Switch port priority",
+            "B": "Bridge priority",
+            "C": "Switch serial number",
+            "D": "Path cost"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "The Root Bridge is the switch with the lowest Bridge ID (BID), where the configurable Bridge Priority is evaluated first (lowest wins), followed by the base MAC address if priorities tie.",
+          "why_others_fail": {
+            "A": "Switch port priority is only used as the last upstream tie-breaker for Root Port selection on parallel links, never for Root Bridge election.",
+            "C": "Switch hardware serial numbers are never included in BPDUs or used by STP.",
+            "D": "Path cost is evaluated after the Root Bridge is elected to determine Root Ports and Designated Ports on non-root switches."
+          }
+        },
+        {
+          "id": "2.2-q08",
+          "source": "encor_v8_dikta",
+          "question": "The original 802.1D specification assigns what value to a 1 Gbps interface?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "1",
+            "B": "2",
+            "C": "4",
+            "D": "19"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In IEEE 802.1D-1998 (short 16-bit path cost, Cisco's default on PVST+/Rapid PVST+), a 1 Gbps Ethernet interface is assigned a default STP path cost of 4.",
+          "why_others_fail": {
+            "A": "A short path cost of 1 represents 20G/40G/100G (or 10+ Gbps in older tables), not 1 Gbps.",
+            "B": "A short path cost of 2 corresponds to a 10 Gbps link under 802.1D-1998.",
+            "D": "A short path cost of 19 corresponds to a 100 Mbps FastEthernet interface."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "2.2-lab-1",
+          "title": "Configure Rapid PVST+ with 802.1t Long Path Costs and Verify Root/Port Roles",
+          "difficulty": "Professional",
+          "scenario": "Three switches—S1 (Core), S2 (Distribution), and S3 (Access)—are interconnected in a triangle with 10 Gbps and 100 Gbps trunks. Under default 802.1D short path costs, 40G/100G links collide on cost, producing suboptimal path selection. You must migrate to Rapid PVST+ with 802.1t long path costs and verify Root Bridge and Designated/Root/Alternate roles.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (Core Switch - Priority 4096)\"] -->|\"100G Trunk\"| S2[\"S2 (Distribution Switch)\"]\n  S1 -->|\"10G Trunk\"| S3[\"S3 (Access Switch)\"]\n  S2 -->|\"100G Trunk\"| S3",
+          "task_requirements": [
+            "Enable Rapid PVST+ and IEEE 802.1t long path costs consistently on S1, S2, and S3.",
+            "Set S1 as the explicit Root Bridge for VLANs 10 and 20 with priority 4096.",
+            "Verify per-VLAN Root Path Cost (32-bit long values), Root ID, and port roles/states on S3."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree mode rapid-pvst",
+              "spanning-tree pathcost method long",
+              "spanning-tree vlan 10,20 priority 4096"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree mode rapid-pvst",
+              "spanning-tree pathcost method long",
+              "spanning-tree vlan 10,20 priority 4096"
+            ],
+            "verification_commands": [
+              "show spanning-tree vlan 10",
+              "show spanning-tree summary",
+              "show spanning-tree root"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling 'spanning-tree pathcost method long' on only one switch instead of consistently across all switches in the L2 domain.",
+              "Using a priority value that is not a multiple of 4096."
+            ],
+            "grading_instructions": "Confirm both 'spanning-tree mode rapid-pvst' and 'spanning-tree pathcost method long' are applied on all switches and verified via 'show spanning-tree' / 'show spanning-tree root'."
+          }
+        },
+        {
+          "id": "2.2-lab-2",
+          "title": "Configure Per-VLAN Trunk Load Balancing and Verify PVST+ Elections",
+          "difficulty": "Professional",
+          "scenario": "Access switch S3 connects to distribution switches S1 and S2 over two 1 Gbps trunks (Gi0/1 to S1, Gi0/2 to S2). Currently, S1 is Root for all VLANs, leaving S3's Gi0/2 idle in Alternate/Blocking. Balance VLAN 10 traffic toward S1 and VLAN 20 traffic toward S2 while keeping each switch as backup for the other VLAN.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (VLAN 10 Root / VLAN 20 Backup)\"] ---|\"Trunk Peer Link\"| S2[\"S2 (VLAN 20 Root / VLAN 10 Backup)\"]\n  S1 -->|\"Gi0/1 (VLAN 10 Fwd / VLAN 20 Blk)\"| S3[\"S3 (Access Switch)\"]\n  S2 -->|\"Gi0/2 (VLAN 20 Fwd / VLAN 10 Blk)\"| S3",
+          "task_requirements": [
+            "On S1, configure Bridge Priority 4096 for VLAN 10 and 8192 for VLAN 20.",
+            "On S2, configure Bridge Priority 4096 for VLAN 20 and 8192 for VLAN 10.",
+            "Verify on S3 that Gi0/1 is Root/Forwarding for VLAN 10 and Gi0/2 is Root/Forwarding for VLAN 20."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree vlan 10 priority 4096",
+              "spanning-tree vlan 20 priority 8192",
+              "spanning-tree vlan 20 priority 4096",
+              "spanning-tree vlan 10 priority 8192"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree vlan 10 priority 4096",
+              "spanning-tree vlan 20 priority 8192",
+              "spanning-tree vlan 20 priority 4096",
+              "spanning-tree vlan 10 priority 8192"
+            ],
+            "verification_commands": [
+              "show spanning-tree vlan 10",
+              "show spanning-tree vlan 20",
+              "show spanning-tree root"
+            ],
+            "common_mistakes_to_penalize": [
+              "Leaving priority at default 32768 on the backup distribution switch, allowing an access switch with a lower MAC to take over if the primary fails.",
+              "Using the same priority on S1 and S2 for the same VLAN."
+            ],
+            "grading_instructions": "Full credit requires deterministic primary (4096) and secondary (8192) priorities across S1/S2 for VLANs 10 and 20 plus verification of opposite Root Ports on S3."
+          }
+        }
+      ]
+    },
+    {
+      "id": "2.3",
+      "title": "STP Topology Changes",
+      "page_range": {
+        "book": "49-52",
+        "pdf": "102-105"
+      },
+      "exam_domain": "3.1.c STP/RSTP (30% Infrastructure)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "TCN BPDUs & MAC Aging Timer Reduction (300s to 15s Forward Delay)",
+        "Converging with Direct Link Failures",
+        "Converging with Indirect Link Failures (MaxAge 20s + 2x15s)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Silent Lighthouse Timeout and Emergency Phonebook Purge",
+          "story": "Imagine two coastal signal towers relying on a distant bridge lighthouse for shipping schedules. If a storm knocks out the cable right in front of Tower A (a **direct failure**), Tower A instantly feels the snapped wire and opens its backup gate, taking 30 seconds to listen and learn. But if the upstream bridge snaps far away behind Tower B (an **indirect failure**), Tower A's local wire still looks intact—it must wait **20 seconds (MaxAge)** of dead radio silence before concluding the old schedule expired, adding up to **50 seconds** of outage.\n\nMeanwhile, whenever any gate opens or drops, the discovering tower fires a flare upstream (TCN BPDU) to the Headquarters Lighthouse, which flashes an emergency flag telling every tower on the coast to shrink its 5-minute address book memory down to just **15 seconds**, rapidly flushing stale routes."
+        },
+        "what_it_is": "Classic 802.1D STP relies on Topology Change Notification (TCN) BPDUs to shorten CAM table aging from 300 seconds to 15 seconds (Forward Delay) whenever links transition, preventing blackholed traffic to moved MACs. Convergence speed differs sharply between direct link failures—which immediately invalidate a Root Port in ~30 seconds—and indirect link failures—which force a blocked port to wait out the 20-second MaxAge timer before transitioning through Listening and Learning for a total of ~50 seconds.",
+        "diagram_mermaid": "flowchart LR\n    S3[\"S3 (Link Change on Non-Edge Port)\"] -->|\"1. Sends TCN BPDU out RP\"| S2[\"S2 (Upstream Switch)\"]\n    S2 -->|\"2. Relays TCN out RP toward Root\"| S1[\"S1 (Root Bridge)\"]\n    S2 -.->|\"TCA=1 Config BPDU Ack\"| S3\n    S1 -.->|\"3. Floods TC=1 Config BPDU for 35s (MAC Age 300s to 15s)\"| S2\n    S1 -.->|\"TC=1 Flood\"| S3",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### TCN BPDUs and CAM Table Aging Reduction\n\nIn a stable 802.1D topology, switches age out learned MAC addresses after **300 seconds**. If a topology change moves a host's path from a failed link to a newly unblocked port, waiting 300 seconds to age out stale CAM entries would black-hole traffic for 5 minutes. 802.1D solves this with **Topology Change Notification (TCN) BPDUs**:\n\n1. **TCN Generation**: When a switch detects a link transitioning **to Forwarding** (with at least one Designated Port) or **from Forwarding/Learning to Blocking/Disabled**, it sends a **TCN BPDU** (Type `0x80`, 4 bytes) out its **Root Port** every Hello interval (`2s`) until acknowledged.\n2. **TCA Acknowledgment & Upstream Relay**: The upstream neighbor replies with a Configuration BPDU with the **TCA (Topology Change Acknowledgment, Bit 7)** flag set, then generates its own TCN toward its Root Port—repeating hop-by-hop up to the **Root Bridge**.\n3. **TC Flooding & Aging Reduction**: Upon receiving the TCN, the Root Bridge sets the **TC (Topology Change, Bit 0)** flag in all Configuration BPDUs for **`Max Age + Forward Delay` = 35 seconds** (20s + 15s). Every switch receiving a BPDU with the TC flag temporarily lowers its **CAM aging timer from 300 seconds to `Forward Delay` (15 seconds)**, flushing stale MAC mappings rapidly.\n\n> **Exam Note**: Frequent TCNs caused by flapping user access ports without **PortFast** trigger continuous 15-second CAM aging, turning normal unicast traffic into constant unknown-unicast flooding across the entire VLAN!\n\n### Converging with Direct Link Failures\n\nA **Direct Link Failure** occurs when a switch's own **Root Port** (or a link directly attached to it) goes physically down (`link down` detected immediately at Layer 1):\n- **With an Alternate Blocked Port**: The switch immediately invalidates its failed Root Port, promotes its Blocked port to **Listening (15s)** -> **Learning (15s)** -> **Forwarding**, and converges in **`2 × Forward Delay` = 30 seconds** (skipping `Max Age`).\n- **Why 30s instead of 50s**: Because the switch detected the physical loss directly, it does not need to wait `Max Age (20s)` for the stored BPDU on the failed Root Port to expire.\n\n### Converging with Indirect Link Failures\n\nAn **Indirect Link Failure** occurs when a link fails *upstream* (for example, between the Root Bridge and a Distribution switch), so the downstream Access switch's physical link remains `up/up`—it simply stops receiving superior BPDUs from the Root:\n\n| Convergence Phase | Direct Link Failure (802.1D) | Indirect Link Failure (802.1D) |\n| :--- | :--- | :--- |\n| **Failure Detection** | Immediate (`0s`, physical link down) | **`Max Age` (20s)** (or `20s - Message Age`) until stored BPDU expires |\n| **Listening State** | `15s` (`Forward Delay`) | `15s` (`Forward Delay`) |\n| **Learning State** | `15s` (`Forward Delay`) | `15s` (`Forward Delay`) |\n| **Total Convergence Time** | **30 seconds** | **~50 seconds** (`20s + 15s + 15s`) |\n\n**Inferior BPDUs During Indirect Failure**: When the upstream Distribution switch loses its Root Port and has no alternate path, it temporarily believes *itself* to be the Root Bridge and sends **inferior BPDUs** (`Sender BID` worse than the stored `Root BID`) toward the downstream Access switch's Blocked port. In classic 802.1D, the Blocked port **ignores** these inferior BPDUs until its `Max Age (20s)` timer expires (Cisco's legacy **BackboneFast** optimization bypassed Max Age via RLQ queries; RSTP natively replaces BackboneFast).\n\n### IOS-XE TCN & Topology Change Verification\n\n```text\nSW1# show spanning-tree vlan 10 detail\n VLAN0010 is executing the ieee compatible Spanning Tree protocol\n  Bridge Identifier has priority 32768, sysid 10, address 001e.4a20.0002\n  Configured hello time 2, max age 20, forward delay 15\n  Current root has priority 24586, address 001e.4a10.0001\n  Root port is 1 (GigabitEthernet1/0/1), cost of root path is 4\n  Topology change flag not set, detected flag not set\n  Number of topology changes 42 last change occurred 00:01:14 ago\n          from GigabitEthernet1/0/12\n  Times:  hold 1, topology change 35, notification 2\n          hello 2, max age 20, forward delay 15\n  Timers: hello 0, topology change 0, notification 0, aging 300\n```\n\n**Diagnostic Notes**:\n- **`Number of topology changes` & `last change occurred ... from <intf>`**: Pinpoints the exact switchport (`Gi1/0/12`) generating TCNs. A rapidly incrementing counter with `last change occurred 00:00:02 ago` indicates a flapping access port missing `spanning-tree portfast` or a failing SFP optic.\n- **`Timers: aging 300` vs `aging 15`**: Confirms whether the switch is currently in a 35-second TC state (`aging 15`) or steady state (`aging 300`).\n\n### Deep Dive: Direct vs. Indirect Failures & Legacy Cisco Optimizations (UplinkFast / BackboneFast)\n\nTo understand why **RSTP (802.1w)** was standardized, it helps to examine how classic **802.1D** behaved during link failures and how Cisco's legacy proprietary extensions bridged the gap:\n\n1. **Direct Failure (Root Port Down)**: When a switch's Root Port fails physically, the switch immediately knows the path is dead (`0s` detection). In 802.1D, an Alternate Blocked port still must transition through **Listening (15s)** and **Learning (15s)**—requiring **30 seconds**. Cisco's legacy **`spanning-tree uplinkfast`** allowed an access switch with an Alternate port to promote it **immediately (0s)** while sending dummy multicast frames (`01:00:0C:CD:CD:CD`) on behalf of its learned MACs to update upstream CAM tables.\n2. **Indirect Failure (Upstream Link Down)**: When an upstream link between Distribution and Root fails, the downstream Access switch's Root Port remains physically `up/up`, while the Distribution switch loses its path to Root and begins sending **inferior BPDUs** (claiming itself as Root) out toward the Access switch's Blocked port.\n   - In standard 802.1D, the Blocked port **ignores inferior BPDUs** until `Max Age (20s)` expires, then spends `15s` Listening + `15s` Learning = **50 seconds total**.\n   - Cisco's legacy **`spanning-tree backbonefast`** responded to inferior BPDUs by sending a **Root Link Query (RLQ)** out the Root Port to verify whether the Root Bridge was still reachable, bypassing the `20s Max Age` wait and cutting convergence from 50s to 30s.\n\n### Why TCN Storms Degrade Production Networks\n\nWhen an access switch port flaps without **PortFast**, it sends a **TCN BPDU** up to the Root Bridge, which floods **TC-flagged BPDUs** across the entire VLAN for **35 seconds** (`Max Age 20s + Forward Delay 15s`). Every switch in the VLAN reduces its CAM aging timer from **300s to 15s**. Any quiet server or printer that does not transmit a frame within 15 seconds is purged from all switch CAM tables—turning subsequent unicast traffic into **unknown-unicast flooding** across every trunk and access port in the broadcast domain.",
+        "exam_traps": [
+          "Confusing 802.1D direct vs. indirect failure convergence times: a **direct** Root Port failure converges in **30 seconds** (`2 × 15s`), whereas an **indirect** upstream failure requires **50 seconds** (`20s Max Age + 2 × 15s`) because the Blocked port must wait for Max Age to expire.",
+          "Assuming a TCN flushes the entire CAM table instantly in 802.1D: classic 802.1D does **not** flush the CAM table immediately; it lowers the CAM aging timer from `300s` to `15s` (`Forward Delay`) for `35s` (`Max Age + Forward Delay`).",
+          "Neglecting `spanning-tree portfast` on end-host access ports: every time a user PC sleeps, reboots, or unplugs, an access port without PortFast triggers a TCN up to the Root Bridge, shrinking CAM aging to 15s across the whole VLAN.",
+          "Forgetting who sends the **TC** flag vs. the **TCN** BPDU: non-root switches send **TCN BPDUs** upstream out their Root Port; only the **Root Bridge** originates Configuration BPDUs with the **TC** bit set downstream.",
+          "Overlooking `show spanning-tree vlan <id> detail` when diagnosing mysterious unknown-unicast flooding: `Number of topology changes` and `from <interface>` immediately expose the flapping port causing constant 15-second CAM aging."
+        ],
+        "key_takeaways": [
+          "In 802.1D, topology changes trigger TCN BPDUs sent out the Root Port, acknowledged with TCA flags, and relayed to the Root Bridge.",
+          "The Root Bridge sets the TC flag for `Max Age + Forward Delay` (35s), reducing CAM aging across all switches from `300s` to `15s`.",
+          "Direct link failures with an alternate port skip Max Age and converge in `30s` (`Listening 15s + Learning 15s`).",
+          "Indirect upstream failures require waiting `Max Age (20s)` before transitioning through Listening and Learning, totaling `50s`.",
+          "Enable PortFast on access ports and monitor `show spanning-tree vlan <id> detail` (`Number of topology changes` / `from <intf>`) to prevent TCN storms."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "2.3-q01",
+          "source": "encor_v8_dikta",
+          "question": "Upon receipt of a configuration BPDU with the topology change flag set, how do the downstream switches react?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "By moving all ports to a blocking state on all switches",
+            "B": "By flushing out all MAC addresses from the MAC address table",
+            "C": "By temporarily moving all non-root ports to a listening state",
+            "D": "By flushing out all old MAC addresses from the MAC address table",
+            "E": "By updating the Topology Change version flag on the local switch database"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "When downstream switches receive a Configuration BPDU with the Topology Change (TC) flag set from the Root Bridge, they temporarily reduce their CAM table aging timer from 300 seconds to 15 seconds (Forward Delay), flushing stale/inactive MAC entries quickly.",
+          "why_others_fail": {
+            "A": "A Topology Change never forces all ports into Blocking; doing so would cause a complete network outage.",
+            "B": "Classic 802.1D does NOT immediately wipe all MAC entries (unlike RSTP); it shrinks the aging timer to 15 seconds so active hosts stay cached while old/moved MACs age out.",
+            "C": "Stable forwarding ports remain in Forwarding during a TC notification; they do not drop back to Listening.",
+            "E": "There is no 'Topology Change version flag' stored in a switch database to prevent MAC flushing."
+          }
+        },
+        {
+          "id": "2.3-q02",
+          "source": "encor_v8_dikta",
+          "question": "True or false: In a large Layer 2 switch topology, the infrastructure must fully converge before any packets can be forwarded.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. Even in 802.1D, individual switch ports begin forwarding user traffic as soon as their local Root Bridge election finishes and those ports complete their 15s Listening + 15s Learning timers—without waiting for every distant edge of a large topology to finish converging.",
+          "why_others_fail": {
+            "A": "Waiting for global topology convergence before any port can forward is unnecessary; each port independently advances through Listening and Learning once its role is determined."
+          }
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "Switches S1 (Root), S2, and S3 form an 802.1D triangle using default STP timers. S3 connects to S1 via its Root Port and to S2 via a Blocked port. Suddenly, the physical fiber link between S1 and S2 fails, while S3's links to S1 and S2 remain physically up. How long does it take for S3's Blocked port toward S2 to transition to Forwarding (assuming S2 lost its path to S1 and now must route through S3)?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "30 seconds (Listening 15s + Learning 15s)",
+            "B": "50 seconds (MaxAge 20s + Listening 15s + Learning 15s)",
+            "C": "20 seconds (MaxAge 20s only)",
+            "D": "Sub-second via RSTP Proposal/Agreement"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "This is an indirect link failure in standard 802.1D STP. Because S3's port facing S2 remains physically up, S3 ignores S2's new inferior BPDUs (claiming S2 as Root) until the cached superior BPDU expires after MaxAge (20s). Only then does S3 transition the port through Listening (15s) and Learning (15s), totaling ~50 seconds.",
+          "why_others_fail": {
+            "A": "30 seconds (2 x Forward Delay) applies to a DIRECT Root Port physical link failure, which immediately invalidates the Root Port without waiting out MaxAge.",
+            "C": "After MaxAge (20s) expires, an 802.1D port still must traverse Listening (15s) and Learning (15s) before forwarding traffic.",
+            "D": "Sub-second Proposal/Agreement applies to 802.1w RSTP, not classic 802.1D STP."
+          },
+          "id": "2.3-q03"
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "In a classic 802.1D STP network using default timers, how long does the Root Bridge continue setting the Topology Change (TC) flag in outgoing Configuration BPDUs after receiving a TCN BPDU, and what is the primary operational risk of frequent user-port link flaps?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "15 seconds; triggers excessive BPDU Guard err-disables across trunks",
+            "B": "35 seconds (MaxAge + Forward Delay); lowers CAM aging to 15s and causes unnecessary unknown unicast flooding",
+            "C": "300 seconds; flushes the entire routing table on multilayer switches",
+            "D": "4 seconds (2 x Hello); forces a new Root Bridge election every flap"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Upon receiving a TCN, the Root Bridge sets the TC bit in Configuration BPDUs for MaxAge + Forward Delay (20s + 15s = 35s). Every switch reduces its MAC aging timer from 300s to 15s during this window, so non-PortFast access ports flapping whenever PCs sleep/reboot cause constant CAM flushes and unknown unicast flooding.",
+          "why_others_fail": {
+            "A": "15 seconds is Forward Delay (the reduced CAM aging time), not the 35-second TC flag advertisement duration, and TCNs do not err-disable trunks.",
+            "C": "300 seconds is the normal steady-state CAM aging timer, and Layer 2 TCNs do not flush Layer 3 routing tables.",
+            "D": "4 seconds (2 x Hello) is the TC propagation window in RSTP (802.1w), not 802.1D, and TCNs never force a Root Bridge re-election."
+          },
+          "id": "2.3-q04"
+        },
+        {
+          "id": "2.3-q05",
+          "source": "encor_v1_2_generated",
+          "question": "In an IEEE 802.1D STP domain using default timers, Switch SW3's Root Port remains physically up/up, but an upstream link between the Root Bridge and SW2 fails. How long does it take for SW3's Alternate Blocked port to reach the Forwarding state?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "15 seconds",
+            "B": "20 seconds",
+            "C": "30 seconds",
+            "D": "50 seconds"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Because SW3 experiences an indirect link failure (its physical link stays up), its Blocked port must wait for Max Age (20s) to expire before transitioning through Listening (15s) and Learning (15s), totaling 50 seconds.",
+          "why_others_fail": {
+            "A": "15 seconds is only a single Forward Delay timer (Listening or Learning alone).",
+            "B": "20 seconds is only the Max Age timer before the port even enters Listening.",
+            "C": "30 seconds applies to a direct link failure where Max Age is bypassed."
+          }
+        },
+        {
+          "id": "2.3-q06",
+          "source": "encor_v1_2_generated",
+          "question": "Users in VLAN 20 report intermittent packet drops and high switch CPU/flooding. On the Root Bridge, `show spanning-tree vlan 20 detail` shows `Number of topology changes 1842, last change occurred 00:00:03 ago from GigabitEthernet1/0/5` and `aging 15`. What is the most likely cause?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "An end-user workstation or flapping link on Gi1/0/5 is connected without `spanning-tree portfast`, generating continuous TCNs",
+            "B": "The CAM table aging timer was permanently configured to 15 seconds globally",
+            "C": "BPDU Guard is configured on Gi1/0/5 and is blocking BPDUs",
+            "D": "The Root Bridge is running 802.1t long path costs while access switches run short path costs"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Continuous link-up/down events on a non-PortFast port (Gi1/0/5) generate TCN BPDUs, causing the Root Bridge to set the TC flag and lower CAM aging to Forward Delay (15s), which flushes MAC addresses and causes transient flooding.",
+          "why_others_fail": {
+            "B": "In `show spanning-tree detail`, `aging 15` during an active TC event (`last change occurred 00:00:03 ago`) is a temporary 35-second reduction from the 300s default, not a static global config.",
+            "C": "BPDU Guard places a port into `err-disabled` on the first BPDU received; it would not generate 1842 TCNs.",
+            "D": "Path cost mismatches alter port roles statically rather than causing continuous TCN generation."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "2.4",
+      "title": "Rapid Spanning Tree Protocol (RSTP)",
+      "page_range": {
+        "book": "53-56",
+        "pdf": "106-109"
+      },
+      "exam_domain": "3.1.c Configure and verify RSTP (30% Infrastructure)",
+      "practical_applicable": true,
+      "topics_covered": [
+        "RSTP (802.1w) Port States (Discarding, Learning, Forwarding)",
+        "RSTP Port Roles (Root, Designated, Alternate, Backup)",
+        "RSTP Edge, Point-to-Point, and Shared Port Types",
+        "Building the RSTP Topology & Proposal/Agreement Sync Handshake",
+        "RSTP Convergence & Topology Change Flushing"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Submarine Airlock Hatch Synchronization",
+          "story": "Instead of waiting passively on a 30-second kitchen timer before opening a bulkhead door, a modern submarine crew uses active **Proposal/Agreement airlock synchronization**. Before Captain A opens a newly elected Designated hatch into Compartment B, Compartment B immediately seals all of its *other* non-edge hatches (the **Sync** operation) so water can't loop backward, then radios back 'All hatches sealed, Agreement granted!' Both doors snap open in milliseconds.\n\nMeanwhile, if a hatch leads only to a dead-end bunkroom (an **Edge/PortFast** port), it skips airlocks entirely and opens immediately; and if a link goes silent for just 3 consecutive heartbeats (6 seconds instead of 20), the crew instantly promotes a pre-staged **Alternate** hatch and flushes stale passenger manifests right away."
+        },
+        "what_it_is": "IEEE 802.1w Rapid Spanning Tree Protocol (RSTP, implemented per-VLAN on Cisco switches via `spanning-tree mode rapid-pvst`) replaces passive 802.1D timer delays with an active Proposal/Agreement handshake over point-to-point full-duplex links, achieving sub-second convergence. It collapses port states into Discarding, Learning, and Forwarding while separating forwarding state from port roles (Root, Designated, Alternate, Backup). RSTP also accelerates failure detection to 3 missed Hellos (6 seconds) and immediately flushes relevant CAM entries on topology changes.",
+        "diagram_mermaid": "sequenceDiagram\n    participant S1 as S1 - Upstream DP\n    participant S2 as S2 - Downstream RP\n    Note over S1,S2: P2p Link Comes Up in Discarding State\n    S1->>S2: RSTP BPDU (Proposal = 1, Role = Designated)\n    Note over S2: Sync - Immediately blocks all other non-edge DPs (Discarding)\n    S2-->>S1: RSTP BPDU (Agreement = 1, Role = Root)\n    Note over S1,S2: Both ports transition immediately to Forwarding (sub-second)",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### RSTP (802.1w) Evolution, Port States, and Port Roles\n\n**IEEE 802.1w Rapid Spanning Tree Protocol (RSTP)**—implemented on Cisco Catalyst switches as **Rapid PVST+** (`spanning-tree mode rapid-pvst`)—reduces STP convergence from 30–50 seconds down to **sub-second / 1–2 seconds** without relying on timers.\n\nRSTP collapses 802.1D's five port states into **three port states**:\n\n| 802.1D State | RSTP (802.1w) State | Forwards Data? | Learns MACs? |\n| :--- | :--- | :--- | :--- |\n| Disabled / Blocking / Listening | **Discarding** | No | No |\n| Learning | **Learning** | No | **Yes** |\n| Forwarding | **Forwarding** | **Yes** | **Yes** |\n\nRSTP also defines **four active port roles** (plus Disabled):\n1. **Root Port (RP)**: Best path to the Root Bridge (Forwarding).\n2. **Designated Port (DP)**: Best path from the Root Bridge onto a segment (Forwarding).\n3. **Alternate Port (Altn)**: A **Discarding** port that receives a *more superior BPDU from another switch*—serving as an immediate warm-standby backup for the **Root Port**.\n4. **Backup Port (Back)**: A **Discarding** port that receives a *more superior BPDU from the same switch* (e.g., two ports connected to a shared hub or looped together)—serving as a backup for a **Designated Port**.\n\n### RSTP Port Types\n\nRSTP's rapid convergence depends on knowing the link's physical/administrative topology via three **Port Types**:\n- **Edge Port (`PortFast`)**: Connected to end hosts (`spanning-tree portfast`). Transitions **immediately to Forwarding** on link-up and **never generates Topology Change (TC) notifications** when flapping. If an Edge port receives a BPDU, it automatically loses Edge status and reverts to a normal RSTP port (unless BPDU Guard is enabled).\n- **Point-to-Point (`P2p`)**: Any port operating in **full-duplex** mode (default for modern Gigabit/10G/100G links). Enables the rapid **Proposal/Agreement** handshake.\n- **Shared (`Shr`)**: Any port operating in **half-duplex** mode (e.g., legacy hub). Cannot use Proposal/Agreement and **falls back to 802.1D timer-based convergence (30s)**.\n\n### Building the RSTP Topology & Proposal/Agreement Sync Handshake\n\nUnlike 802.1D (where only the Root Bridge originates BPDUs and non-root switches relay them), **every RSTP switch generates its own BPDUs every Hello interval (2s)** even if it has not received one from the Root. RSTP also acts as a **keepalive**: if a switch misses **3 consecutive Hellos (`3 × 2s = 6s`)**, it immediately ages out the neighbor's BPDU rather than waiting `Max Age (20s)`.\n\nWhen a `P2p` link comes up, RSTP achieves sub-second loop-free convergence using the **Proposal/Agreement Synchronization**:\n1. Switch A (Designated) sends a **Proposal** BPDU (Proposal bit set in Flags) out its `Discarding` port.\n2. Switch B receives the superior Proposal on its new **Root Port** and performs a **Sync** operation: it immediately places **all of its other non-Edge Designated ports into `Discarding`** (preventing any transient loop).\n3. Switch B sends an **Agreement** BPDU back to Switch A and immediately transitions its Root Port to **Forwarding**.\n4. Switch A receives the Agreement and immediately transitions its Designated Port to **Forwarding**.\n5. Switch B then repeats the Proposal/Agreement handshake downstream on its own `Discarding` Designated ports—cascading down the tree in milliseconds.\n\n### RSTP Topology Change Flushing\n\nRSTP eliminates TCN BPDUs. Instead, **only non-Edge ports transitioning to `Forwarding`** trigger a Topology Change (link failures do *not* trigger TCs!). The detecting switch sets the **TC bit** in its own BPDUs for `2 × Hello` (4s), floods them out all non-Edge Designated and Root ports, and **immediately flushes** MAC addresses learned on those ports (except the port where the TC was received) rather than waiting for a 15-second aging timer.\n\n### IOS-XE Rapid PVST+ Configuration & Diagnostics\n\n```ios\nspanning-tree mode rapid-pvst\n!\ninterface GigabitEthernet1/0/1\n description P2p Trunk to Core\n switchport mode trunk\n spanning-tree link-type point-to-point\n!\ninterface GigabitEthernet1/0/12\n description End-User Access Port\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n```\n\n```text\nSW2# show spanning-tree vlan 10\nVLAN0010\n  Spanning tree enabled protocol rstp\n  Root ID    Priority    24586\n             Address     001e.4a10.0001\n             Cost        20000\n             Port        1 (GigabitEthernet1/0/1)\n  Bridge ID  Priority    32778  (priority 32768 sys-id-ext 10)\n             Address     001e.4a20.0002\n\nInterface           Role Sts Cost      Prio.Nbr Type\n------------------- ---- --- --------- -------- --------------------------------\nGi1/0/1             Root FWD 20000     128.1    P2p\nGi1/0/2             Altn BLK 20000     128.2    P2p\nGi1/0/12            Desg FWD 20000     128.12   P2p Edge\n```\n\n**Diagnostic Notes**:\n- **`Spanning tree enabled protocol rstp`**: Confirms Rapid PVST+ is active.\n- **`Gi1/0/2` (`Altn BLK` / `P2p`)**: Ready for sub-second failover if `Gi1/0/1` fails; note IOS-XE still prints `BLK` for RSTP `Discarding` state.\n- **`Gi1/0/12` (`P2p Edge`)**: Confirms PortFast/Edge status; if `Edge` disappears, a BPDU was received on that port. If `Type` shows `Shr`, check `show interfaces` for half-duplex negotiation.\n\n### Deep Dive: RSTP BPDU Flags, Keepalive Mechanics, and 802.1D Backward Compatibility\n\nIn **IEEE 802.1w (RSTP)**, the BPDU Version field changes from `0x00` (802.1D) to `0x02` (RSTP), Type is `0x02`, and all **8 bits of the Flags byte** are utilized (whereas 802.1D used only Bit 0 `TC` and Bit 7 `TCA`):\n\n| Bit | Flag Name | RSTP Function |\n| :--- | :--- | :--- |\n| **Bit 0** | `TC` | Topology Change — triggers immediate CAM flush on non-Edge ports |\n| **Bit 1** | `Proposal` | Initiates rapid Sync handshake on `P2p` links |\n| **Bits 2–3** | `Port Role` | `01` = Alternate/Backup, `10` = Root, `11` = Designated |\n| **Bit 4** | `Learning` | Port is currently in Learning state |\n| **Bit 5** | `Forwarding` | Port is currently in Forwarding state |\n| **Bit 6** | `Agreement` | Confirms Sync complete; allows Designated port to enter Forwarding immediately |\n| **Bit 7** | `TCA` | Unused in RSTP (retained for 802.1D compatibility) |\n\n### Backward Compatibility with Legacy 802.1D Switches\n\nRSTP automatically detects legacy 802.1D neighbors on a per-port basis:\n- If an RSTP switch receives an **802.1D Version 0 BPDU** on an interface, that specific port **falls back to 802.1D mode** (using `30–50s` timers and TCNs) while all other ports continue running RSTP!\n- If the legacy 802.1D switch is later removed, the port does **not** automatically revert to RSTP until you run **`clear spanning-tree detected-protocols [interface <intf>]`** in privileged EXEC mode.\n\n### Edge Port Behavior on Link-Up and BPDU Receipt\n\nConfiguring `spanning-tree portfast` on an access port (or `spanning-tree portfast trunk` on a hypervisor trunk) marks it as an **RSTP Operational Edge port (`P2p Edge`)**. On link-up, it skips `Discarding` and `Learning` and enters `Forwarding` immediately without generating a Topology Change. However, if a BPDU arrives on an Edge port (without BPDU Guard), the port **immediately strips its `Edge` flag** and runs full RSTP Proposal/Agreement convergence.",
+        "exam_traps": [
+          "Confusing RSTP `Alternate` and `Backup` port roles: an **Alternate** port receives a superior BPDU from a *different* switch (backup for Root Port), whereas a **Backup** port receives a superior BPDU from the *same* switch (backup for Designated Port on a shared/looped segment).",
+          "Expecting `show spanning-tree` to print `DSC` for Discarding: Cisco IOS-XE displays `BLK` in the `Sts` column even when running `rstp` (`Discarding` state).",
+          "Running a port in half-duplex (`Type: Shr`): RSTP Proposal/Agreement synchronization ONLY works on `P2p` (full-duplex) links; half-duplex links fall back to 30-second 802.1D timers.",
+          "Thinking RSTP waits 20 seconds (`Max Age`) for neighbor failure: RSTP uses 3 missed Hellos (`3 × 2s = 6s`) as a fast keepalive timeout on `P2p` links.",
+          "Assuming link-down events trigger RSTP Topology Changes: in 802.1w, **only** a non-Edge port transitioning *into* `Forwarding` triggers a TC; a link going down does not generate a TC."
+        ],
+        "key_takeaways": [
+          "RSTP (802.1w / `rapid-pvst`) uses 3 states (`Discarding`, `Learning`, `Forwarding`) and 4 roles (`Root`, `Designated`, `Alternate`, `Backup`).",
+          "Every RSTP switch generates BPDUs every 2 seconds and expires missed neighbors after 3 Hellos (6 seconds).",
+          "Sub-second convergence relies on `P2p` (full-duplex) links executing the **Proposal/Agreement** handshake with downstream **Sync** (temporarily discarding non-Edge DPs).",
+          "Edge ports (`PortFast`) transition immediately to Forwarding and never trigger TCs; half-duplex `Shared` ports fall back to 802.1D timers.",
+          "RSTP TCs immediately flush CAM entries on non-Edge ports rather than waiting for a 15-second aging timer."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "2.4-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which RSTP ports are connected to end devices?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "trunk ports",
+            "B": "designated ports",
+            "C": "root ports",
+            "D": "edge ports"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "RSTP (802.1w) classifies host-facing access ports (configured via PortFast) as Edge ports, allowing them to skip Proposal/Agreement handshakes and transition immediately into Forwarding.",
+          "why_others_fail": {
+            "A": "Trunk ports normally interconnect switches and run RSTP point-to-point handshakes unless explicitly forced as edge trunks for virtualization hosts.",
+            "B": "Designated is an STP/RSTP port role for the winning bridge on a segment, not specifically the port type designating end-device connections.",
+            "C": "Root ports point upstream toward the Root Bridge across inter-switch links, never toward end hosts."
+          }
+        },
+        {
+          "id": "2.4-q02",
+          "source": "encor_v8_quiz",
+          "question": "Which three port states are used by Rapid PVST+? (Choose three.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "discarding",
+            "B": "blocking",
+            "C": "trunking",
+            "D": "listening",
+            "E": "learning",
+            "F": "forwarding"
+          },
+          "correct_options": [
+            "A",
+            "E",
+            "F"
+          ],
+          "why_correct": "IEEE 802.1w (Rapid PVST+) consolidates 802.1D's Disabled, Blocking, and Listening states into Discarding, leaving just three port states: Discarding, Learning, and Forwarding.",
+          "why_others_fail": {
+            "B": "Blocking is a legacy 802.1D state merged into RSTP's Discarding state.",
+            "C": "Trunking is an interface encapsulation/link mode (802.1Q), not an STP port state.",
+            "D": "Listening is a legacy 802.1D timer state eliminated by RSTP's Discarding state and Proposal/Agreement handshake."
+          }
+        },
+        {
+          "id": "2.4-q03",
+          "source": "encor_v8_quiz",
+          "question": "By default, how often does a Cisco switch that is using RSTP send out BPDU frames?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "every 2 seconds",
+            "B": "every 4 seconds",
+            "C": "every 5 seconds",
+            "D": "every 10 seconds"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Like 802.1D, RSTP uses a default Hello timer of 2 seconds—though in RSTP every switch independently originates BPDUs every 2 seconds on Designated Ports rather than merely relaying the Root's BPDUs.",
+          "why_others_fail": {
+            "B": "4 seconds corresponds to 2x Hello (the duration the TC flag is set in RSTP BPDUs), not the BPDU transmission interval.",
+            "C": "5 seconds is not a standard Cisco STP/RSTP Hello interval.",
+            "D": "10 seconds is the maximum configurable Hello time (range 1–10s) and the default OSPF Hello on broadcast networks, not the RSTP default."
+          }
+        },
+        {
+          "id": "2.4-q04",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following is not an RSTP port state?",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Blocking",
+            "B": "Listening",
+            "C": "Learning",
+            "D": "Forwarding"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "RSTP (802.1w) eliminates the legacy 802.1D Blocking and Listening states (along with Disabled) by combining them into a single Discarding state.",
+          "why_others_fail": {
+            "C": "Learning IS a valid RSTP port state in which the port populates the CAM table without forwarding user traffic.",
+            "D": "Forwarding IS a valid RSTP port state in which the port learns MACs and forwards user frames."
+          }
+        },
+        {
+          "id": "2.4-q05",
+          "source": "encor_v8_dikta",
+          "question": "True or false: In a large Layer 2 switch topology that is running RSTP, the infrastructure must fully converge before any packets can be forwarded.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. RSTP uses localized, hop-by-hop Proposal/Agreement synchronization on point-to-point links, allowing synchronized switch pairs to forward traffic immediately while downstream tiers finish syncing.",
+          "why_others_fail": {
+            "A": "RSTP specifically avoids global timer-based blocking delays by using localized Proposal/Agreement handshakes that unblock synced segments in milliseconds."
+          }
+        },
+        {
+          "id": "2.4-q06",
+          "source": "encor_v1_2_generated",
+          "question": "In RSTP (802.1w), what happens during the Synchronization (Sync) step when a non-root switch receives a superior Proposal BPDU on a new Root Port?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "It waits 15 seconds in Listening before sending an Agreement BPDU",
+            "B": "It immediately moves all of its other non-Edge Designated ports to the Discarding state, sends an Agreement BPDU, and moves the Root Port to Forwarding",
+            "C": "It flushes the entire CAM table and sends a TCN BPDU to the Root Bridge",
+            "D": "It blocks all Edge ports and transitions the Root Port to Learning for 15 seconds"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "During RSTP Sync, the receiving switch prevents loops by temporarily moving all non-Edge Designated ports to Discarding, immediately replies with an Agreement BPDU, and transitions the Root Port to Forwarding—then propagates Proposals downstream.",
+          "why_others_fail": {
+            "A": "RSTP Proposal/Agreement bypasses the 15-second Listening/Learning timers completely on P2p links.",
+            "C": "RSTP does not use TCN BPDUs, and Sync is a loop-prevention step before sending Agreement.",
+            "D": "Edge (PortFast) ports remain Forwarding during Sync and are never blocked."
+          }
+        },
+        {
+          "id": "2.4-q07",
+          "source": "encor_v1_2_generated",
+          "question": "Which RSTP port type automatically falls back to legacy 802.1D timer-based convergence (30 seconds) instead of using the Proposal/Agreement handshake?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "P2p Edge",
+            "B": "P2p",
+            "C": "Shared (half-duplex)",
+            "D": "Alternate"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "RSTP Shared ports (interfaces operating in half-duplex, such as connections to a hub) cannot safely execute the point-to-point Proposal/Agreement handshake and fall back to 802.1D Listening/Learning timers.",
+          "why_others_fail": {
+            "A": "P2p Edge (PortFast) ports transition to Forwarding immediately without waiting for timers or Proposal/Agreement.",
+            "B": "P2p (full-duplex) links are the exact port type that executes sub-second Proposal/Agreement convergence.",
+            "D": "Alternate is a port role (backup Root Port), not a port type; on a P2p link it transitions rapidly."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "2.4-lab-1",
+          "title": "Migrate Campus to RSTP and Configure Edge Ports with P2p Verification",
+          "difficulty": "Professional",
+          "scenario": "An enterprise campus running legacy 802.1D PVST+ suffers 30-to-50-second outages during uplink failovers and host reboots. Migrate switches S1 and S2 to Rapid PVST+, enable RSTP Edge (PortFast) on host port Gi0/10, and verify Point-to-Point (P2p) handshake eligibility on inter-switch trunk Gi0/1.",
+          "topology_mermaid": "flowchart LR\n  S1[\"S1 (Rapid PVST+ Root)\"] -->|\"Gi0/1 P2p Full-Duplex\"| S2[\"S2 (Rapid PVST+)\"]\n  S2 -->|\"Gi0/10 Edge (PortFast)\"| PC1[\"PC1 (Workstation)\"]",
+          "task_requirements": [
+            "Enable 'spanning-tree mode rapid-pvst' on S1 and S2.",
+            "Configure S2 Gi0/10 as an RSTP Edge port via 'spanning-tree portfast' (or globally with 'spanning-tree portfast default').",
+            "Verify RSTP mode, Discarding/Forwarding port states, and 'P2p' vs. 'P2p Edge' link types on S2."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree mode rapid-pvst",
+              "interface GigabitEthernet0/10",
+              "switchport mode access",
+              "spanning-tree portfast"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree mode rapid-pvst",
+              "spanning-tree portfast"
+            ],
+            "verification_commands": [
+              "show spanning-tree",
+              "show spanning-tree interface GigabitEthernet0/1 detail",
+              "show spanning-tree interface GigabitEthernet0/10 detail"
+            ],
+            "common_mistakes_to_penalize": [
+              "Enabling PortFast on the inter-switch trunk Gi0/1 instead of host port Gi0/10.",
+              "Forgetting to switch both S1 and S2 to rapid-pvst (a peer running 802.1D forces 'P2p Peer(STP)' fallback)."
+            ],
+            "grading_instructions": "Confirm 'spanning-tree mode rapid-pvst' on both switches, PortFast on the access edge port only, and verification of 'P2p' and 'P2p Edge' operational types."
+          }
+        },
+        {
+          "id": "2.4-lab-2",
+          "title": "Diagnose RSTP Half-Duplex Shared Link Fallback and Verify Alternate/Backup Roles",
+          "difficulty": "Professional",
+          "scenario": "Switch S2 runs Rapid PVST+ with redundant uplinks Gi0/1 and Gi0/2 to S1. Failover on Gi0/2 takes 30 seconds instead of sub-second, and 'show spanning-tree' lists Gi0/2's Type as 'Shr' (Shared) and Role as 'Altn BLK'. Additionally, Gi0/5 and Gi0/6 were accidentally patched together through a test hub.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (Root)\"] -->|\"Gi0/1 P2p\"| S2[\"S2 (Rapid PVST+)\"]\n  S1 -.->|\"Gi0/2 Half-Duplex Shr (Altn)\"| S2\n  S2 -->|\"Gi0/5 DP & Gi0/6 Back\"| PC1[\"PC1 (Legacy Hub Loop)\"]",
+          "task_requirements": [
+            "Diagnose why S2 Gi0/2 shows Type 'Shr' and falls back to 30-second 802.1D Listening/Learning timers.",
+            "Restore full-duplex operation on Gi0/2 (or explicitly set 'spanning-tree link-type point-to-point' after fixing duplex) on both S1 and S2.",
+            "Verify 'P2p' link type on Gi0/2 and inspect the Alternate vs. Backup role distinction on Gi0/2 vs. Gi0/6."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "interface GigabitEthernet0/2",
+              "duplex full",
+              "spanning-tree link-type point-to-point"
+            ],
+            "required_syntax_elements": [
+              "duplex full",
+              "show spanning-tree"
+            ],
+            "verification_commands": [
+              "show interfaces GigabitEthernet0/2",
+              "show spanning-tree",
+              "show spanning-tree interface GigabitEthernet0/2 detail"
+            ],
+            "common_mistakes_to_penalize": [
+              "Forcing 'spanning-tree link-type point-to-point' while leaving physical duplex at half-duplex without fixing the duplex mismatch.",
+              "Confusing Alternate role (backup Root Port from another switch) with Backup role (backup Designated Port from the same switch)."
+            ],
+            "grading_instructions": "Award full credit when duplex is corrected to 'duplex full' on both ends, Type changes from 'Shr' to 'P2p', and Alternate vs. Backup roles are accurately verified."
+          }
+        }
+      ]
+    }
+  ]
+}

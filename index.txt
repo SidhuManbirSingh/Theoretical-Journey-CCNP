@@ -1,0 +1,774 @@
+# CCNP ENCOR 350-401 — Complete Study Outline
+
+## Part I — Forwarding
+
+### Chapter 1: Packet Forwarding (Page 2)
+- Network Device Communication
+- Layer 2 Forwarding
+  - Collision Domains
+  - Virtual LANs (VLANs)
+  - Access Ports
+  - Trunk Ports
+  - Layer 2 Diagnostic Commands
+- Layer 3 Forwarding
+  - Local Network Forwarding
+  - Packet Routing
+  - IP Address Assignment
+  - Verification of IP Addresses
+- Forwarding Architectures
+  - Process Switching
+  - Cisco Express Forwarding (CEF)
+  - Ternary Content Addressable Memory (TCAM)
+  - Centralized Forwarding
+  - Distributed Forwarding
+  - Software CEF
+  - Hardware CEF
+  - SDM Templates
+
+---
+
+## Part II — Layer 2
+
+### Chapter 2: Spanning Tree Protocol (Page 36)
+- Spanning Tree Protocol Fundamentals
+  - IEEE 802.1D STP
+  - 802.1D Port States
+  - 802.1D Port Types
+  - STP Key Terminology
+- Building the STP Topology
+  - Spanning Tree Path Cost
+  - Root Bridge Election
+  - Locating Blocked Designated Switch Ports
+  - Verification of VLANs on Trunk Links
+- STP Topology Changes
+  - Converging with Direct Link Failures
+  - Indirect Failures
+- Rapid Spanning Tree Protocol (RSTP)
+  - RSTP (802.1W) Port States
+  - RSTP Port Roles
+  - RSTP Port Types
+  - Building the RSTP Topology
+  - RSTP Convergence
+
+### Chapter 3: Advanced STP Tuning (Page 58)
+- STP Topology Tuning
+  - Placing the Root Bridge
+  - Modifying STP Root Port and Blocked Switch Port Locations
+  - Modifying STP Port Priority
+- Additional STP Protection Mechanisms
+  - Root Guard
+  - STP PortFast
+  - BPDU Guard
+  - BPDU Filter
+- Problems with Unidirectional Links
+  - STP Loop Guard
+  - Unidirectional Link Detection (UDLD)
+
+### Chapter 4: Multiple Spanning Tree Protocol (Page 80)
+- Multiple Spanning Tree Protocol (MSTP)
+- MST Instances (MSTIs)
+- MST Configuration
+- MST Verification
+- MST Tuning
+- Common MST Misconfigurations
+  - VLAN Assignment to the IST
+  - Trunk Link Pruning
+  - MST Region Boundary
+  - MST Region as the Root Bridge
+  - MST Region Not a Root Bridge for Any VLAN
+
+### Chapter 5: VLAN Trunks and EtherChannel Bundles (Page 94)
+- VLAN Trunking Protocol (VTP)
+  - VTP Communication
+  - VTP Configuration
+  - VTP Verification
+- Dynamic Trunking Protocol (DTP)
+- EtherChannel Bundles
+  - Dynamic Link Aggregation Protocols
+  - PAgP Port Modes
+  - LACP Port Modes
+  - EtherChannel Configuration
+  - Verifying EtherChannel Status
+  - Viewing EtherChannel Neighbors
+  - Verifying EtherChannel Packets
+- Advanced LACP Configuration Options
+  - LACP Fast
+  - Minimum Number of EtherChannel Member Interfaces
+  - Maximum Number of EtherChannel Member Interfaces
+  - LACP System Priority
+  - LACP Interface Priority
+- Troubleshooting EtherChannel Bundles
+- Load Balancing Traffic with EtherChannel Bundles
+
+---
+
+## Part III — Routing
+
+### Chapter 6: IP Routing Essentials (Page 124)
+- Routing Protocol Overview
+  - Distance Vector Algorithms
+  - Enhanced Distance Vector Algorithms
+  - Link-State Algorithms
+  - Path Vector Algorithm
+- Path Selection
+  - Prefix Length
+  - Administrative Distance
+  - Metrics
+  - Equal-Cost Multipathing (ECMP)
+  - Unequal-Cost Load Balancing
+- Static Routing
+  - Static Route Types
+  - Directly Attached Static Routes
+  - Recursive Static Routes
+  - Fully Specified Static Routes
+  - Floating Static Routing
+  - Static Routes to Null Interfaces
+  - IPv6 Static Routes
+- Policy-Based Routing (PBR)
+- Virtual Routing and Forwarding (VRF)
+
+### Chapter 7: EIGRP (Page 154)
+- EIGRP Fundamentals
+  - Autonomous Systems
+  - EIGRP Terminology
+  - Topology Table
+  - EIGRP Neighbors
+- Path Metric Calculation
+  - Wide Metrics
+  - Metric Backward Compatibility
+- Load Balancing
+- Failure Detection and Timers
+- Convergence
+- Route Summarization
+
+### Chapter 8: OSPF (Page 170)
+- OSPF Fundamentals
+- Inter-Router Communication
+- OSPF Hello Packets
+- Router ID
+- Neighbors
+- Designated Router (DR) and Backup Designated Router (BDR)
+- OSPF Configuration
+  - OSPF Network Statement
+  - Interface-Specific Configuration
+  - Statically Setting the Router ID
+  - Passive Interfaces
+- Requirements for Neighbor Adjacency
+- Sample Topology and Configuration
+- Confirmation of Interfaces
+- Verification of OSPF Neighbor Adjacencies
+- Verification of OSPF Routes
+- Default Route Advertisement
+- Common OSPF Optimizations
+  - Link Costs
+  - Failure Detection
+  - Hello Timer
+  - Dead Interval Timer
+  - OSPF Timers
+  - DR Placement
+  - Designated Router Elections
+  - DR and BDR Placement
+- OSPF Network Types
+  - Broadcast
+  - Point-to-Point Networks
+  - Loopback Networks
+
+### Chapter 9: Advanced OSPF (Page 202)
+- Areas
+- Area ID
+- OSPF Route Types
+- Link-State Advertisements (LSAs)
+  - LSA Sequences
+  - LSA Age and Flooding
+  - LSA Types
+  - Type 1: Router Link
+  - Type 2: Network Link
+  - Type 3: Summary Link
+- Discontiguous Networks
+- OSPF Path Selection
+  - Intra-Area Routes
+  - Inter-Area Routes
+  - Equal-Cost Multipathing
+- Summarization of Routes
+  - Summarization Fundamentals
+  - Inter-Area Summarization
+  - Summarization Metrics
+  - Configuration of Inter-Area Summarization
+- Route Filtering
+  - Filtering with Summarization
+  - Area Filtering
+
+### Chapter 10: OSPFv3 (Page 230)
+- OSPFv3 Fundamentals
+- OSPFv3 Link-State Advertisements
+- OSPFv3 Communication
+- OSPFv3 Configuration
+- OSPFv3 Verification
+- Passive Interface
+- Summarization
+- Network Type
+- IPv4 Support in OSPFv3
+
+### Chapter 11: BGP (Page 244)
+- BGP Fundamentals
+  - Autonomous System Numbers
+  - Path Attributes
+  - Loop Prevention
+  - Address Families
+- Inter-Router Communication
+  - BGP Session Types
+  - BGP Messages
+- BGP Neighbor States
+  - Idle
+  - Connect
+  - Active
+  - OpenSent
+  - OpenConfirm
+  - Established
+- Basic BGP Configuration
+- Verification of BGP Sessions
+- Route Advertisement
+- Receiving and Viewing Routes
+- BGP Route Advertisements from Indirect Sources
+- IPv4 Route Summarization
+  - Aggregate Address
+  - Atomic Aggregate
+  - Route Aggregation with AS_SET
+- Multiprotocol BGP for IPv6
+  - IPv6 Configuration
+  - IPv6 Route Summarization
+
+### Chapter 12: Advanced BGP (Page 288)
+- BGP Multihoming
+- Resiliency in Service Providers
+- Internet Transit Routing
+- Branch Transit Routing
+- Conditional Matching
+  - Access Control Lists
+  - Standard ACLs
+  - Extended ACLs
+  - BGP Network Selection
+  - Prefix Matching
+  - Prefix Lists
+  - IPv6 Prefix Lists
+  - Regular Expressions (Regex)
+  - Route Maps
+  - Multiple Conditional Match Conditions
+  - Complex Matching
+  - Optional Actions
+  - The Continue Keyword
+- BGP Route Filtering and Manipulation
+  - Distribute List Filtering
+  - Prefix List Filtering
+  - AS_Path ACL Filtering
+  - Route Maps
+  - Clearing BGP Connections
+- BGP Communities
+  - Well-Known Communities
+  - Enabling BGP Community Support
+  - Conditionally Matching BGP Communities
+  - Setting Private BGP Communities
+- Understanding BGP Path Selection
+  - Routing Path Selection Using Longest Match
+  - BGP Best Path Overview
+  - Weight
+  - Local Preference
+  - Locally Originated via Network or Aggregate Advertisement
+  - Accumulated Interior Gateway Protocol Metric
+  - Shortest AS Path
+  - Origin Type
+  - Multi-Exit Discriminator (MED)
+  - eBGP over iBGP
+  - Lowest IGP Metric
+  - Oldest eBGP Session
+  - Router ID
+  - Minimum Cluster List Length
+  - Lowest Neighbor Address
+
+### Chapter 13: Multicast (Page 334)
+- Multicast Fundamentals
+- Multicast Addressing
+- Layer 2 Multicast Addresses
+- Internet Group Management Protocol (IGMP)
+  - IGMPv2
+  - IGMPv3
+  - IGMP Snooping
+- Protocol Independent Multicast (PIM)
+  - PIM Distribution Trees
+  - Source Trees
+  - Shared Trees
+  - PIM Terminology
+  - PIM Dense Mode
+  - PIM Sparse Mode
+  - PIM Shared and Source Path Trees
+  - Shared Tree Join
+  - Source Registration
+  - PIM SPT Switchover
+  - Designated Routers
+  - Reverse Path Forwarding (RPF)
+  - PIM Forwarder
+- Rendezvous Points (RP)
+  - Static RP
+  - Auto-RP
+  - Candidate RPs
+  - RP Mapping Agents
+  - PIM Bootstrap Router
+
+---
+
+## Part IV — Services
+
+### Chapter 14: Quality of Service (QoS) (Page 370)
+- The Need for QoS
+  - Lack of Bandwidth
+  - Latency and Jitter
+  - Propagation Delay
+  - Serialization Delay
+  - Processing Delay
+  - Delay Variation
+  - Packet Loss
+- QoS Models
+- Modular QoS CLI (MQC)
+- Classification and Marking
+  - Classification
+  - Layer 7 Classification
+  - MQC Classification Configuration
+  - Marking
+  - Layer 2 Marking
+  - Priority Code Point (PCP)
+  - Layer 3 Marking
+- DSCP Per-Hop Behaviors
+  - Class Selector (CS) PHB
+  - Default Forwarding (DF) PHB
+  - Assured Forwarding (AF) PHB
+  - Expedited Forwarding (EF) PHB
+  - Scavenger Class
+- Trust Boundary
+- Class-Based Marking Configuration
+- Practical Example: Wireless QoS
+- Policing and Shaping
+  - Placing Policers and Shapers in the Network
+  - Marking
+  - Token Bucket Algorithms
+  - Class-Based Policing Configuration
+  - Types of Policers
+  - Single-Rate Two-Color Markers/Policers
+  - Single-Rate Three-Color Markers/Policers (srTCM)
+  - Two-Rate Three-Color Markers/Policers (trTCM)
+- Congestion Management and Avoidance
+  - Congestion Management
+  - Congestion-Avoidance Tools
+  - CBWFQ Configuration
+
+### Chapter 15: IP Services (Page 418)
+- Time Synchronization
+  - Network Time Protocol (NTP)
+  - NTP Configuration
+  - Stratum Preference
+  - NTP Peers
+- Precision Time Protocol (PTP)
+  - PTP Configuration
+- First-Hop Redundancy Protocol (FHRP)
+  - Object Tracking
+  - Hot Standby Router Protocol (HSRP)
+  - Virtual Router Redundancy Protocol (VRRP)
+  - VRRPv2 Configuration
+  - VRRPv3 Configuration
+  - Gateway Load Balancing Protocol (GLBP)
+- Network Address Translation (NAT)
+  - NAT Topology
+  - Static NAT
+  - Inside Static NAT
+  - Outside Static NAT
+  - Pooled NAT
+  - Port Address Translation (PAT)
+
+---
+
+## Part V — Overlay
+
+### Chapter 16: Overlay Tunnels (Page 466)
+- Generic Routing Encapsulation (GRE) Tunnels
+  - GRE Tunnel Configuration
+  - GRE Configuration Example
+  - Problems with Overlay Networks: Recursive Routing
+- IPsec Fundamentals
+  - Authentication Header (AH)
+  - Encapsulating Security Payload (ESP)
+  - Transform Sets
+  - Internet Key Exchange (IKE)
+  - IKEv1
+  - IKEv2
+- IPsec VPNs
+  - Site-to-Site (LAN-to-LAN) IPsec VPNs
+  - Cisco Dynamic Multipoint VPN (DMVPN)
+  - Cisco Group Encrypted Transport VPN (GET VPN)
+  - Cisco FlexVPN
+  - Remote VPN Access
+  - Site-to-Site IPsec Configuration
+  - Site-to-Site GRE over IPsec
+  - Site-to-Site VTI over IPsec
+- Cisco Locator/ID Separation Protocol (LISP)
+  - LISP Architecture and Protocols
+  - LISP Routing Architecture
+  - LISP Control Plane
+  - LISP Data Plane
+  - LISP Operation
+  - Map Registration and Notification
+  - Map Request and Reply
+  - LISP Data Path
+  - Proxy ETR (PETR)
+  - Proxy ITR (PITR)
+- Virtual Extensible LAN (VXLAN)
+
+---
+
+## Part VI — Wireless
+
+### Chapter 17: Wireless Signals and Modulation (Page 510)
+- Understanding Basic Wireless Theory
+- Understanding Frequency
+- Understanding Phase
+- Measuring Wavelength
+- Understanding RF Power and dB
+  - Important dB Laws to Remember
+  - Comparing Power Against a Reference: dBm
+  - Measuring Power Changes Along the Signal Path
+  - Free Space Path Loss
+- Understanding Power Levels at the Receiver
+- Carrying Data Over an RF Signal
+- Maintaining AP–Client Compatibility
+- Using Multiple Radios to Scale Performance
+  - Spatial Multiplexing
+  - Transmit Beamforming
+  - Maximal-Ratio Combining
+- Maximizing AP–Client Throughput
+
+### Chapter 18: Wireless Infrastructure (Page 542)
+- Wireless Deployment Models
+  - Autonomous Deployment
+- Cisco AP Operation
+- Cisco Wireless Deployments
+- Pairing Lightweight APs and WLCs
+  - AP States
+  - Discovering a WLC
+  - Selecting a WLC
+  - Maintaining WLC Availability
+- Segmenting Wireless Configurations
+- Leveraging Antennas for Wireless Coverage
+  - Radiation Patterns
+  - Gain
+  - Beamwidth
+  - Polarization
+  - Omnidirectional Antennas
+  - Directional Antennas
+
+### Chapter 19: Understanding Wireless Roaming and Location Services (Page 572)
+- Roaming Overview
+- Roaming Between Autonomous APs
+- Intracontroller Roaming
+- Intercontroller Roaming
+  - Layer 2 Roaming
+  - Layer 3 Roaming
+- Scaling Mobility with Mobility Groups
+- Locating Devices in a Wireless Network
+
+### Chapter 20: Authenticating Wireless Clients (Page 590)
+- Open Authentication
+- Authenticating with Pre-Shared Key (PSK)
+- Authenticating with EAP
+  - Configuring EAP-Based Authentication with External RADIUS Servers
+  - Verifying EAP-Based Authentication Configuration
+- Authenticating with WebAuth
+
+### Chapter 21: Troubleshooting Wireless Connectivity (Page 608)
+- Troubleshooting Client Connectivity from the WLC
+  - Checking the Client's Association and Signal Status
+  - Checking the Client Properties
+  - Checking the AP Properties
+  - Checking the Client Security
+- Troubleshooting the Client
+- Troubleshooting Connectivity Problems at the AP
+
+---
+
+## Part VII — Architecture
+
+### Chapter 22: Enterprise Network Architecture (Page 622)
+- Hierarchical LAN Design Model
+  - Access Layer
+  - Distribution Layer
+  - Core Layer
+- High Availability Network Design
+  - High Availability Technologies
+  - SSO and NSF
+  - SSO/NSF with GR
+  - SSO/NSF with NSR
+  - SSO/NSF with NSR and GR
+- Enterprise Network Architecture Options
+  - Two-Tier Design (Collapsed Core)
+  - Three-Tier Design
+  - Layer 2 Access Layer (STP Based)
+  - Layer 3 Access Layer (Routed Access)
+  - Simplified Campus Design
+  - Software-Defined Access (SD-Access) Design
+
+### Chapter 23: Fabric Technologies (Page 642)
+- Software-Defined Access (SD-Access)
+  - What Is SD-Access?
+  - SD-Access Architecture
+  - Physical Layer
+  - Network Layer
+  - Underlay Network
+  - Overlay Network (SD-Access Fabric)
+  - SD-Access Fabric Roles and Components
+  - Fabric Control Plane Node
+  - Fabric Border Nodes
+  - Fabric Wireless Controller (WLC)
+  - SD-Access Fabric Concepts
+  - Controller Layer
+  - Management Layer
+- Cisco DNA Workflows
+  - Cisco DNA Design Workflow
+  - Cisco DNA Policy Workflow
+  - Cisco DNA Provision Workflow
+  - Cisco DNA Assurance Workflow
+- Software-Defined WAN (SD-WAN)
+  - Cisco SD-WAN Architecture
+  - vBond Orchestrator
+  - vManage NMS
+  - vSmart Controller
+  - Cisco SD-WAN Edge Devices
+  - vAnalytics
+  - Cisco SD-WAN Cloud OnRamp
+  - SD-WAN Policy
+  - Application-Aware Routing
+  - Cloud OnRamp for SaaS
+  - Cloud OnRamp for IaaS
+
+### Chapter 24: Network Assurance (Page 672)
+- Network Diagnostic Tools
+  - ping
+  - traceroute
+  - Debugging
+  - Conditional Debugging
+- Simple Network Management Protocol (SNMP)
+- syslog
+- NetFlow and Flexible NetFlow
+- Switched Port Analyzer (SPAN) Technologies
+  - Local SPAN
+  - Specifying the Source Ports
+  - Specifying the Destination Ports
+  - Local SPAN Configuration Examples
+  - Remote SPAN (RSPAN)
+  - Encapsulated Remote SPAN (ERSPAN)
+  - Specifying the Source Ports
+  - Specifying the Destination
+- IP Service Level Agreements (IP SLA)
+- Cisco DNA Center Assurance
+
+---
+
+## Part VIII — Security
+
+### Chapter 25: Secure Network Access Control (Page 736)
+- Network Security Design for Threat Defense
+- Next-Generation Endpoint Security
+- Cisco Security Technologies
+  - Cisco Talos
+  - Cisco Secure Malware Analytics (Threat Grid)
+  - Cisco Advanced Malware Protection (AMP)
+  - Cisco Secure Client (AnyConnect)
+  - Cisco Umbrella
+  - Cisco Secure Web Appliance (WSA)
+    - Before an Attack
+    - During an Attack
+    - After an Attack
+  - Cisco Secure Email (ESA)
+  - Cisco Secure IPS (FirePOWER NGIPS)
+  - Cisco Secure Firewall (NGFW)
+  - Cisco Secure Firewall Management Center (FMC)
+  - Cisco Secure Network Analytics (Stealthwatch Enterprise)
+  - Cisco Secure Cloud Analytics (Stealthwatch Cloud)
+  - Cisco Secure Cloud Analytics Public Cloud Monitoring
+  - Cisco Secure Network Analytics SaaS
+  - Cisco Identity Services Engine (ISE)
+- Network Access Control (NAC)
+  - 802.1X
+  - EAP Methods
+  - EAP Chaining
+  - MAC Authentication Bypass (MAB)
+  - Web Authentication (WebAuth)
+  - Local Web Authentication
+  - Central Web Authentication with Cisco ISE
+  - Enhanced Flexible Authentication (FlexAuth)
+  - Cisco Identity-Based Networking Services (IBNS) 2.0
+- Cisco TrustSec
+  - Ingress Classification
+  - Propagation
+  - Egress Enforcement
+- MACsec
+  - Downlink MACsec
+  - Uplink MACsec
+
+### Chapter 26: Network Device Access Control and Infrastructure Security (Page 778)
+- Access Control Lists (ACLs)
+  - Numbered Standard ACLs
+  - Numbered Extended ACLs
+  - Named ACLs
+  - Port ACLs (PACLs) and VLAN ACLs (VACLs)
+  - PACLs
+  - VACLs
+  - PACL, VACL, and RACL Interaction
+- Terminal Lines and Password Protection
+  - Password Types
+  - Password Encryption
+  - Username and Password Authentication
+  - Configuring Line Local Password Authentication
+  - Verifying Line Local Password Authentication
+  - Configuring Line Local Username and Password Authentication
+  - Verifying Line Local Username and Password Authentication
+- Privilege Levels and Role-Based Access Control (RBAC)
+  - Verifying Privilege Levels
+- Controlling Access to VTY Lines
+  - Using ACLs
+  - Verifying Access Using ACLs
+  - Using Transport Input
+  - Verifying Access Using Transport Input
+  - Enabling SSH VTY Access
+- Auxiliary Port
+- EXEC Timeout
+- Absolute Timeout
+- Authentication, Authorization, and Accounting (AAA)
+  - TACACS+
+  - RADIUS
+  - Configuring AAA for Network Device Access Control
+  - Verifying AAA Configuration
+- Zone-Based Firewall (ZBFW)
+  - The Self Zone
+  - The Default Zone
+  - ZBFW Configuration
+  - Verifying ZBFW
+- Control Plane Policing (CoPP)
+  - Configuring ACLs for CoPP
+  - Configuring Class Maps for CoPP
+  - Configuring the Policy Map for CoPP
+  - Applying the CoPP Policy Map
+  - Verifying the CoPP Policy
+- Device Hardening
+
+---
+
+## Part IX — SDN
+
+### Chapter 27: Virtualization (Page 826)
+- Server Virtualization
+  - Virtual Machines
+  - Containers
+  - Virtual Switching
+- Network Functions Virtualization (NFV)
+  - NFV Infrastructure
+  - Virtual Network Functions (VNFs)
+  - Virtualized Infrastructure Manager
+  - Element Managers
+  - Management and Orchestration
+  - Operations Support System (OSS)/Business Support System (BSS)
+  - VNF Performance
+  - OVS-DPDK
+  - PCI Passthrough
+  - SR-IOV
+- Cisco Enterprise Network Functions Virtualization (ENFV)
+  - Cisco ENFV Solution Architecture
+
+### Chapter 28: Foundational Network Programmability Concepts (Page 850)
+- Command-Line Interface (CLI)
+- Application Programming Interface (API)
+  - Northbound API
+  - Southbound API
+  - Representational State Transfer (REST) APIs
+  - API Tools and Resources
+  - Introduction to Postman
+- Data Formats
+  - XML
+  - JSON
+- Cisco DNA Center APIs
+- Cisco vManage APIs
+- Data Models and Supporting Protocols
+  - YANG Data Models
+  - NETCONF
+  - RESTCONF
+- Cisco DevNet
+  - Documentation
+  - Learn
+  - Technologies
+  - Community
+  - Events
+  - GitHub
+- Basic Python Components and Scripts
+
+### Chapter 29: Introduction to Automation Tools (Page 892)
+- Embedded Event Manager (EEM)
+  - EEM Applets
+  - EEM and Tcl Scripts
+  - EEM Summary
+- Agent-Based Automation Tools
+  - Puppet
+  - Chef
+  - SaltStack (Agent and Server Mode)
+- Agentless Automation Tools
+  - Ansible
+  - Puppet Bolt
+  - SaltStack SSH (Server-Only Mode)
+- Comparing Automation Tools
+
+### Chapter 30: Final Preparation (Page 926)
+- Getting Ready
+- Tools for Final Preparation
+  - Pearson Test Prep Practice Test Software and Questions on the Website
+  - Accessing the Pearson Test Prep Software Online
+  - Accessing the Pearson Test Prep Software Offline
+  - Customizing Your Exams
+  - Updating Your Exams
+  - Premium Edition
+- Chapter-Ending Review Tools
+- Suggested Plan for Final Review/Study
+- Summary
+
+### Chapter 31: ENCOR 350-401 Exam Updates (Page 932)
+- The Purpose of This Chapter
+- About Possible Exam Updates
+- Impact on You and Your Study Plan
+- News About the Next Exam Release
+- Updated Technical Content
+
+---
+
+## Appendices and Reference Material
+
+- Appendix A: Answers to the "Do I Know This Already?" Questions (Page 936)
+- Glossary (Page 956)
+- Index (Page 978)
+
+### Online Elements
+- Appendix B: Memory Tables
+- Appendix C: Memory Tables Answer Key
+- Appendix D: Study Planner
+- Glossary
+
+---
+
+## Study Reference
+
+| Part | Subject | Chapters |
+|---|---|---|
+| I | Forwarding | 1 |
+| II | Layer 2 | 2–5 |
+| III | Routing | 6–13 |
+| IV | Services | 14–15 |
+| V | Overlay | 16 |
+| VI | Wireless | 17–21 |
+| VII | Architecture | 22–24 |
+| VIII | Security | 25–26 |
+| IX | SDN | 27–29 |
+
+**Total: 31 chapters across 9 parts.**

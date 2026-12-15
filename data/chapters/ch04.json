@@ -1,0 +1,988 @@
+{
+  "chapter_id": "4",
+  "part": "Part II — Layer 2",
+  "title": "Multiple Spanning Tree Protocol",
+  "page_range": {
+    "book": "80-93",
+    "pdf": "133-146"
+  },
+  "exam_blueprint": {
+    "v1_2_in_scope": true,
+    "domains": [
+      "3.1.c Configure and verify common Spanning Tree Protocols (RSTP, MST)"
+    ]
+  },
+  "notes_reference": [
+    "CCNP_Advanced_Notes/Chapter3_PartC_MSTP.pdf"
+  ],
+  "subsections": [
+    {
+      "id": "4.1",
+      "title": "MSTP Architecture & MST Instances (MSTIs)",
+      "page_range": {
+        "book": "81-83",
+        "pdf": "134-136"
+      },
+      "exam_domain": "3.1.c MST (30% Infrastructure)",
+      "practical_applicable": false,
+      "topics_covered": [
+        "Multiple Spanning Tree Protocol (802.1s) Motivation vs. PVST+",
+        "MST Instances (MSTIs) & IST (MSTI 0) / CST / CIST",
+        "MST Regions & Configuration Digest"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Consolidated School Bus Routes vs. Thousands of Individual Taxis",
+          "story": "In a school district with 2,000 classrooms (VLANs), running PVST+/Rapid PVST+ is like dispatching 2,000 separate yellow taxis every 2 seconds across the same two bridges—the dispatchers (switch CPUs) drown in paperwork and the bridges clog with redundant status checks, even though there are only two physical paths across the river!\n\nMSTP (802.1s) consolidates those 2,000 classrooms onto just two shared bus routes (MST Instance 1 for even rooms, MST Instance 2 for odd rooms), while every unassigned room rides the default municipal shuttle (the IST / MSTI 0). Every switch within the same school district (MST Region) verifies it holds the exact same printed route map using a tamper-proof MD5 fingerprint (Configuration Digest), and neighboring districts coordinate across borders via one unified regional transit authority (the CST/CIST)."
+        },
+        "what_it_is": "IEEE 802.1s Multiple Spanning Tree Protocol (MSTP, standardized into 802.1Q-2005) decouples VLANs from STP instances by mapping groups of VLANs onto a small number of RSTP-powered spanning-tree instances (MSTIs), dramatically cutting CPU and BPDU overhead compared to Rapid PVST+. Switches sharing identical MST configuration attributes form an MST Region anchored by the Internal Spanning Tree (IST / MSTI 0), which carries M-records for all other MSTIs in a single BPDU and interconnects across regions via the Common Spanning Tree (CST) into one unified CIST.",
+        "diagram_mermaid": "flowchart LR\n    subgraph REG1[\"MST Region A (Same Name, Revision, Digest)\"]\n        direction TB\n        S1[\"S1 (CIST Regional Root / MST1 Root)\"] -->|\"P2p Intra-Region (IST + M-Records)\"| S3[\"S3 (Access: IST + MST1 + MST2)\"]\n        S2[\"S2 (MST2 Root)\"] -->|\"P2p Intra-Region (IST + M-Records)\"| S3\n    end\n    subgraph REG2[\"External Domain (Region B or PVST+)\"]\n        S4[\"S4 (External Switch)\"]\n    end\n    S1 -->|\"CST Boundary Link (IST / MST0 Only)\"| S4",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### Multiple Spanning Tree Protocol (802.1s) Motivation vs. PVST+\n\nIn Cisco **PVST+** and **Rapid PVST+**, every VLAN runs its own independent spanning-tree instance. In a large campus or data center with 500–2,000 VLANs across dozens of trunks, switches must generate, transmit, and process thousands of BPDUs every 2 seconds—consuming substantial CPU cycles and control-plane bandwidth, even though there are typically only **two** physical topologies (Path A via Distribution-1 and Path B via Distribution-2).\n\n**IEEE 802.1s Multiple Spanning Tree Protocol (MSTP)** solves this by **decoupling VLANs from STP instances**:\n- Multiple VLANs sharing the same forwarding path are mapped to a single **MST Instance (MSTI)**.\n- For example, 500 odd VLANs can map to **MSTI 1** (forwarding via Distribution-1) and 500 even VLANs can map to **MSTI 2** (forwarding via Distribution-2), reducing 1,000 STP instances down to just **3** (IST + MSTI 1 + MSTI 2).\n- MSTP is built directly on **RSTP (802.1w)**, so every MSTI natively inherits sub-second Proposal/Agreement convergence, Edge ports, and `Discarding`/`Learning`/`Forwarding` states.\n\n### MST Instances (MSTIs), IST (MSTI 0), CST, and CIST\n\nUnderstanding MSTP's hierarchical tree terminology is essential for ENCOR:\n\n| MSTP Construct | Scope | Role & Behavior |\n| :--- | :--- | :--- |\n| **IST (Internal Spanning Tree / MSTI 0)** | Inside a single MST Region | Mandatory default instance (`MST0`). **All VLANs `1–4094` belong to MST0 by default** unless explicitly mapped to another MSTI. **Only MST0 sends and receives BPDUs!** |\n| **MSTI (MST1, MST2, ...)** | Inside a single MST Region | User-defined instances (`1–4094`, typically up to 64/16 supported per platform). Do **not** send separate BPDUs; their state is piggybacked inside **M-Records** within MST0 BPDUs. |\n| **CST (Common Spanning Tree)** | Across Regions & 802.1Q/RSTP switches | Treats each entire MST Region as a single **virtual bridge** when interconnecting multiple MST Regions or legacy 802.1D/802.1w domains. |\n| **CIST (Common and Internal Spanning Tree)** | Global (CST + all ISTs) | The union of the CST and every region's IST (`MST0`). Elects one **CIST Root** globally and one **CIST Regional Root** per region. |\n\n**How MST BPDUs Piggyback M-Records**: Unlike PVST+, which sends a separate BPDU per VLAN, an MST switch sends **a single MST BPDU** for the **IST (MSTI 0)** every 2 seconds to `01:80:C2:00:00:00`. Appended to that single BPDU are compact **M-Records** (one 16-byte record per active MSTI) carrying each MSTI's Regional Root ID, Internal Root Path Cost, Bridge Priority, Port Priority, and Remaining Hops.\n\n### MST Regions & Configuration Digest\n\nFor two switches to belong to the **same MST Region** (allowing them to share MSTI topologies internally), **all three** of the following attributes in their MST Configuration ID must match **byte-for-byte**:\n1. **Configuration Name** (`name <string>`, up to 32 characters, case-sensitive).\n2. **Revision Number** (`revision <0-65535>`, default `0`).\n3. **VLAN-to-Instance Mapping Table** (hashed into a **16-byte MD5 Configuration Digest** transmitted inside every MST BPDU—switches do not send the raw 4,096-VLAN table, only its MD5 hash).\n\nIf **any** of the three attributes differs between two neighboring MST switches, they treat the link between them as an **MST Region Boundary** (CST/CIST boundary) and only exchange IST (`MST0`) information across it—never per-MSTI M-Records!\n\n### IOS-XE Architecture Verification Example\n\n```text\nSW1# show spanning-tree mst 0\n##### MST0    vlans mapped:   1-9,11-19,21-4094\nBridge        address 001e.4a10.0001  priority      32768 (32768 sysid 0)\nRoot          this switch for the CIST\nOperational   hello time 2 , forward delay 15, max age 20, txholdcount 6\nConfigured    hello time 2 , forward delay 15, max age 20, max hops    20\n\nInterface        Role Sts Cost      Prio.Nbr Type\n---------------- ---- --- --------- -------- --------------------------------\nGi1/0/1          Desg FWD 20000     128.1    P2p\nGi1/0/2          Desg FWD 20000     128.2    P2p\n```\n\n**Diagnostic Notes**:\n- **`vlans mapped: 1-9,11-19,21-4094`**: Shows every unmapped VLAN automatically resides in `MST0` (IST), while VLANs `10` and `20` have been mapped to other MSTIs.\n- **`max hops 20`**: MSTP replaces BPDU `Message Age` inside a region with **Remaining Hops** (default **20**). Each hop decrements `max hops` by 1; if it hits `0`, the BPDU is discarded to prevent stale BPDU loops inside a region.\n\n### Deep Dive: Inside the MST BPDU & Virtual Bridge Model\n\nTo interoperate seamlessly with 802.1D, 802.1w (RSTP), and other MST Regions, MSTP models **an entire MST Region as a single virtual switch** to the outside world:\n- **Inside the Region**: Switches run multiple MSTIs (`MST0` + `MST1..MSTN`), each with its own Regional Root, Internal Path Cost, and per-instance Blocked/Forwarding ports.\n- **Outside the Region (CST)**: External 802.1D/802.1w switches and neighboring MST Regions cannot see inside the region's `MST1`/`MST2` topologies; they only see the **IST (`MST0`)** boundary ports and treat the entire region as a single bridge hop in the **Common Spanning Tree (CST)**.\n\n### MST BPDU Structure (IST + M-Records)\n\nEvery MST BPDU is transmitted by **MSTI 0 (IST)** every 2 seconds and contains:\n1. **Standard RSTP Header**: Root ID (CIST Global Root), External Path Cost, CIST Regional Root ID, Internal Path Cost, Sender BID, Port ID, and timers.\n2. **MST Configuration Identifier (51 bytes)**: Format Selector (`0`), **Configuration Name** (32 bytes), **Revision Level** (2 bytes), and **Configuration Digest** (16-byte MD5 hash of the 4,096-entry VLAN-to-Instance table).\n3. **CIST Internal Root Path Cost & Remaining Hops** (`20` default).\n4. **M-Records (16 bytes each)**: One M-Record per active MSTI (`MST1`, `MST2`, ...), carrying that MSTI's Regional Root ID, Internal RPC, Bridge Priority, Port Priority, and Remaining Hops.\n\n### Comparison: PVST+ vs. Rapid PVST+ vs. MSTP\n\n| Attribute | PVST+ (802.1D) | Rapid PVST+ (802.1w) | MSTP (802.1s) |\n| :--- | :--- | :--- | :--- |\n| **STP Instances** | 1 per active VLAN | 1 per active VLAN | 1 per **MSTI** (groups of VLANs) |\n| **Convergence Speed** | Slow (`30–50s`) | Sub-second (Proposal/Agreement) | Sub-second (Proposal/Agreement) |\n| **BPDU Multicast MAC** | `01:00:0C:CC:CC:CD` (tagged) | `01:00:0C:CC:CC:CD` (tagged) | `01:80:C2:00:00:00` (MST0 only) |\n| **Default Path Cost** | 16-bit Short (or Long) | 16-bit Short (or Long) | **32-bit Long (802.1t)** mandatory |\n| **CPU / Scalability** | Low (high BPDU load) | Moderate | **Highest** (hundreds of VLANs in 2–4 MSTIs) |",
+        "exam_traps": [
+          "Assuming each MSTI sends its own separate BPDUs like PVST+: only **MSTI 0 (IST)** transmits BPDUs; all other MSTIs (`MST1`, `MST2`, etc.) are carried as **M-Records** inside the single IST BPDU.",
+          "Forgetting that **MST Configuration Name, Revision Number, AND VLAN-to-Instance mapping** must all match identically across every switch in a region: even a single unmapped VLAN difference changes the MD5 Configuration Digest and splits the switches into separate MST Regions.",
+          "Confusing **CIST Root** with **CIST Regional Root**: there is only ONE CIST Root across the entire bridged network, whereas EACH non-root MST Region elects its own CIST Regional Root (the switch closest to the global CIST Root).",
+          "Assuming MSTP uses `Message Age` inside a region: MSTP uses **Remaining Hops** (default `20`, decremented by 1 per hop) inside a region to age out stale BPDUs; `Message Age` is only incremented across region boundaries.",
+          "Thinking MSTP is only compatible with other MSTP switches: MSTP is backward-compatible with 802.1D, 802.1w (RSTP), and Cisco PVST+/Rapid PVST+ at **region boundaries** via PVST Simulation."
+        ],
+        "key_takeaways": [
+          "MSTP (802.1s) maps groups of VLANs to a small number of MSTIs, slashing BPDU overhead while inheriting RSTP's sub-second Proposal/Agreement convergence.",
+          "MSTI 0 (the IST) is mandatory, holds all unmapped VLANs (`1–4094`) by default, and is the only instance that transmits BPDUs (carrying M-Records for MST1+).",
+          "Two switches are in the same MST Region only if their **Name**, **Revision Number**, and **16-byte MD5 VLAN-mapping Digest** match identically.",
+          "Across region boundaries, the **CST** treats each entire MST Region as a single virtual bridge; **CIST** spans the CST plus every region's IST.",
+          "Inside an MST Region, BPDUs use a `max-hops` countdown (default `20`) rather than `Message Age`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "4.1-q01",
+          "source": "encor_v8_quiz",
+          "question": "Which number is assigned to the internal spanning tree MST instance?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "0",
+            "B": "1",
+            "C": "15",
+            "D": "16"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Instance 0 is reserved for the Internal Spanning Tree (IST / MST0), which carries all unmapped VLANs by default and is the only MST instance that transmits BPDUs (embedding M-records for other MSTIs).",
+          "why_others_fail": {
+            "B": "Instance 1 is the first user-configurable MSTI, not the default IST.",
+            "C": "Instance 15 is the highest default MST instance index on Cisco switches (supporting 16 instances: 0–15).",
+            "D": "16 represents the total count of default supported MST instances (0–15), not the IST ID."
+          }
+        },
+        {
+          "id": "4.1-q02",
+          "source": "encor_v8_quiz",
+          "question": "How many MST instances are supported by Cisco switches by default?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "8",
+            "B": "16",
+            "C": "32",
+            "D": "64"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Cisco Catalyst switches support 16 MST instances by default—numbered MSTI 0 (the IST) through MSTI 15—although the protocol standard allows instance IDs up to 4094.",
+          "why_others_fail": {
+            "A": "Cisco supports 16 MST instances by default, twice as many as 8.",
+            "C": "32 exceeds the default 16-instance limit supported on standard Cisco Catalyst switches.",
+            "D": "64 exceeds the Cisco default of 16 MST instances (0–15)."
+          }
+        },
+        {
+          "id": "4.1-q03",
+          "source": "encor_v8_quiz",
+          "question": "Which term is used to describe a grouping of MST switches with the same high-level configuration?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "region",
+            "B": "domain",
+            "C": "instance",
+            "D": "container"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Switches sharing identical MST Region Name, Revision Number, and VLAN-to-instance mapping digest form a unified MST Region that appears as a single virtual bridge to external CST/STP domains.",
+          "why_others_fail": {
+            "B": "'Domain' typically refers to VTP domains or the broader Layer 2 STP broadcast domain, not the MST Region grouping.",
+            "C": "An MST 'instance' (MSTI) is a logical spanning-tree topology inside a region mapped to a set of VLANs.",
+            "D": "'Container' is not an IEEE 802.1s MSTP architectural term."
+          }
+        },
+        {
+          "id": "4.1-q04",
+          "source": "encor_v8_quiz",
+          "question": "What is a parameter that must match for all switches in the same MST region?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "IOS version",
+            "B": "region name",
+            "C": "switch model",
+            "D": "bridge priority"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "All switches in the same MST region must match three exact attributes: the MST Region Name (case-sensitive), the Revision Number, and the 16-byte MD5 Configuration Digest of the VLAN-to-instance mapping.",
+          "why_others_fail": {
+            "A": "Different Cisco IOS/IOS-XE versions (and even different vendors running 802.1s) interoperate seamlessly in the same MST region.",
+            "C": "Hardware switch models do not need to match to form an MST region.",
+            "D": "Bridge priorities differ deliberately between switches in the same region to elect Root Bridges and backup roots per MSTI."
+          }
+        },
+        {
+          "id": "4.1-q05",
+          "source": "encor_v8_dikta",
+          "question": "Which of the following issues does MST solve? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Enables traffic load balancing for specific VLANs",
+            "B": "Reduces the CPU and memory resources needed for environments with large numbers of VLANs",
+            "C": "Overcomes MAC address table scaling limitations for environments with large numbers of devices",
+            "D": "Detects issues with cabling that transmits data in one direction",
+            "E": "Prevents unauthorized switches from attaching to the Layer 2 domain"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "MST enables per-VLAN-group traffic load balancing across redundant paths by mapping VLANs to separate MSTIs with distinct Root Bridges, while sharply reducing switch CPU/memory load by collapsing thousands of VLANs into a handful of STP instances.",
+          "why_others_fail": {
+            "C": "CAM/MAC table scalability depends on switch hardware memory and SDM templates; MST reduces STP instance count, not MAC table size.",
+            "D": "Detecting unidirectional cabling faults is the role of UDLD or STP Loop Guard, not MSTP.",
+            "E": "Blocking unauthorized edge switches is handled by BPDU Guard and Root Guard, not MSTP."
+          }
+        },
+        {
+          "id": "4.1-q06",
+          "source": "encor_v8_dikta",
+          "question": "With MST, VLANs are directly associated with ______.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "areas",
+            "B": "regions",
+            "C": "instances",
+            "D": "switches"
+          },
+          "correct_options": [
+            "C"
+          ],
+          "why_correct": "In MSTP, VLANs are directly mapped to MST Instances (MSTIs), and each MSTI computes a single shared loop-free topology for all VLANs assigned to it.",
+          "why_others_fail": {
+            "A": "'Areas' are OSPF routing hierarchy boundaries, not MSTP constructs.",
+            "B": "Switches belong to an MST Region, while VLANs are mapped specifically to MST Instances inside that region.",
+            "D": "VLANs are mapped to MST instances via the local MST configuration table rather than directly to individual switch hardware."
+          }
+        },
+        {
+          "id": "4.1-q07",
+          "source": "encor_v8_dikta",
+          "question": "What do CST and 802.1D have in common?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "They support only one topology.",
+            "B": "They support multiple topologies.",
+            "C": "They allow for load balancing of traffic across different VLANs.",
+            "D": "They provide switch authentication so that inter-switch connectivity can occur."
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "Both legacy IEEE 802.1D STP and the MSTP Common Spanning Tree (CST) compute a single shared loop-free spanning tree across all VLANs (CST interconnects MST regions and external switches as one global tree).",
+          "why_others_fail": {
+            "B": "Neither 802.1D nor the CST supports multiple per-VLAN topologies (only PVST+/Rapid PVST+ or intra-region MSTIs do).",
+            "C": "Because CST and 802.1D maintain only a single active tree, they cannot load-balance different VLANs across separate paths.",
+            "D": "Neither 802.1D nor CST provides switch authentication."
+          }
+        }
+      ],
+      "practical": null
+    },
+    {
+      "id": "4.2",
+      "title": "MST Configuration & Verification",
+      "page_range": {
+        "book": "84-86",
+        "pdf": "137-139"
+      },
+      "exam_domain": "3.1.c Configure and verify MST",
+      "practical_applicable": true,
+      "topics_covered": [
+        "MST Region Name, Revision Number, and VLAN-to-Instance Mapping",
+        "MST Verification (show spanning-tree mst configuration, show spanning-tree mst)"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Embassy Passport Blueprint Synchronization and Audit",
+          "story": "Suppose five neighboring countries want to operate under one borderless passport zone (an MST Region). Every embassy clerk must open a draft ledger (`spanning-tree mst configuration`), write the identical Treaty Name (`name`), Stamp Edition (`revision`), and list of visa categories (`instance 1 vlan ...`). Crucially, nothing goes live while scribbling in the draft pad—only when the clerk exits and signs off (`exit`), plus flips the main courthouse switch to MST mode (`spanning-tree mode mst`), does the city compute the official 16-byte security watermark (Digest).\n\nBefore opening the borders, an auditor inspects two ledgers: first checking the local treaty blueprint and watermark (`show spanning-tree mst configuration`), then checking live border gates and neighbor handshake statuses (`show spanning-tree mst`) to verify nobody got flagged as a foreign 'Boundary' port."
+        },
+        "what_it_is": "Enabling MSTP on Cisco IOS requires both switching the global STP mode (`spanning-tree mode mst`) and defining identical region attributes—name, revision, and VLAN-to-instance mappings—inside `spanning-tree mst configuration` submode. Because configuration mismatches silently split switches into separate regions (visible as `Bound(PVST)` or `Bound(MST)` interfaces), engineers rely on `show spanning-tree mst configuration` and `show spanning-tree mst` to validate digests, regional roots, and boundary port states.",
+        "diagram_mermaid": "flowchart LR\n    S1[\"S1 (Name: CORP_CORE, Rev: 1, Digest: 0xAC36...)\"] -->|\"Type: P2p (Same Region)\"| S3[\"S3 (Name: CORP_CORE, Rev: 1, Digest: 0xAC36...)\"]\n    S2[\"S2 (Name: CORP_CORE, Rev: 1, Digest: 0xAC36...)\"] -->|\"Type: P2p (Same Region)\"| S3\n    S1 -.->|\"Type: P2p Bound(MST) (Digest Mismatch)\"| S4[\"S4 (Name: CORP_CORE, Rev: 2)\"]",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### MST Region Name, Revision Number, and VLAN-to-Instance Mapping\n\nConfiguring MSTP on Cisco IOS-XE is a **two-step** process: (1) define the MST region parameters inside `spanning-tree mst configuration`, and (2) activate MST mode globally (`spanning-tree mode mst`).\n\nInside `spanning-tree mst configuration`, you configure:\n- **`name <region-name>`**: Up to 32 characters (case-sensitive). Must match on all switches in the region.\n- **`revision <0-65535>`**: Integer revision number (default `0`). Incrementing this manually is not automatic—administrators must keep it identical across all region members.\n- **`instance <1-4094> vlan <vlan-range>`**: Maps VLANs to MSTIs. Any VLAN not explicitly mapped remains in **MSTI 0 (IST)**. You should pre-map planned VLAN ranges even before creating the VLANs in `vlan.dat` so that adding a VLAN later does not alter the MD5 digest on only one switch!\n- **Atomic Commit (`exit` vs. `abort`)**: Changes made inside `spanning-tree mst configuration` are staged in a **pending** buffer (`show pending`). They take effect **only when you type `exit`** (which commits the new MD5 digest atomically), whereas `abort` discards pending edits.\n\n### MST Verification (`show spanning-tree mst configuration`, `show spanning-tree mst`)\n\nAlways verify both the **configuration/digest** and the **operational topology**:\n1. **`show spanning-tree mst configuration`**: Displays Region Name, Revision, **Configuration Digest** (16-byte hex MD5 hash, e.g., `0x9A8B...`), and the exact VLAN-to-Instance mapping table. Comparing the 16-byte Digest across two switches is the fastest way to prove region alignment.\n2. **`show spanning-tree mst [instance-id]`**: Displays the Root/Regional Root BID, local Bridge ID, path costs, and interface roles/states (`Root`, `Desg`, `Altn`, `Back`, **`Mstr`** for Master Port at a region boundary) and port types (`P2p`, `P2p Edge`, **`Bound(MST)`** or **`Bound(PVST)`**).\n3. **`show spanning-tree mst interface <intf>`**: Displays detailed per-instance port timers, remaining hops, and boundary status for a specific trunk.\n\n### IOS-XE MST Configuration & Verification Example\n\n```ios\nspanning-tree mode mst\n!\nspanning-tree mst configuration\n name CAMPUS-CORE\n revision 1\n instance 1 vlan 10, 20, 100-199\n instance 2 vlan 30, 40, 200-299\n exit\n```\n\n```text\nSW1# show spanning-tree mst configuration\nName      [CAMPUS-CORE]\nRevision  1     Instances configured 3\n\nInstance  Vlans mapped\n--------  ---------------------------------------------------------------------\n0         1-9,11-19,21-29,31-39,41-99,300-4094\n1         10,20,100-199\n2         30,40,200-299\n-------------------------------------------------------------------------------\n\nSW1# show spanning-tree mst configuration digest\n% Verification of digest\n  Name     : CAMPUS-CORE\n  Revision : 1\n  Digest   : 0x5B2E94A17C3804D211F608A9E4C37B12\n\nSW1# show spanning-tree mst 1\n##### MST1    vlans mapped:   10,20,100-199\nBridge        address 001e.4a10.0001  priority      4097  (4096 sysid 1)\nRoot          this switch for MST1\n\nInterface        Role Sts Cost      Prio.Nbr Type\n---------------- ---- --- --------- -------- --------------------------------\nGi1/0/1          Desg FWD 20000     128.1    P2p\nGi1/0/2          Desg FWD 20000     128.2    P2p\nGi1/0/24         Desg FWD 20000     128.24   P2p Bound(PVST)\n```\n\n**Diagnostic Notes**:\n- **`Instances configured 3`**: Counts `MST0` (IST) + `MST1` + `MST2`.\n- **`priority 4097 (4096 sysid 1)`**: Just like PVST+ uses VLAN ID for Extended System ID, MSTP embeds the **MSTI number** (`+1` for `MST1`, `+2` for `MST2`, `+0` for `MST0`).\n- **`Bound(PVST)` on `Gi1/0/24`**: Explicitly flags that the neighbor on `Gi1/0/24` is running PVST+/Rapid PVST+ (a region boundary), whereas `Bound(MST)` indicates a neighbor in a *different* MST Region, and no `Bound(...)` tag means an intra-region neighbor.\n\n### Deep Dive: Step-by-Step MST Region Rollout & Verification Workflow\n\nDeploying MSTP in a live campus requires strict order of operations so switches do not momentarily split into mismatched regions:\n1. **Design the VLAN-to-Instance Map First**: Pre-allocate contiguous VLAN blocks (for example, `instance 1 vlan 1-1999` or `instance 1 vlan 10,20,100-199` and `instance 2 vlan 30,40,200-299`) so future VLAN additions already belong to the right MSTI without changing the MD5 Digest.\n2. **Stage MST Configuration Before Enabling MST Mode**: Configure `spanning-tree mst configuration` (`name`, `revision`, `instance ... vlan ...`, `exit`) on every switch while still in Rapid PVST+. Verify with `show spanning-tree mst configuration digest` that **all switches compute the exact same 16-byte MD5 Digest**.\n3. **Tune MSTI Priorities Before Cutover**: Configure `spanning-tree mst 0,1 priority 4096` / `mst 2 priority 8192` on Distribution-1 (and vice versa on Distribution-2).\n4. **Activate MST Mode**: Execute `spanning-tree mode mst` starting from the Root/Core outward to Access switches.\n\n### Additional Verification: `show spanning-tree mst interface` & `show pending`\n\n```text\nSW1(config)# spanning-tree mst configuration\nSW1(config-mst)# instance 1 vlan 50\nSW1(config-mst)# show pending\nPending MST configuration\nName      [CAMPUS-CORE]\nRevision  1     Instances configured 3\n\nInstance  Vlans mapped\n--------  ---------------------------------------------------------------------\n0         1-9,11-19,21-29,31-39,41-49,51-99,300-4094\n1         10,20,50,100-199\n2         30,40,200-299\n-------------------------------------------------------------------------------\nSW1(config-mst)# exit\n\nSW1# show spanning-tree mst interface GigabitEthernet1/0/1\nGigabitEthernet1/0/1 of MST0 is designated forwarding\nEdge port: no              (default)     port guard : none             (default)\nLink type: point-to-point  (auto)        bpdu filter: disable          (default)\nBoundary : internal                      bpdu guard : disable          (default)\nBpdus sent 412, received 398\nInstance  Role Sts Cost      Prio.Nbr Vlans mapped\n--------  ---- --- --------- -------- -------------------------------\n0         Desg FWD 20000     128.1    1-9,11-19,21-29,31-39,41-49,51-99,300-4094\n1         Desg FWD 20000     128.1    10,20,50,100-199\n2         Desg FWD 20000     128.1    30,40,200-299\n```\n\n**Diagnostic Notes**:\n- **`Boundary : internal`**: Confirms `Gi1/0/1` is connected to a switch in the exact same MST Region (matching Name, Revision, and Digest). If it reads `boundary (pvst)` or `boundary (mst)`, check the neighbor's configuration or STP mode.\n\n### Troubleshooting Region Digest Mismatches & Boundary Transitions\n\nWhen `show spanning-tree mst configuration digest` differs between two switches that are supposed to share an MST Region, the most common causes are:\n- **Unmapped vs. Mapped Single VLAN**: Even a single VLAN (e.g., VLAN `99`) mapped to `MST1` on Switch A but left in `MST0` on Switch B alters the 16-byte MD5 Configuration Digest.\n- **Case Sensitivity in Region Name**: `CAMPUS-CORE` and `Campus-Core` produce completely different region names and force a `Bound(MST)` boundary.\n- **Revision Number Drift**: Incrementing `revision 2` on one switch without updating peers immediately splits the region.\n\nTo inspect the exact boundary state and port counters on an MST link, combine `show spanning-tree mst <instance>` with `show spanning-tree mst interface <intf>`:\n- **`Bpdus sent / received`**: Confirms bidirectional MST0 BPDU exchange. If `sent` increments while `received` remains `0`, check for a unidirectional link (UDLD), physical cabling fault, or an upstream BPDU Filter.\n- **`Boundary : boundary (pvst)` vs. `internal`**: Confirms whether IOS-XE treats the neighbor as an intra-region peer (`internal`), a different MST Region (`boundary (mst)`), or a PVST+/Rapid PVST+ switch (`boundary (pvst)`).",
+        "exam_traps": [
+          "Forgetting to type `exit` out of `spanning-tree mst configuration` (or closing the session without exiting): MST configuration edits stay in the **pending** buffer (`show pending`) and are NOT applied to the operational digest until `exit` commits them.",
+          "Expecting `spanning-tree mode mst` to automatically create VLANs: mapping `instance 1 vlan 10, 20` inside MST configuration does NOT create VLANs 10 and 20 in `vlan.dat`—you must still create VLANs separately.",
+          "Assuming switches with the same `name` and `revision` are in the same region even if one switch maps `vlan 10` to `instance 1` and the other leaves `vlan 10` in `instance 0`: any mapping difference changes the MD5 Configuration Digest and splits the region.",
+          "Overlooking `Bound(MST)` or `Bound(PVST)` in `show spanning-tree mst`: seeing `Bound(MST)` between two switches you *intended* to be in the same region proves a Name, Revision, or Digest mismatch.",
+          "Confusing `sysid` in `show spanning-tree mst 1`: MSTP uses the **MSTI ID** (`0`, `1`, `2`, ...) as the Extended System ID (`4096 + 1 = 4097`), not a VLAN ID."
+        ],
+        "key_takeaways": [
+          "Configure MST in two steps: define `name`, `revision`, and `instance <id> vlan <range>` under `spanning-tree mst configuration` (commit with `exit`), and enable `spanning-tree mode mst`.",
+          "Pre-map future VLAN ranges to MSTIs during initial deployment so adding new VLANs later does not alter the MD5 Configuration Digest.",
+          "Use `show pending` inside MST config mode to inspect uncommitted changes and `abort` to discard them.",
+          "Use `show spanning-tree mst configuration [digest]` to verify Name, Revision, VLAN mappings, and the 16-byte MD5 Digest across switches.",
+          "Use `show spanning-tree mst <id>` to inspect Regional Root, path cost, and `Bound(MST)` / `Bound(PVST)` boundary indicators."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "4.2-q01",
+          "source": "encor_v8_quiz",
+          "question": "A network administrator is configuring MST on switch SW1 to change VLANs mapping to instances. Under which configuration mode should the administrator enter the `instance instance-number vlan vlan-id` command?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "SW1#",
+            "B": "SW1(config)#",
+            "C": "SW1(config-if)#",
+            "D": "SW1(config-mst)#"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Entering 'spanning-tree mst configuration' from global config enters MST configuration submode (SW1(config-mst)#), where 'name', 'revision', and 'instance <id> vlan <range>' are defined and committed on exit.",
+          "why_others_fail": {
+            "A": "SW1# is privileged EXEC mode used for show/debug/copy commands, not configuration.",
+            "B": "SW1(config)# is global configuration mode where 'spanning-tree mode mst' and 'spanning-tree mst <id> priority' are entered, not the 'instance' mapping command.",
+            "C": "SW1(config-if)# is interface configuration mode used for per-port 'spanning-tree mst <id> cost' or 'port-priority'."
+          }
+        },
+        {
+          "id": "4.2-q02",
+          "source": "encor_v8_quiz",
+          "question": "Refer to the exhibit. A network administrator issues the `show spanning-tree mst configuration` command to verify the MST configuration. How many VLANs are assigned to IST?",
+          "multi_select": false,
+          "exhibit_image": "ccnp_encor_v8_quiz_images/mod04_01_2020-12-17_150501.jpg",
+          "code_block": null,
+          "options": {
+            "A": "4071",
+            "B": "4072",
+            "C": "4073",
+            "D": "4094"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The exhibit output of 'show spanning-tree mst configuration' maps VLANs 10–20 (11 VLANs) and 30–40 (11 VLANs) to Instance 1 (22 total) and VLAN 99 (1 VLAN) to Instance 2, leaving 23 VLANs outside IST. Out of 4094 standard VLANs (1–4094), 4094 - 23 = 4071 VLANs remain mapped to IST (Instance 0).",
+          "why_others_fail": {
+            "B": "4072 miscounts one of the non-IST VLANs (for instance, omitting VLAN 99 in Instance 2 or miscounting 10–20 as 10 VLANs).",
+            "C": "4073 results from off-by-one arithmetic on both ranges (treating 10–20 and 30–40 as 10 VLANs each).",
+            "D": "4094 is the total number of standard VLANs before subtracting the 23 VLANs explicitly assigned to Instances 1 and 2."
+          }
+        },
+        {
+          "id": "4.2-q03",
+          "source": "encor_v8_quiz",
+          "question": "What is the default MST region name on Cisco switches?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "cisco",
+            "B": "region",
+            "C": "mst_region",
+            "D": "an empty string"
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "By default on Cisco IOS/IOS-XE switches, the MST configuration name is blank (an empty string) and the revision number defaults to 0.",
+          "why_others_fail": {
+            "A": "'cisco' is not a default MST region name on Cisco switches.",
+            "B": "'region' is not a default MST region name.",
+            "C": "'mst_region' is not a default MST region name; switches start with an empty name string."
+          }
+        },
+        {
+          "id": "4.2-q04",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The MST root bridge advertises the VLAN-to-instance mappings to all other MST switches.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. MST BPDUs never carry the 4096-VLAN mapping table—only a 16-byte HMAC-MD5 digest of it. Therefore, engineers must configure identical VLAN-to-instance mappings locally on every switch in the region.",
+          "why_others_fail": {
+            "A": "If mappings were advertised dynamically like VTP, manual config on every switch wouldn't be needed; in reality, any local mismatch changes the MD5 digest and breaks region membership."
+          }
+        },
+        {
+          "id": "4.2-q05",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The MST configuration version is locally significant.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "False. The MST configuration revision number is carried inside IST BPDUs and MUST match identically across every switch in the same MST region; a revision mismatch creates a region boundary.",
+          "why_others_fail": {
+            "A": "Unlike an interface description, the MST revision number is compared in every inter-switch IST BPDU to verify region membership."
+          }
+        },
+        {
+          "id": "4.2-q06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer enters `spanning-tree mst configuration` on SW2, adds `instance 2 vlan 50`, and immediately runs `do show spanning-tree mst configuration` without typing `exit`. Why does VLAN 50 still appear under Instance 0?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MSTP requires a switch reload before new VLAN-to-instance mappings take effect",
+            "B": "Changes in `spanning-tree mst configuration` are staged in a pending buffer until `exit` is executed to commit them atomically",
+            "C": "VLAN 50 must be shut down before it can be moved from Instance 0 to Instance 2",
+            "D": "Instance 2 is reserved for the Internal Spanning Tree (IST)"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "IOS-XE stages all MST configuration edits in a pending buffer (viewable with `show pending`) so the MD5 Configuration Digest updates atomically only when the administrator types `exit`.",
+          "why_others_fail": {
+            "A": "MST configuration commits dynamically upon `exit` without requiring a switch reload.",
+            "C": "VLANs do not need to be shut down to change MSTI mappings.",
+            "D": "Instance 0 (not Instance 2) is reserved for the Internal Spanning Tree (IST)."
+          }
+        },
+        {
+          "id": "4.2-q07",
+          "source": "encor_v1_2_generated",
+          "question": "While verifying `show spanning-tree mst 1` on Switch SW1, you observe interface `Gi1/0/24` listed with Type `P2p Bound(MST)`. What does `Bound(MST)` indicate?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Gi1/0/24 connects to a neighbor in the exact same MST Region",
+            "B": "Gi1/0/24 connects to a neighbor running MSTP but belonging to a different MST Region (Name, Revision, or Digest mismatch)",
+            "C": "Gi1/0/24 is err-disabled due to a PVST simulation inconsistency",
+            "D": "Gi1/0/24 connects to a legacy 802.1D switch running PVST+"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "`Bound(MST)` indicates a region boundary where the neighbor is running MSTP (802.1s) with a different MST Configuration Name, Revision, or VLAN-to-instance MD5 Digest.",
+          "why_others_fail": {
+            "A": "Intra-region MST links do not display a `Bound(...)` flag—they simply show `P2p`.",
+            "C": "A PVST simulation inconsistency places the port into `BKN* (PVST Sim. Inconsistent)`, not `Bound(MST)`.",
+            "D": "A neighbor running PVST+/Rapid PVST+ displays `Bound(PVST)` rather than `Bound(MST)`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "4.2-lab-1",
+          "title": "Configure an MSTP Region and Validate Configuration Digest Consistency",
+          "difficulty": "Professional",
+          "scenario": "Switches S1, S2, and S3 run 400 VLANs and must be migrated from Rapid PVST+ to IEEE 802.1s MSTP. Create a single MST Region named 'CORP_MST' (Revision 1) mapping VLANs 10–199 to MSTI 1 and VLANs 200–399 to MSTI 2, leaving all remaining VLANs in IST (MST0).",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (MST1 Root)\"] ---|\"P2p Trunk\"| S2[\"S2 (MST2 Root)\"]\n  S1 -->|\"P2p Trunk\"| S3[\"S3 (Access Switch)\"]\n  S2 -->|\"P2p Trunk\"| S3",
+          "task_requirements": [
+            "On S1, S2, and S3, enter MST configuration submode and configure Region Name 'CORP_MST', Revision 1, and identical VLAN mappings for Instances 1 and 2.",
+            "Commit the pending MST configuration by exiting submode, and enable 'spanning-tree mode mst' globally.",
+            "Verify identical 16-byte Configuration Digests across all three switches and confirm intra-region 'P2p' link types."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree mst configuration",
+              "name CORP_MST",
+              "revision 1",
+              "instance 1 vlan 10-199",
+              "instance 2 vlan 200-399",
+              "exit",
+              "spanning-tree mode mst"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree mst configuration",
+              "name CORP_MST",
+              "revision 1",
+              "instance 1 vlan 10-199",
+              "instance 2 vlan 200-399",
+              "spanning-tree mode mst"
+            ],
+            "verification_commands": [
+              "show spanning-tree mst configuration",
+              "show spanning-tree mst"
+            ],
+            "common_mistakes_to_penalize": [
+              "Omitting 'exit' from config-mst before verifying, leaving changes uncommitted in pending state.",
+              "Omitting VLANs from S3's instance map just because S3 doesn't currently host them locally, which breaks the MD5 digest.",
+              "Mismatched case in 'CORP_MST' (region names are case-sensitive)."
+            ],
+            "grading_instructions": "Verify exact case-sensitive name, revision 1, identical VLAN ranges on all three switches, commit via 'exit', 'spanning-tree mode mst', and digest inspection."
+          }
+        },
+        {
+          "id": "4.2-lab-2",
+          "title": "Verify MST Pending Commits, Regional Roots, and Bound(MST) Boundary Status",
+          "difficulty": "Professional",
+          "scenario": "Switch S3 was recently added to the CORP_MST region, but 'show spanning-tree mst' on S1 shows Gi0/24 facing S3 as 'P2p Bound(MST)'. Inspect S3's pending/active MST configuration, reconcile the configuration digest mismatch, and verify intra-region P2p convergence across MST0, MST1, and MST2.",
+          "topology_mermaid": "flowchart LR\n  S1[\"S1 (CORP_MST Rev 1)\"] -->|\"Gi0/24 Bound(MST) -> P2p\"| S3[\"S3 (Mismatched Rev/Digest)\"]",
+          "task_requirements": [
+            "Compare 'show spanning-tree mst configuration' output (Name, Revision, Digest, and instance mappings) on S1 and S3.",
+            "Inside 'spanning-tree mst configuration' on S3, check 'show pending', align Name/Revision/VLAN mappings to match S1, and exit to commit.",
+            "Confirm 'Bound(MST)' disappears from 'show spanning-tree mst' on S1 Gi0/24 and verify per-instance port roles."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "show spanning-tree mst configuration",
+              "spanning-tree mst configuration",
+              "show pending",
+              "name CORP_MST",
+              "revision 1",
+              "instance 1 vlan 10-199",
+              "instance 2 vlan 200-399",
+              "exit"
+            ],
+            "required_syntax_elements": [
+              "show spanning-tree mst configuration",
+              "show pending",
+              "exit",
+              "show spanning-tree mst"
+            ],
+            "verification_commands": [
+              "show spanning-tree mst configuration",
+              "show spanning-tree mst",
+              "show spanning-tree mst interface GigabitEthernet0/24"
+            ],
+            "common_mistakes_to_penalize": [
+              "Ignoring 'Revision' mismatch when 'Name' looks identical.",
+              "Using 'end' or leaving changes unverified without checking that the 16-byte hex Digest matches bit-for-bit."
+            ],
+            "grading_instructions": "Full credit requires diagnosing the 'Bound(MST)' boundary indicator, verifying pending/active digest differences, aligning all three region parameters, and confirming 'P2p' intra-region status."
+          }
+        }
+      ]
+    },
+    {
+      "id": "4.3",
+      "title": "MST Tuning",
+      "page_range": {
+        "book": "87-88",
+        "pdf": "140-141"
+      },
+      "exam_domain": "3.1.c Configure and verify MST",
+      "practical_applicable": true,
+      "topics_covered": [
+        "MST Root Bridge & Cost/Priority Tuning per MSTI",
+        "Internal vs. External Path Cost in CIST"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Local Metro Fare Zones vs. Interstate Rail Tolls",
+          "story": "Picture a sprawling metropolitan transit authority (an MST Region) containing several local subway lines (MSTIs), connected to neighboring cities via an interstate rail network (the CST). Inside the metro zone, planners tune which station acts as the central hub for Line 1 versus Line 2 (`spanning-tree mst <id> root primary` or `priority`) and tweak local tunnel ticket prices (`spanning-tree mst <id> cost`) or platform numbers (`port-priority`) to balance commuter loads across parallel tracks.\n\nAt the city border where trains cross to other regions, however, all local subway lines merge into a single regional identity: external regions only care about the **External Path Cost** between city borders, whereas stations inside a city add **Internal Path Cost** to reach their local Regional Root."
+        },
+        "what_it_is": "MST tuning mirrors Rapid PVST+ tuning but operates per MST Instance (`mst <instance-list>`) rather than per VLAN, using 32-bit 802.1t long path costs by default. Engineers assign separate Primary and Secondary Root Bridges for different MSTIs to load-balance traffic across redundant links, and adjust per-MSTI port costs and upstream port priorities. Understanding the distinction between Internal Path Cost (intra-region) and External Path Cost (inter-region CIST) is essential when interconnecting multiple MST regions.",
+        "diagram_mermaid": "flowchart TD\n    S4[\"S4 (Global CIST Root - External Region)\"] -->|\"Region Boundary: ERPC +20000\"| S1[\"S1 (CIST Regional Root, MST1 Prio 4096)\"]\n    S1 -->|\"Intra-Region: ERPC Unchanged, IRPC +20000 (MST1 Fwd)\"| S3[\"S3 (Access Switch)\"]\n    S2[\"S2 (MST2 Prio 4096, MST1 Prio 8192)\"] -->|\"Intra-Region: IRPC +20000 (MST2 Fwd, MST1 Blk)\"| S3\n    S1 ---|\"MST1/MST2 Peer Link\"| S2",
+        "additional_diagrams_mermaid": [],
+        "deep_dive_markdown": "### MST Root Bridge, Cost, and Port Priority Tuning per MSTI\n\nMSTP tuning follows the same 4-step BPDU tie-breaker logic as RSTP, but operates **per-MSTI** (`0` for IST/CIST, `1–4094` for MSTIs) rather than per-VLAN:\n\n1. **Root Bridge Placement (`priority` / `root primary` / `root secondary`)**:\n   - Command: `spanning-tree mst <instance-list> priority <0-61440>` (multiples of `4096`), or `spanning-tree mst <instance-list> root primary | secondary`.\n   - **Example**: Set Distribution-1 as Primary Root (`4096`) for `MST 0, 1` and Secondary (`8192`) for `MST 2`; set Distribution-2 as Primary Root (`4096`) for `MST 2` and Secondary (`8192`) for `MST 0, 1`. This achieves deterministic per-instance load balancing aligned with HSRP/VRRP.\n2. **Path Cost Tuning (`spanning-tree mst <instance> cost <1-200000000>`)**:\n   - **Important**: MSTP **always uses 32-bit IEEE 802.1t Long Path Costs** by default (`1G = 20,000`, `10G = 2,000`, `100M = 200,000`). Changing an interface's cost for `mst 1` affects **only** MSTI 1 (and all VLANs mapped to MSTI 1), without altering `mst 0` or `mst 2`.\n3. **Port Priority Tuning (`spanning-tree mst <instance> port-priority <0-240>`)**:\n   - Configured in multiples of **`16`** (default `128`) on the **upstream** switch to break parallel-link ties for a specific MSTI.\n4. **Max-Hops Tuning (`spanning-tree mst max-hops <1-255>`)**:\n   - Default is **`20`**. In large campus or data-center rings exceeding 20 hops inside a single MST Region, BPDUs would be dropped before reaching the far end unless `max-hops` is increased (e.g., `40`).\n\n### Internal vs. External Path Cost in CIST\n\nMSTP maintains **two separate path costs** inside `MST0` (the CIST):\n- **External Path Cost (`CIST External RPC`)**: Cumulative cost **between MST Regions** (across CST boundaries) to reach the global **CIST Root**. Every switch inside a given MST Region shares the same External Path Cost to the CIST Root (incremented only when crossing a region boundary).\n- **Internal Path Cost (`CIST Internal RPC`)**: Cumulative cost **inside the local MST Region** to reach the **CIST Regional Root** (the boundary switch closest to the CIST Root).\n- **Master Port (`Mstr`)**: On a switch inside a non-root MST Region, the port leading out of the region toward the CIST Root (via the Regional Root) is the CIST Root Port. For all internal MSTIs (`MST1`, `MST2`), that boundary port takes the **`Mstr` (Master)** role, ensuring all MSTIs follow the CIST's loop-free exit path out of the region.\n\n### IOS-XE MST Tuning Configuration & Verification\n\n```ios\n! Distribution-1: Primary for MST 0,1; Secondary for MST 2\nspanning-tree mst 0,1 priority 4096\nspanning-tree mst 2 priority 8192\nspanning-tree mst max-hops 30\n!\n! Break parallel-link tie for MST 2 on upstream Gi1/0/2\ninterface GigabitEthernet1/0/2\n spanning-tree mst 2 port-priority 64\n!\n! Access Switch: prefer Gi1/0/1 for MST 1 by raising cost on Gi1/0/2\ninterface GigabitEthernet1/0/2\n spanning-tree mst 1 cost 50000\n```\n\n```text\nSW-ACC1# show spanning-tree mst 1\n##### MST1    vlans mapped:   10,20,100-199\nBridge        address 001e.4a30.0003  priority      32769 (32768 sysid 1)\nRoot          address 001e.4a10.0001  priority      4097  (4096 sysid 1)\n              port    Gi1/0/1         cost          20000     rem hops 19\n\nInterface        Role Sts Cost      Prio.Nbr Type\n---------------- ---- --- --------- -------- --------------------------------\nGi1/0/1          Root FWD 20000     128.1    P2p\nGi1/0/2          Altn BLK 50000     128.2    P2p\n```\n\n**Diagnostic Notes**:\n- **`port Gi1/0/1 cost 20000 rem hops 19`**: Confirms `SW-ACC1` is 1 hop from the `MST1` Regional Root (`max-hops 20 - 1 = 19`), using 802.1t cost `20000` on `Gi1/0/1` while `Gi1/0/2` holds `Altn BLK` due to its higher tuned cost (`50000`).\n\n### Deep Dive: CIST External vs. Internal Path Cost & Master Port Mechanics\n\nWhen multiple MST Regions (or an MST Region and an external 802.1w/PVST+ domain) are interconnected, **MSTI 0 (the CIST)** performs a two-level election:\n1. **CIST Global Root Election**: All switches across all regions compare their `MST0` Bridge IDs to elect **one global CIST Root**.\n2. **CIST Regional Root Election**: Inside any MST Region that does *not* contain the global CIST Root, the boundary switch with the **lowest CIST External Path Cost** to the global CIST Root is elected as that region's **CIST Regional Root**.\n3. **External vs. Internal Cost Calculation**:\n   - Links **between** two different regions increment the **CIST External Path Cost** (`External RPC`).\n   - Links **inside** the same region increment only the **CIST Internal Path Cost** (`Internal RPC`) toward the Regional Root, leaving `External RPC` unchanged.\n4. **Master Port (`Mstr`)**: Inside a non-root region, every switch computes its best path to the CIST Regional Root, and the boundary port exiting toward the global CIST Root is the CIST Root Port in `MST0`. In `MST1`, `MST2`, etc., that same exit port displays the **`Mstr` (Master)** role, guaranteeing that inter-region traffic for every MSTI exits via the loop-free CIST path.\n\n### Tuning Checklist for Multi-Instance Load Balancing\n\n| Tuning Target | IOS-XE Command | Default | Valid Values |\n| :--- | :--- | :--- | :--- |\n| **MSTI Root Bridge** | `spanning-tree mst <list> priority <val>` | `32768 + MSTI` | `0–61440` (multiples of `4096`) |\n| **MSTI Port Cost** | `spanning-tree mst <list> cost <val>` | 802.1t (`20,000` for 1G) | `1–200,000,000` |\n| **MSTI Port Priority** | `spanning-tree mst <list> port-priority <val>` | `128` | `0–240` (multiples of `16`, on **upstream** switch) |\n| **Region Max-Hops** | `spanning-tree mst max-hops <val>` | `20` | `1–255` (global per region) |\n\n### Detailed Example: CIST External vs. Internal Path Cost Tie-Breaking\n\nConsider an enterprise with **MST Region A** (containing Distribution switches `D1`, `D2` and Access `A1`) connected to **MST Region B** (where the global CIST Root resides with `MST0` priority `0`):\n- **Step 1 (Regional Root Election)**: `D1` has a 10G link (`External Cost = 2,000`) to Region B, while `D2` has a 1G link (`External Cost = 20,000`) to Region B. Inside Region A, `D1` advertises `External RPC = 2,000` and wins **CIST Regional Root** for Region A.\n- **Step 2 (Internal Path to Regional Root)**: `A1` connects to both `D1` and `D2` via 1G trunks (`Internal Cost = 20,000`). Both paths carry `External RPC = 2,000` (received from `D1` directly, or relayed via `D2`), so `A1` breaks the tie using **Internal RPC**: `20,000` direct to `D1` vs. `40,000` via `D2`. Thus `A1` selects its uplink to `D1` as its `MST0` Root Port.\n- **Step 3 (Master Port Alignment)**: On `D1`, the 10G uplink toward Region B is the `MST0` Root Port (`Root FWD`) and automatically assumes the **`Mstr` (Master)** role in `MST1` and `MST2`, ensuring all inter-region traffic exits Region A through `D1` without loops.",
+        "exam_traps": [
+          "Using `spanning-tree vlan <id> priority` while in MST mode: per-VLAN STP commands are **ignored** in MST mode; you MUST use `spanning-tree mst <instance> priority`.",
+          "Forgetting that MSTP uses **802.1t Long Path Costs (`20,000` for 1G)** by default: configuring `spanning-tree mst 1 cost 10` on a 1G link makes it 2,000× more preferred than a 10G link (`2,000`), potentially routing 10G traffic over 1G.",
+          "Confusing **External Path Cost** with **Internal Path Cost** in `MST0`: External Path Cost only increments when crossing an MST Region boundary toward the global CIST Root, whereas Internal Path Cost increments on every hop inside the region toward the CIST Regional Root.",
+          "Assuming `spanning-tree mst max-hops` is configured per-MSTI: `max-hops` is a single global parameter (`spanning-tree mst max-hops <1-255>`) applied across the entire MST Region, though each MSTI decrements its own Remaining Hops field in M-Records.",
+          "Configuring `spanning-tree mst 1 port-priority 64` on the *downstream* switch instead of the *upstream* switch: just like 802.1D/RSTP, parallel-link ties break on the **upstream Sender's Port ID**."
+        ],
+        "key_takeaways": [
+          "Tune MST Root placement with `spanning-tree mst <instance-list> priority <0-61440>` (or `root primary/secondary`) aligned with HSRP/VRRP gateways.",
+          "MSTP defaults to 802.1t Long Path Costs (`1G = 20,000`, `10G = 2,000`); tune per-MSTI costs with `spanning-tree mst <id> cost <value>`.",
+          "Break parallel-link ties per MSTI by configuring `spanning-tree mst <id> port-priority <0-240>` (increments of 16) on the **upstream** switch.",
+          "CIST tracks both **External Path Cost** (inter-region to CIST Root) and **Internal Path Cost** (intra-region to Regional Root); boundary exit ports appear as **Master (`Mstr`)** in MST1+.",
+          "Increase `spanning-tree mst max-hops` above `20` if an MST Region diameter exceeds 20 switch hops."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "4.3-q01",
+          "source": "encor_v8_quiz",
+          "question": "Assuming that all switches in a network have the default bridge priority for each MST instance, what effect does the command `spanning-tree mst 10 root primary` have when entered on a single switch?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "sets the bridge priority on the switch to 24586 for MST instance 10",
+            "B": "sets the bridge priority on the switch to 24576 for MST instance 10",
+            "C": "sets the bridge priority on the switch to 28672 for MST instance 10",
+            "D": "sets the bridge priority on the switch to 24582 for MST instance 10"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Just like PVST+, the 'spanning-tree mst <instance> root primary' macro inspects the current root priority; when all switches hold the default priority (32768), it sets the configured bridge priority for MST instance 10 to 24576.",
+          "why_others_fail": {
+            "A": "24586 reflects the combined Extended System ID display (24576 + MST instance 10) shown in 'show spanning-tree mst', whereas the configurable bridge priority value set by the command is 24576.",
+            "C": "28672 is the fixed priority set by the 'root secondary' macro, not 'root primary'.",
+            "D": "24582 is neither a valid multiple of 4096 nor 24576 + 10."
+          }
+        },
+        {
+          "id": "4.3-q02",
+          "source": "encor_v8_dikta",
+          "question": "True or false: The MST topology can be tuned for root bridge placement, just like PVST+ and RSTP.",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "True",
+            "B": "False"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "True. Each MSTI supports independent tuning of Bridge Priority (root primary/secondary or priority <0-61440>), per-interface MST cost, and upstream port-priority just like PVST+ and Rapid PVST+.",
+          "why_others_fail": {
+            "B": "MSTIs are fully tunable per instance to achieve deterministic Root placement and multi-path load balancing."
+          }
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "Inside a single 10-switch MST Region, S1 is the CIST Regional Root connected to an external Rapid PVST+ Core switch R_EXT (the global CIST Root) across a 1 Gbps boundary trunk. What happens to the External Root Path Cost (ERPC) versus Internal Root Path Cost (IRPC) as IST BPDUs travel from S1 to access switch S5 three 10 Gbps hops away inside the region?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Both ERPC and IRPC increment by 2,000 at every hop inside the MST region.",
+            "B": "ERPC remains constant at 20,000 inside the region, while IRPC increments by 2,000 per 10 Gbps hop toward S1.",
+            "C": "IRPC remains 0 inside the region, while ERPC increments by 2,000 per hop.",
+            "D": "Both ERPC and IRPC remain 0 because MSTP uses hop count instead of path cost."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In MSTP, External Root Path Cost (ERPC) accumulates ONLY across region boundaries (20,000 for the 1G boundary link using default 802.1t long costs) and stays identical for every switch inside the region. Internal Root Path Cost (IRPC) accumulates per intra-region hop (2,000 per 10G link) toward the CIST Regional Root.",
+          "why_others_fail": {
+            "A": "Internal intra-region links never modify the External RPC—the entire MST region acts as a single virtual bridge at the CST level.",
+            "C": "This reverses ERPC and IRPC: ERPC tracks inter-region boundary cost and IRPC tracks intra-region cost.",
+            "D": "MSTP defaults to 32-bit 802.1t path costs (1G=20,000; 10G=2,000); max-hops is used solely for BPDU aging, not path selection."
+          },
+          "id": "4.3-q03"
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "By default, which STP path-cost calculation standard does MSTP (802.1s) use on Cisco IOS/IOS-XE switches, and what default path cost is assigned to a 10 Gbps trunk interface?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "802.1D short path cost; 10 Gbps = 2",
+            "B": "802.1t long (32-bit) path cost; 10 Gbps = 2,000",
+            "C": "802.1t long (32-bit) path cost; 10 Gbps = 20,000",
+            "D": "802.1D short path cost; 10 Gbps = 4"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Unlike PVST+/Rapid PVST+ (which default to 802.1D 16-bit short costs), MSTP uses IEEE 802.1t 32-bit long path costs by default, assigning 200,000 to 100 Mbps, 20,000 to 1 Gbps, and 2,000 to 10 Gbps.",
+          "why_others_fail": {
+            "A": "802.1D short cost (10G = 2) is the default for PVST+/Rapid PVST+, not MSTP.",
+            "C": "20,000 is the 802.1t long cost for a 1 Gbps interface, whereas 10 Gbps is 2,000.",
+            "D": "4 is the 802.1D short cost for a 1 Gbps interface."
+          },
+          "id": "4.3-q04"
+        },
+        {
+          "source": "encor_v1_2_generated",
+          "question": "Inside an MST Region spanning 24 switch hops across a large metro campus, switches at the far edge unexpectedly discard valid IST BPDUs from the Regional Root. Which MST parameter caused this, and what command resolves it?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Default MaxAge of 20 seconds; configure 'spanning-tree mst max-age 30'",
+            "B": "Default MST max-hops of 20; configure 'spanning-tree mst max-hops <higher_value>'",
+            "C": "Default Forward Delay of 15 seconds; configure 'spanning-tree mst forward-time 25'",
+            "D": "Default Revision 0 limit; increment 'revision 24' inside config-mst"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "Inside an MST Region, BPDU aging does not use 802.1D MessageAge/MaxAge—instead, each hop decrements the 'max-hops' counter (default 20) by 1. Once max-hops reaches 0, the BPDU is discarded. Increasing 'spanning-tree mst max-hops' (e.g., to 30 or 40) resolves regions deeper than 20 hops.",
+          "why_others_fail": {
+            "A": "MaxAge applies at the CST inter-region tier; intra-region BPDU expiration is governed by max-hops.",
+            "C": "Forward Delay controls port state transition timers during fallback to 802.1D, not hop-based BPDU expiration.",
+            "D": "The MST revision number is an administrative version tag for region matching, not a hop-count limit."
+          },
+          "id": "4.3-q05"
+        },
+        {
+          "id": "4.3-q06",
+          "source": "encor_v1_2_generated",
+          "question": "An engineer migrates a campus from Rapid PVST+ to MSTP (`spanning-tree mode mst`) and wants to make Switch D1 the Root Bridge for VLANs 10 and 20 (which are mapped to MSTI 1). Which command accomplishes this?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "`spanning-tree vlan 10,20 priority 4096`",
+            "B": "`spanning-tree mst 1 priority 4096`",
+            "C": "`spanning-tree mst 0 priority 4096`",
+            "D": "`spanning-tree mst 10,20 root primary`"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "In MST mode, Root Bridge priorities are configured per MST Instance (`spanning-tree mst <instance-id> priority <0-61440>`). Because VLANs 10 and 20 are mapped to MSTI 1, `spanning-tree mst 1 priority 4096` sets the Root priority for both VLANs.",
+          "why_others_fail": {
+            "A": "Per-VLAN `spanning-tree vlan` commands have no effect when the switch is operating in MST mode.",
+            "C": "MSTI 0 only governs unmapped VLANs and the IST/CIST, not VLANs explicitly mapped to MSTI 1.",
+            "D": "`spanning-tree mst 10,20` targets MSTIs 10 and 20, not VLANs 10 and 20."
+          }
+        },
+        {
+          "id": "4.3-q07",
+          "source": "encor_v1_2_generated",
+          "question": "In `show spanning-tree mst 1` on a boundary switch inside a non-root MST Region, what does the `Mstr` (Master) port role signify?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The port is the Root Port for MSTI 1 leading to the CIST Regional Root, which connects to the external CIST Root",
+            "B": "The port is blocked due to a PVST Simulation Inconsistency",
+            "C": "The port is an Edge port connected to an end host",
+            "D": "The port is the Designated Port on the global CIST Root Bridge"
+          },
+          "correct_options": [
+            "A"
+          ],
+          "why_correct": "The Master (`Mstr`) role appears in MST1+ on the CIST Regional Root's boundary port (or the path toward it) that connects the MST Region toward the global CIST Root, ensuring all MSTIs exit the region along the single loop-free CIST path.",
+          "why_others_fail": {
+            "B": "PVST Simulation Inconsistency places a port into `BKN*` (Broken/Root-Inconsistent), not `Mstr`.",
+            "C": "Edge ports appear as `Desg FWD P2p Edge`, not `Mstr`.",
+            "D": "Ports on the global CIST Root Bridge are `Desg FWD`, not `Mstr`."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "4.3-lab-1",
+          "title": "Tune Per-MSTI Root Bridges, Long Path Costs, Upstream Port Priority, and Max-Hops",
+          "difficulty": "Expert",
+          "scenario": "Inside a large 24-switch MST Region ('CORP_MST'), engineer deterministic load balancing across core switches S1 and S2: make S1 Root Primary for MST0 and MST1 (S2 backup), and S2 Root Primary for MST2 (S1 backup). Access switch S3 connects to S1 via two parallel 10G links (Gi0/1, Gi0/2); prefer Gi0/2 for MST1 using port-priority without changing cost, and raise MST max-hops to 30.",
+          "topology_mermaid": "flowchart TD\n  S1[\"S1 (MST0/1 Root: Prio 4096)\"] -->|\"Gi0/1 (Prio 128) & Gi0/2 (Prio 64)\"| S3[\"S3 (Access Switch)\"]\n  S2[\"S2 (MST2 Root: Prio 4096)\"] -->|\"Gi0/1\"| S3\n  S1 --- S2",
+          "task_requirements": [
+            "Set S1 priority 4096 for MST 0,1 and 8192 for MST 2; set S2 priority 4096 for MST 2 and 8192 for MST 0,1.",
+            "Tune upstream switch S1 Gi0/2 with 'spanning-tree mst 1 port-priority 64' so S3 elects Gi0/2 as Root Port for MST1.",
+            "Increase MST max-hops to 30 across the region so BPDUs survive the 24-hop depth.",
+            "Verify Internal Root Path Costs (32-bit 802.1t long costs), Regional Roots, and max-hops."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "spanning-tree mst 0-1 priority 4096",
+              "spanning-tree mst 2 priority 8192",
+              "spanning-tree mst 2 priority 4096",
+              "spanning-tree mst 0-1 priority 8192",
+              "spanning-tree mst max-hops 30",
+              "interface GigabitEthernet0/2",
+              "spanning-tree mst 1 port-priority 64"
+            ],
+            "required_syntax_elements": [
+              "spanning-tree mst 0-1 priority 4096",
+              "spanning-tree mst 2 priority 4096",
+              "spanning-tree mst 1 port-priority 64",
+              "spanning-tree mst max-hops 30"
+            ],
+            "verification_commands": [
+              "show spanning-tree mst 0",
+              "show spanning-tree mst 1",
+              "show spanning-tree mst 2",
+              "show spanning-tree mst interface GigabitEthernet0/2"
+            ],
+            "common_mistakes_to_penalize": [
+              "Setting 'port-priority' on downstream S3 instead of upstream S1.",
+              "Using 802.1D short costs (e.g., 4) instead of 802.1t 32-bit long costs (20,000 / 2,000) if tuning cost.",
+              "Forgetting to raise 'spanning-tree mst max-hops' above 24 on the switches."
+            ],
+            "grading_instructions": "Award full credit for per-MSTI explicit priorities (4096/8192), upstream port-priority on S1 Gi0/2, max-hops 30, and verification via 'show spanning-tree mst'."
+          }
+        }
+      ]
+    },
+    {
+      "id": "4.4",
+      "title": "Common MST Misconfigurations",
+      "page_range": {
+        "book": "89-92",
+        "pdf": "142-145"
+      },
+      "exam_domain": "3.1.c MST Troubleshooting",
+      "practical_applicable": true,
+      "topics_covered": [
+        "VLAN Assignment to the IST",
+        "Trunk Link Pruning vs. MSTI Consistency",
+        "MST Region Boundary Splits",
+        "MST Region as the Root Bridge vs. Not a Root Bridge for Any VLAN"
+      ],
+      "overview": {
+        "analogy": {
+          "title": "Deleting Freight Cars on a Shared Rail Line Without Changing the Track",
+          "story": "Suppose Passenger Train A (VLAN 10) and Cargo Train B (VLAN 20) share the exact same physical railway dispatcher (MST Instance 1), which has blocked the North Bridge and opened the South Bridge. If a station manager suddenly bans Cargo Train B from the South Bridge (`switchport trunk allowed vlan remove 20`), MST Instance 1 does **not** magically open the North Bridge for Cargo Train B—because the tracks are controlled per-instance, not per-train! Cargo Train B is simply trapped with nowhere to go (blackholed).\n\nLikewise, if a bridge border guard forgets that a neighboring city uses an older single-track system (PVST+), or places the global Regional Station Master outside the MST Zone without ensuring the border link wins, weird `PVST Simulation` blocks or suboptimal boundary bottlenecks will freeze traffic across the entire campus."
+        },
+        "what_it_is": "MSTP's decoupled architecture introduces failure modes that do not exist in Rapid PVST+. Because every VLAN in an MSTI shares a single forwarding/blocking state, manually pruning a subset of an MSTI's VLANs from an allowed trunk list can silently blackhole those VLANs. Additionally, leaving VLANs unintentionally in MST0 (IST), creating accidental MST Region boundary splits via mismatched revisions/digests, or violating PVST Simulation / CIST Root placement rules can cause unexpected port blocking and suboptimal traffic paths.",
+        "diagram_mermaid": "flowchart LR\n    S1[\"S1 (MST1 Root: VLANs 10, 20)\"] -->|\"Trunk A: MST1 Fwd, VLAN 20 Pruned!\"| S3[\"S3 (VLAN 20 Blackholed!)\"]\n    S2[\"S2 (MST1 Backup)\"] -.->|\"Trunk B: MST1 Blocked (Still carries VLAN 20)\"| S3",
+        "additional_diagrams_mermaid": [
+          "flowchart LR\n    S1[\"S1 (MST Region Boundary Port)\"] -->|\"Bound(PVST): Sends Replicated PVST+ BPDUs\"| S4[\"S4 (External PVST+ Root)\"]\n    S4 -.->|\"VLAN 10 Superior to VLAN 1 -> BKN* (PVST Sim Inconsistent)\"| S1"
+        ],
+        "deep_dive_markdown": "### 1. VLAN Assignment to the IST (MSTI 0)\n\nBy default, **all VLANs (`1–4094`)** belong to **MSTI 0 (IST)**. A frequent design error occurs when administrators map active data VLANs (e.g., `10, 20`) to `MST1` and `MST2`, but **leave another active VLAN (e.g., VLAN `99` Management or a newly added VLAN `30`) unmapped in `MST0`** without tuning `MST0`'s Root Bridge or path costs. Because `MST0` still defaults to priority `32768`, an arbitrary access switch can become the `MST0` Root Bridge—forcing VLAN 30/99 traffic through suboptimal access uplinks while `MST1`/`MST2` use the Distribution core. **Best Practice**: Always tune `MST0` Root Bridges explicitly and pre-map contiguous VLAN blocks to MSTIs.\n\n### 2. Trunk Link Pruning vs. MSTI Consistency (Traffic Blackholing)\n\nIn PVST+, each VLAN has its own STP instance, so pruning VLAN 10 from Trunk A simply forces VLAN 10 to forward over Trunk B. **In MSTP, pruning a subset of an MSTI's VLANs from a trunk does NOT stop that MSTI from forwarding!**\n- **Failure Scenario**: VLANs `10` and `20` are both mapped to `MST1`. `SW-ACC` has Trunk-1 (`Gi1/0/1`, **Root Forwarding for MST1**) and Trunk-2 (`Gi1/0/2`, **Alternate Blocking for MST1**).\n- If an administrator prunes VLAN `20` from Trunk-1 (`switchport trunk allowed vlan 10`), `MST1` **still keeps Trunk-1 Forwarding and Trunk-2 Blocking** (because `MST1` is a single instance for both VLANs 10 and 20!).\n- **Result**: VLAN `20` is **blackholed**—dropped by the allowed-VLAN list on Trunk-1 and blocked by `MST1` on Trunk-2!\n- **Rule**: **All VLANs mapped to the same MSTI MUST be allowed on the exact same set of trunk links** (or if a VLAN needs a different physical path, move it to a separate MSTI).\n\n### 3. MST Region Boundary Splits\n\nIf a single switch in a campus has a typo in `name`, a mismatched `revision` number, or a different VLAN-to-instance mapping (different MD5 digest), it forms its **own separate 1-switch MST Region**. Every trunk to that switch becomes a **`Bound(MST)`** region boundary, collapsing all traffic onto `MST0` (CST) across that boundary and breaking per-MSTI load balancing.\n\n### 4 & 5. MST Region as the Root Bridge vs. Not a Root Bridge for Any VLAN (PVST Simulation)\n\nWhen an MST Region connects to a **PVST+ / Rapid PVST+** domain (`Bound(PVST)`), the MST boundary switch runs **PVST Simulation** to translate between MST0 BPDUs and per-VLAN PVST+ BPDUs. Two strict rules govern PVST Simulation:\n- **Case A — MST Region IS the Root Bridge (for all VLANs)**: The MST boundary switch's ports toward the PVST+ domain must be **Designated Forwarding** for **all VLANs**. If the PVST+ domain sends a superior BPDU on *any* non-VLAN-1 VLAN (e.g., VLAN 20), the MST boundary switch cannot block just VLAN 20 on `Bound(PVST)`—it flags **`BKN* (PVST Sim. Inconsistent)`** and **blocks the entire trunk port for all VLANs**!\n- **Case B — MST Region is NOT the Root Bridge for Any VLAN**: The PVST+ domain must have a **strictly lower Root Bridge priority** for **every single VLAN** (including VLAN 1!) so the MST boundary port is a **Root Port** (or Alternate) for all VLANs. If PVST+ sends a superior BPDU on VLAN 10 while MST is superior on VLAN 1, the boundary port again enters **`BKN* (PVST Sim. Inconsistent)`**.\n\n### IOS-XE Diagnostic Output for MST Misconfigurations\n\n```text\nSW-DIST1# show spanning-tree mst 1\n##### MST1    vlans mapped:   10,20\nInterface        Role Sts Cost      Prio.Nbr Type\n---------------- ---- --- --------- -------- --------------------------------\nGi1/0/1          Desg FWD 20000     128.1    P2p\nGi1/0/24         Desg BKN*20000     128.24   P2p Bound(PVST) *PVST_Inc\n```\n\n**Diagnostic Notes**:\n- **`BKN* ... Bound(PVST) *PVST_Inc`**: Immediately identifies a **PVST Simulation Inconsistency** on `Gi1/0/24` because the MST Region and the adjacent PVST+ switch disagree on which side is Root across VLAN 1 vs. VLANs `2–4094`. Fix by ensuring either the MST Region's `MST0` priority is lower than *all* PVST+ VLAN priorities, or every PVST+ VLAN priority is lower than the MST Region's `MST0` priority.\n\n### Deep Dive: PVST Simulation Internals & Remediation Steps\n\nWhen an MST Region connects to a Cisco PVST+ or Rapid PVST+ domain across a `Bound(PVST)` trunk, the MST boundary switch must bridge two incompatible BPDU worlds:\n- **Outbound (MST -> PVST+)**: The MST boundary switch takes its single `MST0` (IST) BPDU and **replicates it as a separate PVST+ BPDU for every active VLAN** on the trunk (VLAN 1 to `01:80:C2:00:00:00`, and VLANs `2–4094` tagged to `01:00:0C:CC:CC:CD`), using `MST0`'s Root BID and External RPC.\n- **Inbound (PVST+ -> MST)**: The MST boundary switch inspects **every incoming per-VLAN PVST+ BPDU** and compares it against `MST0`:\n  - **Valid State 1 (MST Region is Root for ALL VLANs)**: Every incoming PVST+ BPDU (VLAN 1 and VLANs `2–4094`) is **inferior** to `MST0`. The boundary port remains `Desg FWD` for all VLANs.\n  - **Valid State 2 (PVST+ Domain is Root for ALL VLANs)**: The incoming PVST+ BPDU for VLAN 1 is **superior** to `MST0` (making the boundary port `Root` or `Altn` for `MST0`), AND every incoming PVST+ BPDU for VLANs `2–4094` is **equal to or superior to** the VLAN 1 BPDU.\n  - **Invalid State (`*PVST_Inc` / `BKN*`)**: If VLAN 1 is superior on one side while *any* other VLAN (e.g., VLAN 10 or 20) is superior on the opposite side, PVST Simulation cannot represent two different Root directions inside a single `MST0` boundary—so it immediately places the port into **`BKN* (PVST Sim. Inconsistent)`**, blocking **all VLANs** on that port to guarantee loop prevention!\n\n### Remediation Playbook for Common MST Misconfigurations\n\n1. **Fixing `BKN* (*PVST_Inc)`**: Either lower `spanning-tree mst 0 priority 4096` (so the MST Region beats *every* PVST+ VLAN priority) OR lower the PVST+ switches' priorities across *all* VLANs below the MST Region's `MST0` priority.\n2. **Fixing Trunk Pruning Blackholes**: Audit `show interfaces trunk` against `show spanning-tree mst <id>`; ensure every trunk carrying an MSTI allows **100% of the VLANs** mapped to that MSTI.\n3. **Fixing `Bound(MST)` Splits**: Run `show spanning-tree mst configuration digest` on both switches and align `name`, `revision`, and every `instance <id> vlan <range>` line.",
+        "exam_traps": [
+          "Pruning individual VLANs of an MSTI on only one redundant trunk: if VLANs 10 and 20 share `MST1` and VLAN 20 is removed from `MST1`'s Forwarding trunk, `MST1` keeps the backup trunk Blocked and **blackholes VLAN 20**.",
+          "Leaving newly created VLANs unmapped in `MST0` without tuning `MST0`: unmapped VLANs fall back to `MST0` (IST), which may have an unintended Root Bridge or suboptimal path.",
+          "Allowing a PVST+ switch to be Root for VLAN 10 while an MST Region is Root for VLAN 1 across a `Bound(PVST)` trunk: PVST Simulation requires the same side (MST Region OR PVST+ domain) to be Root for **all** VLANs, or the port enters `*PVST_Inc` (`BKN*`) and drops all traffic.",
+          "Assuming `show interfaces trunk` shows MSTI pruning issues: `show interfaces trunk` may show VLAN 20 allowed on Trunk-2, while `MST1` keeps Trunk-2 in `Altn BLK`—you must cross-check `show interfaces trunk` against `show spanning-tree mst <id>`.",
+          "Making a VLAN-to-instance edit on only one switch in a live MST Region: this immediately changes its MD5 Digest, creating a `Bound(MST)` split and transient reconvergence."
+        ],
+        "key_takeaways": [
+          "Always tune `MST0` (IST) Root Bridge priorities explicitly so unmapped VLANs do not elect an arbitrary access switch.",
+          "Never prune a subset of VLANs belonging to an MSTI on one trunk while keeping them on another—all VLANs in an MSTI must share identical trunk allowed-VLAN lists.",
+          "A mismatch in Name, Revision, or MD5 Digest splits a switch into its own MST Region (`Bound(MST)`), collapsing per-MSTI load balancing at that link.",
+          "At `Bound(PVST)` boundaries, **PVST Simulation** requires either the MST Region to be Root for **all** VLANs or the PVST+ domain to be Root for **all** VLANs; split ownership triggers `BKN* (*PVST_Inc)`.",
+          "Diagnose MST misconfigurations using `show spanning-tree mst <id>`, `show spanning-tree mst configuration digest`, and `show interfaces trunk`."
+        ]
+      },
+      "mcqs": [
+        {
+          "id": "4.4-q01",
+          "source": "encor_v8_quiz",
+          "question": "What are two misconfigurations within an MST region that might introduce port blocking unintentionally? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "trunk link pruning",
+            "B": "VLAN assignment to the IST",
+            "C": "too many VLANs assigned to an instance",
+            "D": "misconfigured region name across the MST region",
+            "E": "misconfigured revision number across the MST region"
+          },
+          "correct_options": [
+            "A",
+            "B"
+          ],
+          "why_correct": "Leaving active VLANs unintentionally in MST0 (IST) can align them with an unexpected Root/blocked topology, and pruning only a subset of an MSTI's VLANs from a forwarding trunk blackholes traffic because MSTP never unblocks an alternate path per single VLAN.",
+          "why_others_fail": {
+            "C": "An MSTI is specifically designed to scale by grouping hundreds or thousands of VLANs onto a single instance without causing blocking.",
+            "D": "Mismatched region names split switches into separate MST regions across a Bound(MST) boundary rather than causing an intra-region misconfiguration.",
+            "E": "Mismatched revision numbers similarly prevent two switches from joining the same MST region at all."
+          }
+        },
+        {
+          "id": "4.4-q02",
+          "source": "encor_v8_quiz",
+          "question": "What is a solution to mitigate the MST misconfiguration caused by improper trunk link pruning?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Allow the VLANs associated with the IST on all trunk links.",
+            "B": "Move the affected VLAN to an MSTI instance other than the IST.",
+            "C": "Ensure that the MST region name is consistent across MST regions.",
+            "D": "Ensure that only VLANs in the same MSTI for a trunk link are pruned."
+          },
+          "correct_options": [
+            "D"
+          ],
+          "why_correct": "Because all VLANs within a single MSTI share one forwarding/blocking topology, trunk pruning must be applied uniformly to ALL VLANs mapped to the same MSTI (so no individual VLAN loses its only forwarding uplink).",
+          "why_others_fail": {
+            "A": "Allowing IST (MST0) VLANs does not resolve pruning mismatches for VLANs mapped to user-defined MSTIs like MST1 or MST2.",
+            "B": "Simply moving one VLAN out of IST does not fix asymmetric pruning unless every VLAN in the target MSTI is allowed identically on the trunks.",
+            "C": "Region name consistency ensures switches belong to the same MST region, but does not prevent VLAN blackholing caused by asymmetric trunk pruning."
+          }
+        },
+        {
+          "id": "4.4-q03",
+          "source": "encor_v8_quiz",
+          "question": "Which two scenarios are examples of MST region boundaries? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "a port connected to a server",
+            "B": "a port connected to a trunk link",
+            "C": "a port connected to a workstation",
+            "D": "a port connected to another switch that runs RSTP",
+            "E": "a port connected to another switch in a different MST region"
+          },
+          "correct_options": [
+            "D",
+            "E"
+          ],
+          "why_correct": "An MST Region Boundary forms on any port connecting an MST switch to a switch in a different MST region (Bound(MST)) or to a switch running legacy 802.1D STP or 802.1w RSTP/Rapid PVST+ (Bound(PVST)/Bound(STP)).",
+          "why_others_fail": {
+            "A": "A port connected to a server is an access/edge endpoint, not an inter-switch MST region boundary.",
+            "B": "A trunk link between two switches inside the SAME MST region (identical name, revision, digest) is an intra-region P2p link, not a boundary.",
+            "C": "A workstation port is an end-device edge port with no STP/MST neighbor."
+          }
+        },
+        {
+          "id": "4.4-q04",
+          "source": "encor_v8_quiz",
+          "question": "What is a solution to mitigate the MST misconfiguration that contains improper VLAN assignment to the IST?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Move all active VLANs to the IST.",
+            "B": "Allow the VLANs associated with the IST on all trunk links.",
+            "C": "Ensure that the MST region name is consistent across MST regions.",
+            "D": "Ensure that only VLANs in the same MSTI for a trunk link are pruned."
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "When active VLANs reside in the IST (MST0), ensuring all IST-mapped VLANs are permitted across every trunk link (or moving those active VLANs to a dedicated MSTI) prevents blackholing and path mismatches.",
+          "why_others_fail": {
+            "A": "Moving all active VLANs into IST eliminates per-MSTI load balancing and increases the risk of conflicting with boundary/CIST paths.",
+            "C": "Region name consistency keeps switches inside one region, but does not fix missing VLANs on trunks or improper IST mappings.",
+            "D": "Pruning all VLANs of an MSTI together solves selective trunk-pruning blackholes, whereas IST misassignment requires allowing IST VLANs everywhere or mapping them to an explicit MSTI."
+          }
+        },
+        {
+          "id": "4.4-q05",
+          "source": "encor_v8_dikta",
+          "question": "MST regions can interact with PVST+/RSTP in which of the following ways? (Choose two.)",
+          "multi_select": true,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "The MST region is the root bridge for all VLANs.",
+            "B": "The MST region is the root bridge for some VLANs.",
+            "C": "The PVST+/RSTP topology is the root bridge for all VLANs.",
+            "D": "The PVST+/RSTP topology is the root bridge for some VLANs."
+          },
+          "correct_options": [
+            "A",
+            "C"
+          ],
+          "why_correct": "Under Cisco's PVST Simulation rules, an MST Region interacting with a PVST+/Rapid PVST+ domain must either serve as the Root Bridge for ALL VLANs (via MST0 CIST priority) OR allow the external PVST+/RSTP domain to be the Root Bridge for ALL VLANs.",
+          "why_others_fail": {
+            "B": "Split root ownership—where the MST region is Root for some VLANs and PVST+ is Root for others—violates PVST Simulation consistency and causes the boundary port to block (BKN*).",
+            "D": "If an external PVST+ switch advertises a superior BPDU on VLAN 10 while MST is Root for VLAN 1, the MST boundary port cannot reconcile both roles and triggers PVST Simulation Inconsistency blocking."
+          }
+        },
+        {
+          "id": "4.4-q06",
+          "source": "encor_v1_2_generated",
+          "question": "On an access switch running MSTP, VLANs 10 and 20 are mapped to MSTI 1. Uplink Gi1/0/1 is Root Forwarding for MSTI 1, and uplink Gi1/0/2 is Alternate Blocking for MSTI 1. An administrator executes `switchport trunk allowed vlan 10` on Gi1/0/1 while leaving VLANs 10 and 20 allowed on Gi1/0/2. What happens to VLAN 20 traffic?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "MSTI 1 automatically unblocks Gi1/0/2 for VLAN 20 only",
+            "B": "VLAN 20 traffic is blackholed because Gi1/0/1 prunes VLAN 20 while Gi1/0/2 remains Blocking for MSTI 1",
+            "C": "VLAN 20 automatically moves back to MSTI 0 and forwards over Gi1/0/2",
+            "D": "Gi1/0/1 enters `BKN* (*PVST_Inc)` state"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "MSTP calculates forwarding state per MSTI, not per VLAN. Because VLANs 10 and 20 share MSTI 1, Gi1/0/1 remains Forwarding for MSTI 1 (and drops VLAN 20 due to trunk pruning) while Gi1/0/2 remains Alternate Blocking for MSTI 1—blackholing VLAN 20.",
+          "why_others_fail": {
+            "A": "MSTP cannot unblock a single VLAN inside an MSTI independently of the other VLANs in that MSTI.",
+            "C": "Trunk allowed-VLAN pruning does not alter the MSTI-to-VLAN mapping table.",
+            "D": "`*PVST_Inc` occurs at `Bound(PVST)` region boundaries, not from intra-region trunk pruning."
+          }
+        },
+        {
+          "id": "4.4-q07",
+          "source": "encor_v1_2_generated",
+          "question": "An MST Region connects via `Gi1/0/24` to a legacy Rapid PVST+ switch. The MST Region is configured with `MST0` priority `4096`, while the Rapid PVST+ switch has priority `32768` for VLAN 1 and `0` for VLAN 10. What state does `Gi1/0/24` enter on the MST boundary switch?",
+          "multi_select": false,
+          "exhibit_image": null,
+          "code_block": null,
+          "options": {
+            "A": "Desg FWD for VLAN 1 and Root FWD for VLAN 10",
+            "B": "BKN* (PVST Simulation Inconsistent), blocking the entire port for all VLANs",
+            "C": "Altn BLK for MST0 only, while forwarding VLAN 10",
+            "D": "Root FWD for all VLANs"
+          },
+          "correct_options": [
+            "B"
+          ],
+          "why_correct": "PVST Simulation requires the MST Region to be either the Root Bridge for ALL VLANs or NOT the Root Bridge for ANY VLAN. Because the MST Region is superior for VLAN 1 (4096 < 32768) but inferior for VLAN 10 (4096 > 0), the boundary port enters `BKN* (*PVST_Inc)` and blocks all VLANs.",
+          "why_others_fail": {
+            "A": "An MST boundary port cannot simultaneously act as Designated for VLAN 1 and Root for VLAN 10.",
+            "C": "MSTP blocks the entire port across all instances when PVST Simulation Inconsistency is detected.",
+            "D": "It cannot be Root FWD for all VLANs because it is superior for VLAN 1."
+          }
+        }
+      ],
+      "practical": [
+        {
+          "id": "4.4-lab-1",
+          "title": "Remediate MST Trunk Pruning Blackholes and PVST Simulation Inconsistency",
+          "difficulty": "Expert",
+          "scenario": "An MST Region (S1, S2, S3) maps VLANs 10 and 20 to MST1. S3's primary trunk Gi0/1 toward S1 is Forwarding for MST1 while Gi0/2 toward S2 is Blocked. An admin removed VLAN 20 from Gi0/1's allowed list, completely blackholing VLAN 20. Simultaneously, S1's boundary trunk Gi0/24 connecting to an external Rapid PVST+ switch S4 entered 'BKN* (PVST Sim Inconsistent)' because S4 has priority 4096 for VLAN 10 while S1 (MST0) has priority 8192.",
+          "topology_mermaid": "flowchart LR\n  S3[\"S3 (Access)\"] -->|\"Gi0/1 MST1 Fwd (VLAN 20 Pruned!)\"| S1[\"S1 (MST0 Prio 8192)\"]\n  S3 -.->|\"Gi0/2 MST1 Blk\"| S2[\"S2 (MST1 Backup)\"]\n  S1 -.->|\"Gi0/24 Bound(PVST) BKN*\"| S4[\"S4 (PVST+ VLAN 10 Prio 4096)\"]",
+          "task_requirements": [
+            "Fix the VLAN 20 blackhole on S3 Gi0/1 (and S1) by allowing all MST1 VLANs (10 and 20) consistently across all MST1 trunks (or isolating VLAN 20 into MST2).",
+            "Resolve the PVST Simulation Inconsistency on S1 Gi0/24 by making the MST Region Root for ALL VLANs (setting S1 'spanning-tree mst 0 priority 0' or lowering MST0 below S4's 4096).",
+            "Verify 'BKN*' clears on S1 Gi0/24 and VLAN 20 traffic forwards cleanly across Gi0/1."
+          ],
+          "evaluation_rubric": {
+            "expected_commands": [
+              "interface GigabitEthernet0/1",
+              "switchport trunk allowed vlan add 20",
+              "spanning-tree mst 0 priority 0"
+            ],
+            "required_syntax_elements": [
+              "switchport trunk allowed vlan add 20",
+              "spanning-tree mst 0 priority 0"
+            ],
+            "verification_commands": [
+              "show interfaces trunk",
+              "show spanning-tree mst 1",
+              "show spanning-tree mst 0",
+              "show spanning-tree inconsistentports"
+            ],
+            "common_mistakes_to_penalize": [
+              "Expecting MST1 to unblock S3 Gi0/2 for VLAN 20 alone while keeping VLAN 10 on Gi0/1.",
+              "Using 'switchport trunk allowed vlan 20' instead of 'add 20', wiping out VLAN 10.",
+              "Making MST0 Root for VLAN 1 only while leaving S4 Root for VLAN 10 (split-root ownership causes PVST Sim Inconsistency)."
+            ],
+            "grading_instructions": "Full credit requires both restoring MSTI trunk-pruning consistency ('allowed vlan add 20', or moving VLAN 20 to MST2) and resolving PVST Simulation Inconsistency so MST0 is cleanly Root for ALL VLANs (or external PVST+ is cleanly Root for ALL VLANs with VLAN 1 superior/equal)."
+          }
+        }
+      ]
+    }
+  ]
+}
