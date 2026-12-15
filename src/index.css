@@ -1,0 +1,215 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import 'katex/dist/katex.min.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Strict 3-color palette: Black/Neutrals + Dark Blue (accent) + Orange (highlight) */
+:root {
+  --canvas: #ffffff;
+  --surface: #fafafa;
+  --code: #f8fafc;
+  --line: #e5e7eb;
+  --ink: #0a0c10;
+  --prose: #374151;
+  --muted: #6b7280;
+  --accent: #1d4ed8;
+  --accent-tint: #eff6ff;
+  --highlight: #ea580c;
+  --highlight-tint: rgba(234, 88, 12, 0.1);
+  --ok: #1d4ed8;
+  --ok-tint: rgba(29, 78, 216, 0.08);
+  --bad: #ea580c;
+  --bad-tint: rgba(234, 88, 12, 0.1);
+  --syn-prompt: #6b7280;
+  --syn-kw: #1d4ed8;
+  --syn-ip: #ea580c;
+  --syn-comment: #9ca3af;
+}
+
+.dark {
+  --canvas: #0a0c10;
+  --surface: #11141b;
+  --code: #141821;
+  --line: #222733;
+  --ink: #f3f4f6;
+  --prose: #a1a8b6;
+  --muted: #6b7280;
+  --accent: #3b82f6;
+  --accent-tint: rgba(59, 130, 246, 0.14);
+  --highlight: #f97316;
+  --highlight-tint: rgba(249, 115, 22, 0.14);
+  --ok: #3b82f6;
+  --ok-tint: rgba(59, 130, 246, 0.14);
+  --bad: #f97316;
+  --bad-tint: rgba(249, 115, 22, 0.14);
+  --syn-prompt: #6b7280;
+  --syn-kw: #3b82f6;
+  --syn-ip: #f97316;
+  --syn-comment: #4b5563;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    border-color: var(--line);
+  }
+}
+
+.editorial-prose {
+  font-size: 15.5px;
+  line-height: 1.7;
+  color: var(--prose);
+}
+
+.editorial-prose h2 {
+  font-size: 19px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+}
+
+.editorial-prose h3 {
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.editorial-prose h4 {
+  font-size: 14.5px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 1.25rem;
+  margin-bottom: 0.4rem;
+}
+
+.editorial-prose p {
+  margin-bottom: 1rem;
+}
+
+.editorial-prose ul,
+.editorial-prose ol {
+  margin-bottom: 1rem;
+  padding-left: 1.35rem;
+}
+
+.editorial-prose ul {
+  list-style-type: disc;
+}
+
+.editorial-prose ol {
+  list-style-type: decimal;
+}
+
+.editorial-prose li {
+  margin-bottom: 0.35rem;
+}
+
+.editorial-prose ul.contains-task-list {
+  list-style-type: none;
+  padding-left: 0.25rem;
+}
+
+.editorial-prose li.task-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 0.45rem;
+}
+
+.editorial-prose li.task-list-item input[type='checkbox'] {
+  margin-top: 0.38rem;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.editorial-prose li > strong,
+.editorial-prose strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.editorial-prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.75rem 0;
+}
+
+.editorial-prose :not(pre) > code,
+.inline-md code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--code);
+  color: var(--highlight);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+}
+
+.inline-md strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.editorial-prose blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+  background: transparent;
+  margin: 1.25rem 0;
+  color: var(--prose);
+}
+
+.editorial-prose blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.editorial-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.25rem 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.editorial-prose th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 0.6rem 0.75rem 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.editorial-prose td {
+  padding: 0.6rem 0.75rem 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0;
+}
