@@ -53,6 +53,15 @@
           "**Cisco Secure Firewall (NGFW)** and **Secure IPS (NGIPS)** are centrally managed by **FMC**.",
           "**Cisco Secure Network Analytics (Stealthwatch)** and **Secure Cloud Analytics** use **Flexible NetFlow** and cloud flow logs to detect lateral movement and encrypted threats.",
           "**Cisco ISE** acts as the identity brain—authenticating endpoints and sharing context/quarantine actions via **pxGrid**."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch25_25_1_cisco_threat_defense_portfolio.png",
+            "title": "Cisco Enterprise Threat Defense Architecture",
+            "caption": "Defense-in-depth integration across NGFW/FTD, ISE, Umbrella DNS security, and Stealthwatch/Secure Network Analytics.",
+            "source_url": "https://umbrella.cisco.com/solutions/enterprise-cloud-security",
+            "source_name": "Cisco Umbrella"
+          }
         ]
       },
       "mcqs": [
@@ -825,6 +834,15 @@
           "**Propagation** carries SGTs via **Inline Tagging (CMD `0x8909`)**, **VXLAN-GPO** (SD-Access), or **SXP (TCP 64999)** across legacy hops.",
           "**Egress Enforcement** applies SGACLs at the egress switch based on `(Source SGT, Destination SGT)` downloaded from ISE.",
           "Verify bindings and policies with `show cts role-based sgt-map all` and `show cts role-based permissions`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch25_25_3_cisco_trustsec_sgt_sgacl.jpg",
+            "title": "Cisco TrustSec SGT & SGACL Enforcement",
+            "caption": "Security Group Tag (SGT) classification, SXP/inline propagation, and SGACL policy enforcement.",
+            "source_url": "https://ipcisco.com/lesson/cisco-trustsec/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -1086,6 +1104,15 @@
           "**Downlink MACsec** secures Switch-to-Endpoint links using **EAPoL-MKA** during 802.1X authentication (e.g., Cisco Secure Client NAM).",
           "**Uplink MACsec** secures Switch-to-Switch links using **MKA with a Pre-Shared Key (`key chain ... macsec`)** or EAP-TLS.",
           "Verify active encryption and key-server status with `show macsec interface <intf>` and `show mka sessions`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch25_25_4_macsec_8021ae_frame.jpg",
+            "title": "IEEE 802.1AE MACsec Frame Encryption",
+            "caption": "MACsec Ethernet frame format showing 16-byte SecTAG, encrypted payload, and 16-byte Integrity Check Value (ICV).",
+            "source_url": "https://aws.amazon.com/blogs/networking-and-content-delivery/adding-macsec-security-to-aws-direct-connect-connections/",
+            "source_name": "AWS"
+          }
         ]
       },
       "mcqs": [

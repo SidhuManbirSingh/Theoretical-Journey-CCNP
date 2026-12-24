@@ -344,6 +344,15 @@
           "Phase 3 shortcuts are triggered on demand by data traffic: Hub sends NHRP Traffic Indication -> Spoke sends NHRP Resolution Request -> Spoke installs `H` (NHRP) route / CEF NHO.",
           "Verify Phase 3 shortcuts with `show ip route nhrp` (look for `H` routes) and `show dmvpn` (look for `D` dynamic spoke-to-spoke peers).",
           "Always configure `no ip redirects` on the Hub's `Tunnel0` in Phase 2/3 so IOS does not send ICMP Redirects instead of NHRP Traffic Indications."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b3_2_dmvpn_nhrp_phase2_phase3.jpg",
+            "title": "DMVPN Phase 2 vs Phase 3 NHRP Redirect & Shortcut",
+            "caption": "How DMVPN Phase 3 uses NHRP Traffic Indication (Redirect) and Shortcut-Reply for direct spoke-to-spoke tunnels.",
+            "source_url": "https://ine.com/blog/2008-08-02-dmvpn-explained",
+            "source_name": "INE"
+          }
         ]
       },
       "mcqs": [
@@ -635,6 +644,15 @@
           "Always tune `ip mtu 1400` and `ip tcp adjust-mss 1360` on `Tunnel0` to account for GRE + IPsec encapsulation overhead.",
           "Prevent `%TUN-5-RECURDOWN` recursive routing by never advertising underlay NBMA IPs into the overlay routing protocol (or by using a Front-Door VRF).",
           "In `show dmvpn`, `State: IKE` indicates an IKE/IPsec failure blocking the tunnel before NHRP registration can complete."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b3_3_dmvpn_ipsec_routing_split_horizon.png",
+            "title": "DMVPN over IPsec & Routing Split-Horizon",
+            "caption": "Configuring EIGRP/OSPF/BGP over mGRE DMVPN tunnels with IPsec transport/tunnel protection and split-horizon tuning.",
+            "source_url": "https://blog.ipspace.net/2010/10/eigrp-summarization-in-dmvpn-phase-2/",
+            "source_name": "ipSpace.net"
+          }
         ]
       },
       "mcqs": [

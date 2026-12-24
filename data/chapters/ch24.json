@@ -293,6 +293,15 @@
           "Syslog defines **8 severity levels (0–7)** from `0` (Emergencies) to `7` (Debugging); configuring level *N* includes all levels `0` through *N*.",
           "Always configure `service timestamps log datetime msec`, `logging source-interface Loopback0`, and `logging buffered` for reliable troubleshooting.",
           "SNMP excels at structured interface/CPU counters and state polling, while syslog captures human-readable event timelines."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch24_24_2_snmp_v3_syslog_severity.png",
+            "title": "SNMPv3 Architecture & Syslog Severity Levels",
+            "caption": "SNMPv3 manager-agent polling/traps with authPriv security alongside Syslog 0–7 severity hierarchy.",
+            "source_url": "https://ipcisco.com/lesson/syslog-server/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -520,6 +529,15 @@
           "`match` statements define unique flow **key fields**, while `collect` statements gather **non-key** counters and metadata.",
           "Set `cache timeout active 60` so long-lived flows are exported every minute for timely anomaly detection and Stealthwatch/Catalyst Center analytics.",
           "Verify local flow caching with `show flow monitor <name> cache` and export statistics with `show flow exporter <name> statistics`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch24_24_3_flexible_netflow_architecture.jpg",
+            "title": "Flexible NetFlow Flow Record, Monitor & Exporter",
+            "caption": "How Flexible NetFlow binds a Flow Record and Flow Exporter to a Flow Monitor on an interface toward a collector.",
+            "source_url": "https://ipcisco.com/lesson/flexible-netflow/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -823,6 +841,15 @@
           "**RSPAN** uses a dedicated **`remote-span` VLAN** (with MAC learning disabled) to carry mirrored traffic across Layer 2 trunks.",
           "**ERSPAN** encapsulates mirrored traffic in **GRE (IP Protocol 47)** using a matching `erspan-id` to traverse Layer 3 networks.",
           "Verify all SPAN/RSPAN/ERSPAN sessions with `show monitor session <id>`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch24_24_4_span_rspan_erspan_session.jpg",
+            "title": "Local SPAN vs RSPAN vs ERSPAN Session Flow",
+            "caption": "Packet mirroring paths across local switch ports (SPAN), dedicated L2 RSPAN VLANs, and L3 GRE-encapsulated ERSPAN.",
+            "source_url": "https://www.networkstraining.com/how-to-configure-cisco-span-rspan-erspan/",
+            "source_name": "Networks Training"
+          }
         ]
       },
       "mcqs": [
@@ -1100,6 +1127,15 @@
           "An IP SLA probe will not run until **`ip sla schedule <id> life forever start-time now`** is configured.",
           "Combining IP SLA with **`track <n> ip sla <id> reachability|state`** automates HSRP priority decrements and static route failover.",
           "Verify probe results with `show ip sla statistics` and `show track`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch24_24_5_ip_sla_object_tracking.webp",
+            "title": "Cisco IP SLA & Enhanced Object Tracking (EOT)",
+            "caption": "Active IP SLA ICMP/UDP probes feeding Enhanced Object Tracking to trigger HSRP/static route failover.",
+            "source_url": "https://howtorouteswitch.com/dual-isp-redundancy-ip-sla-boolean-object-tracking-longest-match-routing/",
+            "source_name": "HOWtoRouteSwitch"
+          }
         ]
       },
       "mcqs": [
@@ -1372,6 +1408,15 @@
           "**Path Trace** maps end-to-end L2/L3 paths and highlights inline ACL drops, QoS markings, and interface errors.",
           "Under **ENCOR v1.2**, **AI Network Analytics** uses dynamic ML baselines, **Peer Insights**, **AI Endpoint Analytics**, **AI-Driven RRM**, and **Guided Remediation**.",
           "**Dedicated Wireless Sensors** and **Intelligent Capture** automate proactive synthetic testing and anomaly-triggered packet captures."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch24_24_6_dna_center_telemetry_assurance.png",
+            "title": "Cisco DNA Center Assurance & Streaming Telemetry",
+            "caption": "Closed-loop Catalyst Center Assurance ingesting gRPC/NETCONF model-driven telemetry and client health metrics.",
+            "source_url": "https://www.dclessons.com/dna-assurance-architecture",
+            "source_name": "DCLessons"
+          }
         ]
       },
       "mcqs": [

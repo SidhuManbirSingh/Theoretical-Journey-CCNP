@@ -53,6 +53,15 @@
           "EEM CLI Event Detector (`event cli pattern ... sync yes`) can intercept and block dangerous commands like `reload` by setting `_exit_status \"0\"`.",
           "EEM Tcl scripts handle advanced logic (loops, parsing, HTTP/email) and are stored on `flash:` and registered with `event manager directory user policy` + `event manager policy`.",
           "Verify EEM policies and executions with `show event manager policy registered` and `show event manager history events`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch29_29_1_cisco_eem_event_action.jpg",
+            "title": "Cisco Embedded Event Manager (EEM) Architecture",
+            "caption": "How EEM Event Detectors (syslog, IP SLA, track, CLI) trigger automated IOS-XE applet or Tcl policy actions.",
+            "source_url": "https://www.ciscopress.com/articles/article.asp?p=3100057&seqNum=4",
+            "source_name": "Cisco Press"
+          }
         ]
       },
       "mcqs": [
@@ -645,6 +654,15 @@
           "Network devices use `ansible_connection: network_cli`, `netconf`, or `httpapi` so modules execute on the Control Node rather than on the switch.",
           "Puppet Bolt runs ad-hoc commands, Tasks, and Plans agentlessly over SSH/WinRM without a Puppet Master.",
           "SaltStack SSH (`salt-ssh`) executes Salt states agentlessly over SSH using a `roster` file instead of ZeroMQ and Minions."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch29_29_3_ansible_playbook_inventory.jpg",
+            "title": "Ansible Agentless Playbook & Inventory Architecture",
+            "caption": "Ansible control node executing YAML playbooks and modules over SSH/NETCONF against managed network inventory.",
+            "source_url": "https://www.pynetlabs.com/ansible-architecture/",
+            "source_name": "PyNet Labs"
+          }
         ]
       },
       "mcqs": [

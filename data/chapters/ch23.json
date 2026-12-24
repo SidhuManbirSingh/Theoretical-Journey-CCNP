@@ -393,6 +393,15 @@
           "**Provision** uses PnP/LAN Automation to build the IS-IS underlay and deploys Fabric Edge, Control Plane, Border, and WLC roles.",
           "**Assurance (with v1.2 AI Analytics)** uses dynamic ML baselines, AI Endpoint Analytics, AI-Driven RRM, and Guided Remediation to resolve issues proactively.",
           "**Fabric Border Nodes** interoperate with traditional campuses via **VRF-Lite + eBGP** handoffs and **SXP/inline tagging** for TrustSec."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch23_23_2_catalyst_center_dna_workflow.png",
+            "title": "Cisco Catalyst Center (DNA Center) Architecture",
+            "caption": "Catalyst Center (DNA Center) controller workflows: Design, Policy, Provision, and Assurance across campus fabric.",
+            "source_url": "https://blogs.cisco.com/networking/open-programmable-architecture-delivering-value-beyond-connectivity",
+            "source_name": "Cisco Blogs"
+          }
         ]
       },
       "mcqs": [
@@ -572,6 +581,15 @@
           "**vManage** provides centralized template/policy management, REST APIs, and **vAnalytics** integration.",
           "**vSmart** runs **OMP** over DTLS/TLS to distribute **OMP routes**, **TLOCs** `(System-IP, Color, Encap)`, **Service routes**, and **IPsec keys**.",
           "**WAN Edges (cEdge)** separate **VPN 0** (Transport), **VPN 512** (Management), and **VPN 1–511** (Service VRFs), running **BFD** inside IPsec tunnels to measure SLA health."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch23_23_3_sdwan_planes_vmanage_vsmart.jpg",
+            "title": "Cisco Catalyst SD-WAN Planes (vManage, vSmart, vBond, vEdge)",
+            "caption": "Separation of Orchestration (vBond), Management (vManage), Control (vSmart), and Data (WAN Edge) planes in SD-WAN.",
+            "source_url": "https://ipcisco.com/cisco-sd-wan-components/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -772,6 +790,15 @@
           "**Cloud OnRamp for SaaS** probes SaaS endpoints via HTTP/HTTPS to compute **vQoE** scores and select the best Direct Internet Access path.",
           "**Cloud OnRamp for IaaS** automates virtual WAN Edge deployment in AWS, Azure, and GCP to extend SD-WAN segmentation and AAR into public clouds.",
           "SD-WAN replaces manual per-site BGP/IKE configuration with centralized ZTP, automated IPsec keying, and transport-agnostic overlays."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch23_23_4_sdwan_omp_aar_cloud_onramp.png",
+            "title": "Cisco SD-WAN OMP & Application-Aware Routing",
+            "caption": "Overlay Management Protocol (OMP) TLOC/service routes and Application-Aware Routing (AAR) SLA path steering.",
+            "source_url": "https://www.networkacademy.io/ccie-enterprise/sdwan/application-aware-routing-app-route-policy",
+            "source_name": "NetworkAcademy.IO"
+          }
         ]
       },
       "mcqs": [

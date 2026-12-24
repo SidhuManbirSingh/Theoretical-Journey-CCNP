@@ -396,6 +396,15 @@
           "**NSF with Graceful Restart (GR)** freezes the hardware FIB during RP switchover while relying on **GR-aware neighbors** to hold routes during control-plane resync.",
           "**Non-Stop Routing (NSR)** mirrors full routing and TCP state to the Standby RP, making RP failover **invisible to neighbors** at the cost of higher local CPU/memory.",
           "Combining SSO/NSF with NSR and GR lets enterprises use NSR for critical internal peers and GR where neighbor helper mode is preferred."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch22_22_2_ha_sso_nsf_stackwise.jpg",
+            "title": "High Availability: StackWise, SSO & NSF",
+            "caption": "Switch virtual stacking (StackWise), Stateful Switchover (SSO), and Nonstop Forwarding (NSF) with Graceful Restart.",
+            "source_url": "https://ipcisco.com/lesson/cisco-stateful-switchover-sso/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -579,6 +588,15 @@
           "**Layer 3 Routed Access** replaces STP on uplinks with ECMP IP routing and BFD for sub-second convergence and 100% uplink utilization, confining VLANs to local switches.",
           "**Simplified Campus** uses StackWise Virtual/VSS + MEC to eliminate STP loops and FHRP overhead while keeping L2 VLAN flexibility.",
           "**SD-Access** delivers both a loop-free L3 ECMP underlay and seamless L2 mobility + SGT micro-segmentation via a LISP/VXLAN-GPO overlay."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch22_22_3_enterprise_campus_wan_design.webp",
+            "title": "Enterprise Campus Collapsed Core & WAN Design",
+            "caption": "Enterprise Campus two-tier collapsed core versus three-tier design with WAN edge and internet DMZ modules.",
+            "source_url": "https://study-ccna.com/collapsed-core-and-three-tier-architectures/",
+            "source_name": "Study CCNA"
+          }
         ]
       },
       "mcqs": [

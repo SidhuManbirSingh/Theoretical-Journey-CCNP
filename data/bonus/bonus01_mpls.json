@@ -250,6 +250,15 @@
           "Default Cisco IOS LDP uses Downstream Unsolicited distribution, Liberal Label Retention, and Independent Control.",
           "Labels are locally significant, stored for all peers in the LIB, and narrowed to the CEF-best outgoing label in the LFIB.",
           "Always pin the LDP Router ID to a `/32` loopback advertised in the IGP (`mpls ldp router-id Loopback0 force`) for deterministic TCP 646 peering."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b1_2_mpls_ldp_lib_lfib_operations.jpg",
+            "title": "MPLS LDP, LIB/LFIB & Push/Swap/Pop Operations",
+            "caption": "How LDP populates LIB and LFIB so LERs push/pop labels and core LSRs swap labels at wire speed.",
+            "source_url": "https://ipcisco.com/lesson/mpls-label-switching/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -530,6 +539,15 @@
           "Configuring `no mpls ip propagate-ttl` on all PE routers sets the MPLS TTL to 255 at Ingress Push, hiding core P-router hops from customer `traceroute`.",
           "Always verify end-to-end MPLS MTU (`mpls mtu 1512+`) and intermediate Layer 2 switch baby-giant/jumbo frame support to prevent silent DF-bit black-holing.",
           "When an LSR pops a label whose TTL has reached 0 (or is <= 1 on egress), IOS drops the packet as a TTL loop safeguard."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b1_3_mpls_php_penultimate_hop_popping.jpg",
+            "title": "MPLS Penultimate Hop Popping (PHP) & Implicit Null",
+            "caption": "How Implicit Null (Label 3) instructs the penultimate LSR to pop the outer MPLS label before egress LER lookup.",
+            "source_url": "https://ipcisco.com/lesson/mpls-label-switching/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

@@ -56,6 +56,15 @@
           "Link-State (OSPF/IS-IS) builds a complete area topological map (LSDB) and runs Dijkstra's SPF independently on every router.",
           "Path Vector (BGP) runs over TCP port 179, uses `AS_PATH` for inter-AS loop prevention, and selects paths via rich policy attributes.",
           "Use `show ip protocols` to inspect active routing processes, K-values/metrics, maximum-paths, Router IDs, and Administrative Distances."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch06_6_1_routing_protocols_comparison.jpg",
+            "title": "Distance Vector vs Link-State vs Path Vector",
+            "caption": "Comparison of Distance Vector, Enhanced Distance Vector (DUAL), Link-State (SPF), and Path Vector (BGP) algorithms.",
+            "source_url": "https://ipcisco.com/lesson/link-state-vs-distance-vector-protocols/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -320,6 +329,15 @@
           "ECMP (`maximum-paths`) installs multiple equal-metric routes from the same protocol into the RIB and CEF FIB for per-flow load sharing.",
           "Only EIGRP supports unequal-cost load balancing (`variance`), and every candidate path must pass the Feasibility Condition (`RD < FD`) and `metric <= variance * FD`.",
           "Use `show ip route <prefix> <mask>` to verify AD, metric, and `traffic share count`, and `show ip cef <prefix>` to confirm FIB programming."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch06_6_2_longest_prefix_ad_metric.jpg",
+            "title": "Longest Prefix Match, Administrative Distance & Metric",
+            "caption": "Router RIB path selection order: Longest Prefix Match first, then lowest Administrative Distance, then lowest Metric.",
+            "source_url": "https://ipcisco.com/lesson/how-does-a-router-determine-the-best-path/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -507,6 +525,15 @@
           "Combine static routes with IP SLA (`track`) to detect upstream next-hop failures even when the local Ethernet port remains physically up.",
           "Use `Null0` static routes to discard traffic to unallocated portions of summarized address blocks and implement RTBH filtering.",
           "IPv6 static routes pointing to link-local (`fe80::`) next-hops must always specify the outgoing interface."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch06_6_3_floating_static_recursive.jpg",
+            "title": "Floating Static Route & Recursive vs Fully Specified",
+            "caption": "How a higher-AD floating static route acts as backup and how recursive vs directly connected static routes resolve.",
+            "source_url": "https://ipcisco.com/lesson/ipv4-floating-static-routes/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -757,6 +784,15 @@
           "Apply `ip policy route-map <name>` on the ingress interface for transit traffic and `ip local policy route-map <name>` globally for router-originated traffic.",
           "Distinguish `set ip next-hop` (checked before RIB) from `set ip default next-hop` (checked only when no specific RIB route exists).",
           "Verify PBR bindings and hit counters with `show ip policy` and `show route-map <name>`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch06_6_4_policy_based_routing.jpg",
+            "title": "Policy-Based Routing (PBR) Packet Flow",
+            "caption": "How PBR intercepts ingress traffic via route-map match/set before standard destination-based RIB forwarding.",
+            "source_url": "https://ipcisco.com/lesson/policy-based-routing-pbr/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

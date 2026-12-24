@@ -468,6 +468,15 @@
           "OVS-DPDK uses user-space Poll Mode Drivers and zero-copy memory to accelerate packet forwarding while preserving full vSwitch/OpenFlow/overlay functionality.",
           "PCI Passthrough dedicates an entire physical NIC to a single VNF for maximum performance, sacrificing NIC sharing and live migration.",
           "SR-IOV partitions one physical NIC (PF) into multiple hardware Virtual Functions (VFs) assigned directly to VMs—combining near-bare-metal speed with multi-VNF NIC sharing."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch27_27_2_nfv_vnf_vswitch_architecture.png",
+            "title": "NFV, VNF & Virtual Switch Architecture",
+            "caption": "ETSI NFV architecture showing NFVI hardware/hypervisor layer, Virtual Network Functions (VNFs), and MANO orchestration.",
+            "source_url": "https://nfvwiki.etsi.org/index.php?title=NFV_FAQ",
+            "source_name": "ETSI NFV"
+          }
         ]
       },
       "mcqs": [
@@ -722,6 +731,15 @@
           "Cisco NFVIS is a hardened Linux/KVM Type 1 hypervisor with built-in VIM, OVS, SR-IOV, and internal VNF service chaining.",
           "Catalyst Center automates Day-0 branch deployment via PnP/ZTP—pushing VNF images, service chains, and bootstrap configs without on-site IT staff.",
           "Verify NFVIS VNF deployments and virtual networks using `show vm_life_cycle deployments` and `show system networks`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch27_27_3_cisco_enfv_nfvis_architecture.png",
+            "title": "Cisco Enterprise NFV (ENFV / NFVIS)",
+            "caption": "Cisco ENFV branch virtualization running virtualized router (ISRv), firewall (ASAv), and WAN optimization on NFVIS.",
+            "source_url": "https://study-ccnp.com/cisco-nfv-enterprise-network-functions-virtualization/",
+            "source_name": "Study CCNP"
+          }
         ]
       },
       "mcqs": [

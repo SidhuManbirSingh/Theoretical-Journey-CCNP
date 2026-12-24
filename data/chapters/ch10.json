@@ -295,6 +295,15 @@
           "Loopback interfaces are advertised as `/128` host routes by default unless `ospfv3 network point-to-point` is applied.",
           "ABRs summarize Inter-Area IPv6 prefixes with `area <source-area> range <prefix/len>` and ASBRs summarize External prefixes with `summary-prefix <prefix/len>`.",
           "Use `show ospfv3 neighbor`, `show ospfv3 database`, and `show ipv6 route ospf` (`OI` = Inter-Area) to verify OSPFv3."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch10_10_2_ospfv3_config_topology.jpg",
+            "title": "OSPFv3 IPv6 Interface Configuration & Link-Local Adjacency",
+            "caption": "OSPFv3 neighbor adjacency over IPv6 link-local addresses (FE80::) and FF02::5 / FF02::6 multicast.",
+            "source_url": "https://ipcisco.com/lesson/ospfv3-configuration-example-on-cisco-ios-ccnp/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -617,6 +626,15 @@
           "IPv4 AF uses Instance ID `64` (`64–95`) while IPv6 AF uses Instance ID `0` (`0–31`), keeping their LSDBs and neighbor tables completely independent.",
           "Interface Area bindings use `ospfv3 <pid> ipv4 area <id>` and `ospfv3 <pid> ipv6 area <id>`.",
           "Despite IPv6 Link-Local control-plane transport, `show ip route ospf` installs standard IPv4 next-hop addresses."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch10_10_3_ospfv3_address_families.png",
+            "title": "OSPFv3 Address Families (IPv4 & IPv6)",
+            "caption": "Running unified OSPFv3 Address-Family mode to exchange both IPv4 and IPv6 prefixes over IPv6 link-local transport.",
+            "source_url": "https://community.cisco.com/t5/networking-blogs/ospfv3-for-ipv4-using-address-family/ba-p/4665473",
+            "source_name": "Cisco Community"
+          }
         ]
       },
       "mcqs": [

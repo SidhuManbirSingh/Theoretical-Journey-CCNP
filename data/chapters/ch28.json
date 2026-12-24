@@ -58,6 +58,15 @@
           "RESTful APIs are stateless and map CRUD operations to HTTP verbs: `POST` (Create), `GET` (Read), `PUT` (Full Replace), `PATCH` (Partial Update), and `DELETE` (Delete).",
           "Postman streamlines API testing using Collections, Environment variables (`{{token}}`), Pre-request/Test scripts, and Python code generation.",
           "REST API Security (ENCOR v1.2 Domain 5.3) requires HTTPS/TLS 1.2+, token/OAuth 2.0/mTLS authentication (never cleartext Basic Auth), RBAC least privilege, input validation, and rate limiting (`429 Too Many Requests`)."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch28_28_1_rest_api_http_crud.png",
+            "title": "REST API HTTP Methods & CRUD Mapping",
+            "caption": "Mapping HTTP verbs (POST, GET, PUT/PATCH, DELETE) to CRUD operations and HTTP 2xx/4xx/5xx status codes.",
+            "source_url": "https://medium.com/@srinivasakysj/mastering-crud-operations-with-http-status-codes-e954a9473248",
+            "source_name": "Medium"
+          }
         ]
       },
       "mcqs": [
@@ -339,6 +348,15 @@
           "Valid JSON requires double-quoted keys and strings, no trailing commas, and no comments.",
           "JSON maps directly to Python `dict` and `list` structures via `json.loads()` / `response.json()` and `json.dumps()`.",
           "RESTCONF supports both JSON (`application/yang-data+json`) and XML (`application/yang-data+xml`), whereas Catalyst Center and SD-WAN Manager REST APIs use JSON."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch28_28_2_xml_vs_json_yaml_formats.jpg",
+            "title": "XML vs JSON vs YAML Data Formats",
+            "caption": "Side-by-side comparison of XML tag hierarchy, JSON key-value objects/arrays, and indentation-based YAML.",
+            "source_url": "https://ipcisco.com/lesson/data-serialization-languages-json-yaml-xml/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -768,6 +786,15 @@
           "NETCONF (RFC 6241) runs over SSH TCP 830, uses XML exclusively, and supports stateful `running`/`candidate`/`startup` datastores with `<lock>` and `<commit>`.",
           "RESTCONF (RFC 8040) runs over HTTPS TCP 443, supports JSON or XML (`application/yang-data+json`), and maps YANG paths to stateless REST URIs (`/restconf/data/...`).",
           "Verify YANG services on IOS-XE with `show netconf-yang status`, `show restconf`, and `show platform software yang-management process`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch28_28_4_yang_tree_data_model.png",
+            "title": "YANG Data Model Tree Structure",
+            "caption": "Hierarchical YANG schema tree illustrating modules, containers, lists, and leaf/leaf-list nodes.",
+            "source_url": "https://nxos-devops.ciscolive.com/lab/pod2/yang/yang",
+            "source_name": "Cisco Live"
+          }
         ]
       },
       "mcqs": [
@@ -1041,6 +1068,15 @@
           "Core Python data structures include `list` (mutable), `tuple` (immutable), `dict` (key-value), and `set` (unique values).",
           "Combine `requests`, `json`, `try/except`, `raise_for_status()`, and `with open(...)` to build resilient network automation scripts.",
           "Never hardcode or commit API tokens/passwords to Git; use `.gitignore` and environment variables."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch28_28_5_git_workflow_python_api.webp",
+            "title": "Git Workflow & Python REST API Client Flow",
+            "caption": "Git working directory, staging index, local repository, and remote push/pull alongside Python requests API calls.",
+            "source_url": "https://pages.cs.wisc.edu/~lcai64/",
+            "source_name": "UW-Madison CS"
+          }
         ]
       },
       "mcqs": [

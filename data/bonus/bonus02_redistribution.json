@@ -55,6 +55,15 @@
           "OSPF `E1` adds internal cost to the ASBR (`seed + internal`) and always beats `E2` (`seed` only) regardless of metric value.",
           "EIGRP seed metrics require 5 values: `Bandwidth (Kbps) Delay (10us) Reliability (255) Load (1) MTU (1500)`.",
           "BGP sets the Origin attribute to `?` (Incomplete) and copies the IGP RIB metric into MED when redistributing from an IGP."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b2_1_route_redistribution_seed_metric.jpg",
+            "title": "Route Redistribution & Seed Metrics",
+            "caption": "Bi-directional ASBR route redistribution between OSPF and EIGRP requiring explicit default/seed metrics.",
+            "source_url": "https://ipcisco.com/lesson/route-redistribution-ospf-and-eigrp/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -311,6 +320,15 @@
           "Combine tagging with **AD tuning** (`distance ospf external 175` or `distance eigrp 90 105`) so native external paths (`D EX`) beat redistributed paths (`O E2`).",
           "Verify route tags directly in the LSDB (`show ip ospf database external`) or EIGRP topology (`show ip eigrp topology <prefix>`), and confirm ADs via `show ip route <prefix>`.",
           "Always include an explicit trailing `permit` sequence in tagging route-maps so untagged native routes are still redistributed."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b2_2_mutual_redistribution_loop_tag.jpg",
+            "title": "Mutual Redistribution Loops & Route Tagging",
+            "caption": "Preventing suboptimal routing and loops at dual-ASBR mutual redistribution points via route tagging and AD tuning.",
+            "source_url": "https://www.cisco.com/c/en/us/support/docs/ip/enhanced-interior-gateway-routing-protocol-eigrp/8606-redist.html",
+            "source_name": "Cisco"
+          }
         ]
       },
       "mcqs": [
@@ -630,6 +648,15 @@
           "Multiple items on the same `match` line = `OR`; separate `match` lines in the same sequence = `AND`.",
           "Always use `permit` inside an ACL/prefix-list referenced by a `route-map deny` sequence to avoid double-negative filtering bugs.",
           "Use `route-map` `set` clauses during redistribution to simultaneously assign per-prefix `metric`, `metric-type`, and `tag`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b2_3_redistribution_route_map_filter.png",
+            "title": "Selective Redistribution with Route-Maps & Prefix-Lists",
+            "caption": "Filtering redistributed prefixes and setting per-prefix metric-types or tags using route-maps on ASBRs.",
+            "source_url": "https://jureveraja.github.io/posts/Filtering-using-Tags,-Route-Maps-and-Prefix-Lists/",
+            "source_name": "Jure Veraja"
+          }
         ]
       },
       "mcqs": [

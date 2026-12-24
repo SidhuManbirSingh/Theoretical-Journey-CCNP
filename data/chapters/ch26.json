@@ -367,6 +367,15 @@
           "Hardening VTY lines requires `access-class <ACL> in [vrf-also]`, `transport input ssh`, `ip ssh version 2` (with >=2048-bit RSA keys), and finite `exec-timeout` / `absolute-timeout` values.",
           "Disable the legacy auxiliary port with `line aux 0`, `no exec`, and `transport input none`.",
           "Verify SSH and VTY state with `show ip ssh`, `show ssh`, `show line vty 0 4`, and `show parser view`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch26_26_2_rbac_vty_ssh_hardening.png",
+            "title": "IOS Role-Based CLI (RBAC) & VTY SSH Hardening",
+            "caption": "Role-Based CLI parser views and securing VTY lines with SSHv2, access-class ACLs, and login block-for.",
+            "source_url": "https://www.pinglabz.com/cisco-read-only-noc-user-privilege-levels-parser-views/",
+            "source_name": "PingLabz"
+          }
         ]
       },
       "mcqs": [
@@ -722,6 +731,15 @@
           "AAA method lists fall back to the next method (such as `local`) only on server `ERROR`/unreachability, never on an explicit credential `FAIL`.",
           "Always configure `aaa new-model`, server groups, `login`/`exec`/`commands` method lists, `aaa authorization config-commands`, and a safe console fallback before testing over SSH.",
           "Use `test aaa group <GRP> <user> <pass> new-code`, `show aaa servers`, and `show aaa sessions` to verify AAA without risking a lockout."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch26_26_3_aaa_tacacs_vs_radius.jpg",
+            "title": "AAA Architecture: TACACS+ vs RADIUS",
+            "caption": "Comparison of TACACS+ (TCP 49, full packet encryption, separate AAA) vs RADIUS (UDP 1812/1813, password-only encryption).",
+            "source_url": "https://ipcisco.com/lesson/aaa-protocols/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -1009,6 +1027,15 @@
           "`inspect` performs stateful tracking (dynamically allowing return traffic), `pass` permits unidirectional stateless traffic, and `drop` is the default action of `class-default`.",
           "Always use `match-any` when matching multiple mutually exclusive protocols (TCP/UDP/ICMP) in one `class-map type inspect`.",
           "Verify ZBFW with `show zone security`, `show zone-pair security`, and `show policy-map type inspect zone-pair <NAME> sessions`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch26_26_4_zbfw_zone_pairs_inspect.png",
+            "title": "Zone-Based Policy Firewall (ZBFW) Zones & Zone-Pairs",
+            "caption": "ZBFW security zones, unidirectional zone-pairs, Self zone behavior, and stateful inspect/drop/pass actions.",
+            "source_url": "https://learningnetwork.cisco.com/s/article/zone-based-firewall-part-1",
+            "source_name": "Cisco Learning Network"
+          }
         ]
       },
       "mcqs": [
@@ -1289,6 +1316,15 @@
           "Verify CoPP conformed and exceeded counters with `show policy-map control-plane`, and stage new policies with `exceed-action transmit` before dropping.",
           "Device hardening disables unnecessary services (`no ip http server`, `no ip source-route`, `no ip bootp server`, `no ip proxy-arp`, `no ip redirects`, `no cdp enable` on untrusted edges).",
           "Configure `banner motd`/`login`, `service tcp-keepalives-in/out`, and `service timestamps log datetime msec` for legal notice and forensic logging."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch26_26_5_copp_control_plane_policing.jpg",
+            "title": "Control Plane Policing (CoPP) Architecture",
+            "caption": "Protecting the Route Processor CPU from punted traffic floods using MQC class-map/policy-map on control-plane.",
+            "source_url": "https://ipcisco.com/lesson/control-plane-policing-copp/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

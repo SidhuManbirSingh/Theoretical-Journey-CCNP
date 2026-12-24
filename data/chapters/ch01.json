@@ -631,6 +631,15 @@
           "IOS-XE L3 interfaces include Routed Ports (`no switchport` using internal VLANs), SVIs (`interface Vlan<id>` governed by Autostate), and 802.1Q Subinterfaces (`encapsulation dot1q`).",
           "An SVI remains `up/down` until its VLAN exists, is active, and has at least one `up/up` STP-forwarding L2 port (unless `no autostate` is configured).",
           "Verify L3 addressing and operational state with `show ip interface brief`, `show ip interface`, `show vlan internal usage`, and `show ip route`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch01_1_3_l3_routing_hop_by_hop.png",
+            "title": "Layer 3 Packet Routing & Hop-by-Hop MAC Rewrite",
+            "caption": "How L3 Source/Destination IPs stay constant while L2 MACs are rewritten and TTL decrements at each router hop.",
+            "source_url": "https://www.practicalnetworking.net/series/packet-traveling/packet-traveling-series-finale/",
+            "source_name": "Practical Networking"
+          }
         ]
       },
       "mcqs": [

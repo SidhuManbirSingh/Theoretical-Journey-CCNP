@@ -265,6 +265,15 @@
           "Use `show pending` inside MST config mode to inspect uncommitted changes and `abort` to discard them.",
           "Use `show spanning-tree mst configuration [digest]` to verify Name, Revision, VLAN mappings, and the 16-byte MD5 Digest across switches.",
           "Use `show spanning-tree mst <id>` to inspect Regional Root, path cost, and `Bound(MST)` / `Bound(PVST)` boundary indicators."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch04_4_2_mst_config_instances.jpg",
+            "title": "MSTP Region Configuration & VLAN-to-MSTI Mapping",
+            "caption": "MSTP Region Name, Revision Number, and VLAN-to-Instance mapping table shared across switches via MD5 digest.",
+            "source_url": "https://ipcisco.com/lesson/mst-multiple-spanning-tree/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -541,6 +550,15 @@
           "Break parallel-link ties per MSTI by configuring `spanning-tree mst <id> port-priority <0-240>` (increments of 16) on the **upstream** switch.",
           "CIST tracks both **External Path Cost** (inter-region to CIST Root) and **Internal Path Cost** (intra-region to Regional Root); boundary exit ports appear as **Master (`Mstr`)** in MST1+.",
           "Increase `spanning-tree mst max-hops` above `20` if an MST Region diameter exceeds 20 switch hops."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch04_4_3_mst_cist_internal_external_cost.png",
+            "title": "MSTP CIST Internal vs External Path Cost",
+            "caption": "How MSTP separates CIST External Path Cost (between regions) from Internal Path Cost (inside a region).",
+            "source_url": "https://ine.com/blog/2010-02-22-understanding-mstp",
+            "source_name": "INE"
+          }
         ]
       },
       "mcqs": [
@@ -786,6 +804,15 @@
           "A mismatch in Name, Revision, or MD5 Digest splits a switch into its own MST Region (`Bound(MST)`), collapsing per-MSTI load balancing at that link.",
           "At `Bound(PVST)` boundaries, **PVST Simulation** requires either the MST Region to be Root for **all** VLANs or the PVST+ domain to be Root for **all** VLANs; split ownership triggers `BKN* (*PVST_Inc)`.",
           "Diagnose MST misconfigurations using `show spanning-tree mst <id>`, `show spanning-tree mst configuration digest`, and `show interfaces trunk`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch04_4_4_mst_region_boundary_misconfig.jpg",
+            "title": "MSTP Region Boundary & IST Interaction",
+            "caption": "Behavior at MST region boundaries where mismatched digests split regions and interact with the IST (MSTI 0).",
+            "source_url": "https://yurmagccie.wordpress.com/2014/09/04/stp-part-4-mstp/",
+            "source_name": "YurMag CCIE"
+          }
         ]
       },
       "mcqs": [
