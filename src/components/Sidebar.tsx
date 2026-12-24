@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { manifest } from '../data/loader';
-import type { ManifestChapterMeta } from '../types/study';
+import type { ChapterTestResult, ManifestChapterMeta } from '../types/study';
 
 interface SidebarProps {
   isOpen: boolean;
   activeId: string;
   onSelect: (id: string) => void;
+  onOpenChapterTest: (chapterId: string) => void;
   completedIds: string[];
+  chapterTests: Record<string, ChapterTestResult>;
   totalCoreCount: number;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -17,7 +19,9 @@ export function Sidebar({
   isOpen,
   activeId,
   onSelect,
+  onOpenChapterTest,
   completedIds,
+  chapterTests,
   totalCoreCount,
   isDark,
   onToggleTheme,
@@ -176,6 +180,22 @@ export function Sidebar({
                               </button>
                             );
                           })}
+                          <button
+                            type="button"
+                            onClick={() => onOpenChapterTest(ch.chapter_id)}
+                            className="w-full h-[30px] px-2 rounded-[6px] flex items-center justify-between text-left text-[12px] text-accent hover:bg-accent-tint transition-colors"
+                          >
+                            <span className="font-mono">Ch {ch.chapter_id} Mastery Test →</span>
+                            {chapterTests[ch.chapter_id] && (
+                              <span
+                                className={`font-mono text-[10px] ${
+                                  chapterTests[ch.chapter_id].passed ? 'text-ok' : 'text-highlight'
+                                }`}
+                              >
+                                {chapterTests[ch.chapter_id].bestPct}%
+                              </span>
+                            )}
+                          </button>
                         </div>
                       )}
                     </div>
@@ -247,6 +267,22 @@ export function Sidebar({
                             </button>
                           );
                         })}
+                        <button
+                          type="button"
+                          onClick={() => onOpenChapterTest(bm.chapter_id)}
+                          className="w-full h-[30px] px-2 rounded-[6px] flex items-center justify-between text-left text-[12px] text-accent hover:bg-accent-tint transition-colors"
+                        >
+                          <span className="font-mono">{bm.chapter_id} Mastery Test →</span>
+                          {chapterTests[bm.chapter_id] && (
+                            <span
+                              className={`font-mono text-[10px] ${
+                                chapterTests[bm.chapter_id].passed ? 'text-ok' : 'text-highlight'
+                              }`}
+                            >
+                              {chapterTests[bm.chapter_id].bestPct}%
+                            </span>
+                          )}
+                        </button>
                       </div>
                     )}
                   </div>

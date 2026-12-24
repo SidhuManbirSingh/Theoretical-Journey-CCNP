@@ -55,6 +55,15 @@
           "BGP Path Attributes fall into four classes: Well-Known Mandatory (`ORIGIN`, `AS_PATH`, `NEXT_HOP`), Well-Known Discretionary (`LOCAL_PREF`, `ATOMIC_AGGREGATE`), Optional Transitive (`COMMUNITY`, `AGGREGATOR`), and Optional Non-Transitive (`MED`, `ORIGINATOR_ID`, `CLUSTER_LIST`).",
           "BGP uses five message types: `OPEN`, `UPDATE`, `KEEPALIVE` (60s/180s), `NOTIFICATION`, and `ROUTE-REFRESH`.",
           "The six BGP FSM states are `Idle -> Connect -> Active -> OpenSent -> OpenConfirm -> Established`; `Active` indicates TCP connection attempts are failing."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch11_11_1_bgp_fsm_best_path.jpg",
+            "title": "BGP FSM States & Best-Path Selection",
+            "caption": "BGP Finite State Machine transitions and sequential BGP best-path selection criteria.",
+            "source_url": "https://www.ciscopress.com/articles/article.asp?p=2756480&seqNum=4",
+            "source_name": "Cisco Press"
+          }
         ]
       },
       "mcqs": [

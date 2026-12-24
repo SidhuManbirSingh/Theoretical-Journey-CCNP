@@ -321,6 +321,15 @@
           "Chef uses Recipes (`.rb`), Cookbooks, Ohai, and the `knife` workstation CLI over HTTPS TCP 443 in a Pull model.",
           "SaltStack uses YAML/Jinja2 State files (`.sls`), Grains, Pillar, and ZeroMQ (TCP 4505/4506) for sub-second pub/sub execution, plus Proxy Minions for network gear.",
           "Agent-based tools require external proxy hosts or on-box containers (Guest Shell) to manage traditional Cisco IOS-XE switches and routers."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch29_29_2_ansible_puppet_chef.jpg",
+            "title": "Ansible vs Puppet vs Chef Architecture",
+            "caption": "Comparison of agentless push (Ansible) versus agent-based pull (Puppet, Chef) automation.",
+            "source_url": "https://ipcisco.com/lesson/ansible-vs-puppet-vs-chef/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

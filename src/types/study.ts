@@ -8,11 +8,20 @@ export interface Analogy {
   story: string;
 }
 
+export interface VisualDiagram {
+  image: string;
+  title: string;
+  caption: string;
+  source_url?: string;
+  source_name?: string;
+}
+
 export interface Overview {
   analogy: Analogy;
   what_it_is: string;
   diagram_mermaid: string;
   additional_diagrams_mermaid?: string[];
+  visual_diagrams?: VisualDiagram[];
   deep_dive_markdown: string;
   exam_traps: string[];
   key_takeaways: string[];
@@ -32,11 +41,21 @@ export interface McqItem {
 }
 
 export interface EvaluationRubric {
-  expected_commands: string[];
+  expected_commands: string[] | Record<string, string[]>;
   required_syntax_elements: string[];
   verification_commands: string[];
   common_mistakes_to_penalize: string[];
   grading_instructions: string;
+}
+
+export interface ChapterTestResult {
+  bestPct: number;
+  lastPct: number;
+  bestCorrect: number;
+  total: number;
+  passed: boolean;
+  attempts: number;
+  updatedAt: string;
 }
 
 export interface PracticalLab {

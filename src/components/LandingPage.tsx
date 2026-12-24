@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { manifest } from '../data/loader';
-import type { ManifestChapterMeta } from '../types/study';
+import type { ChapterTestResult, ManifestChapterMeta } from '../types/study';
 
 interface LandingPageProps {
   isDark: boolean;
@@ -11,6 +11,7 @@ interface LandingPageProps {
   onOpenCheckpointExams: () => void;
   completedIds: string[];
   totalCoreCount: number;
+  chapterTests: Record<string, ChapterTestResult>;
 }
 
 type FilterGroup = 'all' | 'core' | 'bonus' | 'legacy';
@@ -24,6 +25,7 @@ export function LandingPage({
   onOpenCheckpointExams,
   completedIds,
   totalCoreCount,
+  chapterTests,
 }: LandingPageProps) {
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<FilterGroup>('all');
@@ -104,8 +106,19 @@ export function LandingPage({
               {totalInChapter} sections · {mcqTotal} MCQs
               {labTotal > 0 ? ` · ${labTotal} labs` : ''}
             </span>
-            <span className={doneInChapter === totalInChapter && totalInChapter > 0 ? 'text-accent font-medium' : ''}>
-              {doneInChapter}/{totalInChapter}
+            <span className="flex items-center gap-2">
+              {chapterTests[ch.chapter_id] && (
+                <span
+                  className={
+                    chapterTests[ch.chapter_id].passed ? 'text-ok font-medium' : 'text-highlight'
+                  }
+                >
+                  Test {chapterTests[ch.chapter_id].bestPct}%
+                </span>
+              )}
+              <span className={doneInChapter === totalInChapter && totalInChapter > 0 ? 'text-accent font-medium' : ''}>
+                {doneInChapter}/{totalInChapter}
+              </span>
             </span>
           </div>
         </div>

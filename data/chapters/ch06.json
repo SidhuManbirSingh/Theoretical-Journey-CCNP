@@ -988,6 +988,15 @@
           "Use `vrf definition <NAME>` with `address-family ipv4` / `ipv6` and bind interfaces with `vrf forwarding <NAME>` before assigning IP addresses.",
           "Bind routing protocols per VRF (`router ospf <id> vrf <NAME>`, `ip route vrf <NAME>`, or EIGRP named-mode VRF address families).",
           "Always include `vrf <NAME>` in verification commands (`show vrf`, `show ip route vrf <NAME>`, `ping vrf <NAME>`)."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch06_6_5_vrf_lite.png",
+            "title": "VRF-Lite vs Global Routing Table Isolation",
+            "caption": "Control-plane and forwarding-plane isolation showing VRF-Lite instances versus the global routing table.",
+            "source_url": "https://ipcisco.com/lesson/cisco-virtual-routing-and-forwarding-vrf/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

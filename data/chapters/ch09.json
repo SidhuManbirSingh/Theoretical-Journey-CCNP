@@ -52,6 +52,15 @@
           "Area IDs are 32-bit integers configurable interchangeably in decimal or dotted-decimal (`area 0` == `area 0.0.0.0`, while `area 0.0.1.0` == `256`).",
           "OSPF RIB codes distinguish Intra-Area (`O`), Inter-Area (`O IA`), External (`O E1`/`O E2`), and NSSA External (`O N1`/`O N2`) routes.",
           "`O E1` adds internal SPF cost to the external seed metric, whereas `O E2` displays only the fixed seed metric and uses internal cost only as a tie-breaker."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch09_9_1_ospf_lsa_types.jpg",
+            "title": "OSPF LSA Types (1-7) & Area Types",
+            "caption": "Summary matrix mapping OSPF LSA types (1 through 7) across Stub, Totally Stubby, NSSA, and Backbone areas.",
+            "source_url": "https://ipcisco.com/lesson/ospf-lsa-types-ccnp/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

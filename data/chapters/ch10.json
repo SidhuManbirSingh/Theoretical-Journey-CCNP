@@ -52,6 +52,15 @@
           "OSPFv3 decouples topology from addressing: Type 1 and Type 2 LSAs contain only topology, while Type 8 (Link-local) and Type 9 (Area-local) LSAs carry IPv6 prefixes.",
           "Type 8 Link LSAs advertise a router's `FE80::` next-hop and interface prefixes solely on the local link; Type 9 Intra-Area Prefix LSAs flood prefixes across the area.",
           "OSPFv3 uses IPsec AH/ESP extension headers for authentication and Instance IDs to support multiple independent instances on one link."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch10_10_1_ospfv3_lsa.jpg",
+            "title": "OSPFv3 LSA Types & IPv6 Header",
+            "caption": "OSPFv3 LSA types and IPv6 link-local multicast operation.",
+            "source_url": "https://rayka-co.com/lesson/ospfv3-lsa-types-vs-ospfv2/",
+            "source_name": "RAYKA"
+          }
         ]
       },
       "mcqs": [

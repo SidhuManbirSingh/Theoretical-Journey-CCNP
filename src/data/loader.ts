@@ -24,6 +24,11 @@ const checkpointImageModules = import.meta.glob('../../ccnp_encor_v8_checkpoint_
   import: 'default',
 }) as Record<string, string>;
 
+const studyVisualModules = import.meta.glob('../../study_visuals/*.{jpg,jpeg,png,webp,gif}', {
+  eager: true,
+  import: 'default',
+}) as Record<string, string>;
+
 export const manifest = manifestJson as Manifest;
 export const legacyWirelessContent = legacyWirelessMd;
 export const quizBankMarkdown = quizBankMd;
@@ -123,6 +128,30 @@ for (const [path, url] of Object.entries(checkpointImageModules)) {
   if (!exhibitImagesByKey.has(filename)) {
     exhibitImagesByKey.set(filename, url);
   }
+}
+for (const [path, url] of Object.entries(studyVisualModules)) {
+  const filename = path.split('/').pop() ?? path;
+  exhibitImagesByKey.set(`study_visuals/${filename}`, url);
+  if (!exhibitImagesByKey.has(filename)) {
+    exhibitImagesByKey.set(filename, url);
+  }
+}
+
+export function getNextChapterId(chapterId: string): string | null {
+  const orderedIds: string[] = [];
+  for (const part of manifest.parts) {
+    for (const ch of part.chapters) {
+      orderedIds.push(ch.chapter_id);
+    }
+  }
+  for (const bm of manifest.bonus_modules) {
+    orderedIds.push(bm.chapter_id);
+  }
+  const idx = orderedIds.indexOf(chapterId);
+  if (idx >= 0 && idx < orderedIds.length - 1) {
+    return orderedIds[idx + 1];
+  }
+  return null;
 }
 
 export function getSubsectionEntry(id: string) {

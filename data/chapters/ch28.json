@@ -521,6 +521,15 @@
           "SD-WAN Manager (vManage) authenticates via `POST /j_security_check` (`JSESSIONID` cookie) and requires `GET /dataservice/client/token` (`X-XSRF-TOKEN`) for mutating API calls.",
           "Know key HTTP status codes: `200` (OK), `201` (Created), `202` (Accepted), `204` (No Content), `400` (Bad Request), `401` (Unauthenticated), `403` (Forbidden), `404` (Not Found), `429` (Rate Limited), `500`/`503` (Server Error).",
           "Use `requests.Session()` in Python to automatically persist cookies like `JSESSIONID` across multiple API calls."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch28_28_3_netconf_restconf_yang.webp",
+            "title": "NETCONF vs RESTCONF & YANG Model Stack",
+            "caption": "Protocol layers for NETCONF (SSH/XML) and RESTCONF (HTTP/JSON-XML) driven by YANG models.",
+            "source_url": "https://study-ccna.com/model-driven-programmability-netconf-restconf/",
+            "source_name": "Study CCNA"
+          }
         ]
       },
       "mcqs": [

@@ -56,6 +56,15 @@
           "Always disable `logging console`, enable `service timestamps debug datetime msec`, and log to `logging buffered` before running any `debug`.",
           "**Conditional debugging** (`debug condition interface/ip/mac`) scopes debug output to specific targets to protect CPU.",
           "Clean up debugging completely using both `undebug all` and `no debug condition all`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch24_24_1_span_rspan_erspan.png",
+            "title": "SPAN vs RSPAN vs ERSPAN Traffic Mirroring",
+            "caption": "Comparison of local SPAN, Layer 2 RSPAN VLAN mirroring, and Layer 3 GRE-encapsulated ERSPAN.",
+            "source_url": "https://learningnetwork.cisco.com/s/article/span-rspan-erspan",
+            "source_name": "Cisco Learning Network"
+          }
         ]
       },
       "mcqs": [

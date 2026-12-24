@@ -52,6 +52,15 @@
           "Multicast MAC mapping uses fixed prefix 01:00:5e + 0 (25th bit) + lowest 23 bits of the IPv4 address, creating a 32:1 overlap.",
           "Never assign 239.0.0.x or 239.128.0.x to multicast applications because they collide with 01:00:5e:00:00:xx and flood all switch ports.",
           "TTL=1 prevents link-local multicast from crossing Layer 3 boundaries; routed streams require TTL > 1."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch13_13_1_pim_sm_rpt_spt.png",
+            "title": "Multicast PIM Sparse Mode (RPT vs SPT)",
+            "caption": "PIM Sparse Mode tree switchover from Rendezvous Point Tree (RPT) to Shortest Path Tree (SPT).",
+            "source_url": "https://study-ccnp.com/ip-multicast-pim-sparse-mode-explained/",
+            "source_name": "Study CCNP"
+          }
         ]
       },
       "mcqs": [

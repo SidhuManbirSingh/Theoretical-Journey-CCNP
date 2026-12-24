@@ -55,6 +55,15 @@
           "Use 'ntp source Loopback0' for stable peering and 'ntp peer' for symmetric backup between equal-stratum routers.",
           "PTP (IEEE 1588v2) uses UDP 319/320 (224.0.1.129) and hardware ASIC timestamping for nanosecond-level synchronization.",
           "PTP BMCA elects the Grandmaster using lowest Priority1 (default 128) -> ClockClass -> ClockAccuracy -> Variance -> Priority2 -> ClockIdentity."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch15_15_1_fhrp_hsrp_vrrp_glbp.jpg",
+            "title": "HSRP vs VRRP vs GLBP Gateway Redundancy",
+            "caption": "Comparison of HSRP, VRRP, and GLBP first-hop redundancy virtual gateway forwarding.",
+            "source_url": "https://ipcisco.com/lesson/first-hop-redundancy-protocols/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

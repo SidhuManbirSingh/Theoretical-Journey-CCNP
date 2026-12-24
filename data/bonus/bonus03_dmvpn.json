@@ -55,6 +55,15 @@
           "NHRP Registration Request/Reply populates the Hub's NHRP cache; Resolution Request/Reply discovers remote spoke NBMA IPs.",
           "Verify DMVPN control-plane health using `show dmvpn` (look for `UP` state and `D` dynamic attribute) and `show ip nhrp` (`unique registered`).",
           "Always match `ip nhrp authentication` (max 8 chars) and verify underlay IP reachability to the Hub's NBMA IP before troubleshooting routing."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b3_1_dmvpn_phases.jpg",
+            "title": "DMVPN Phase 1 vs Phase 2 vs Phase 3",
+            "caption": "Comparison of hub-and-spoke vs spoke-to-spoke NHRP routing across DMVPN Phases 1, 2, and 3.",
+            "source_url": "https://network-insight.net/2015/02/03/design-guide-dmvpn-phases/",
+            "source_name": "Network Insight"
+          }
         ]
       },
       "mcqs": [

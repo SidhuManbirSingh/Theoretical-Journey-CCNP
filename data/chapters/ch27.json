@@ -52,6 +52,15 @@
           "Virtual switches connect VM vNICs to host pNICs: Standard vSwitches are configured per host, while Distributed vSwitches (vDS) centralize control across a cluster.",
           "Open vSwitch (OVS) is the standard open-source vSwitch for KVM/OpenStack, supporting OpenFlow, VXLAN/GRE overlays, QoS, and NetFlow.",
           "vSwitches prevent loops without STP and harden L2 port groups by rejecting Promiscuous Mode, MAC Address Changes, and Forged Transmits."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch27_27_1_type1_vs_type2_hypervisor.webp",
+            "title": "Type 1 vs Type 2 Hypervisor Architecture",
+            "caption": "Comparison of bare-metal Type 1 hypervisors versus hosted Type 2 hypervisors.",
+            "source_url": "https://www.geeksforgeeks.org/system-design/hypervisor/",
+            "source_name": "GeeksforGeeks"
+          }
         ]
       },
       "mcqs": [

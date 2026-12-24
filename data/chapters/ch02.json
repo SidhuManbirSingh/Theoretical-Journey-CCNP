@@ -735,6 +735,15 @@
           "Sub-second convergence relies on `P2p` (full-duplex) links executing the **Proposal/Agreement** handshake with downstream **Sync** (temporarily discarding non-Edge DPs).",
           "Edge ports (`PortFast`) transition immediately to Forwarding and never trigger TCs; half-duplex `Shared` ports fall back to 802.1D timers.",
           "RSTP TCs immediately flush CAM entries on non-Edge ports rather than waiting for a 15-second aging timer."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch02_2_4_stp_vs_rstp.png",
+            "title": "IEEE 802.1D STP vs 802.1w RSTP Port States",
+            "caption": "Mapping of 802.1D five port states to RSTP's three states (Discarding, Learning, Forwarding) and port roles.",
+            "source_url": "https://www.pinglabz.com/stp-vs-rstp/",
+            "source_name": "PingLabz"
+          }
         ]
       },
       "mcqs": [

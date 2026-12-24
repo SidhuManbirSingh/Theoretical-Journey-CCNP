@@ -54,6 +54,15 @@
           "Enable 'keepalive <sec> <retries>' on point-to-point GRE tunnels; only the local side needs keepalive configured.",
           "Prevent recursive routing by isolating underlay and overlay routing (separate VRFs via 'tunnel vrf', route filtering, or excluding underlay prefixes).",
           "Verify tunnel state, keepalives, and transport MTU with 'show interface Tunnel0' and 'show tunnel endpoints'."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch16_16_1_gre_ipsec_vxlan_headers.png",
+            "title": "GRE, IPsec Tunnel vs Transport Mode Headers",
+            "caption": "Packet header encapsulation comparison for GRE and IPsec tunnel vs transport mode.",
+            "source_url": "https://forum.networklessons.com/t/encrypted-gre-tunnel-with-ipsec/999/32",
+            "source_name": "NetworkLessons"
+          }
         ]
       },
       "mcqs": [
@@ -955,6 +964,15 @@
           "LISP Data Plane encapsulates EID packets in Outer IP + UDP 4341 + 8-byte LISP header (+36 bytes overhead for IPv4).",
           "PETR allows LISP sites to reach non-LISP destinations; PITR allows non-LISP sites to reach LISP EIDs.",
           "Verify LISP control/data-plane state using 'show ip lisp map-cache' and 'show ip lisp database'."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch16_16_4_vxlan_header_lisp.jpg",
+            "title": "VXLAN Frame Encapsulation Format",
+            "caption": "VXLAN outer MAC/IP/UDP header encapsulating an inner Layer 2 Ethernet frame with 24-bit VNI.",
+            "source_url": "https://www.ciscopress.com/articles/article.asp?p=2999385&seqNum=3",
+            "source_name": "Cisco Press"
+          }
         ]
       },
       "mcqs": [

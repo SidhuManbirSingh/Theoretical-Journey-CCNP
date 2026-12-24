@@ -54,6 +54,15 @@
           "The **Core layer** provides high-speed, redundant Layer 3 ECMP transport with BFD and zero ACL, NAT, or endpoint attachment overhead.",
           "Route summarization at the Distribution layer isolates routing churn and keeps the Core routing table compact and stable.",
           "Clear separation of roles across the three layers ensures deterministic convergence, simplified troubleshooting, and modular scalability."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch22_22_1_three_tier_vs_spine_leaf.jpg",
+            "title": "Three-Tier Campus vs Spine-Leaf Architecture",
+            "caption": "Contrasts traditional Core-Distribution-Access three-tier hierarchy with modern Spine-Leaf fabric.",
+            "source_url": "https://learningnetwork.cisco.com/s/question/0D56e0000EBtd2dCQB/a-guide-to-simple-twotier-threetier-and-spineleaf-designs",
+            "source_name": "Cisco Learning Network"
+          }
         ]
       },
       "mcqs": [

@@ -539,6 +539,15 @@
           "Always apply trunking, native VLAN, allowed VLANs, or L3 IP configuration on the `interface Port-channel` after bundling members.",
           "Use `show etherchannel summary` to check `SU`/`RU` and `P` flags, `show lacp neighbor` to verify peer `Dev ID` and `Oper Key`, and `show lacp counters` to confirm bidirectional LACPDU exchange.",
           "EtherChannel aggregates up to 8 active links and prevents STP from blocking redundant parallel links between the same two switches."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch05_5_3_lacp_pagp_modes.jpg",
+            "title": "EtherChannel LACP and PAgP Negotiation Matrix",
+            "caption": "Compatible port-mode combinations for LACP (Active/Passive), PAgP (Desirable/Auto), and static On.",
+            "source_url": "https://ipwithease.com/etherchannel-modes-pagp-lacp-and-on/",
+            "source_name": "IP With Ease"
+          }
         ]
       },
       "mcqs": [

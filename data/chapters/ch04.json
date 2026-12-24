@@ -52,6 +52,15 @@
           "Two switches are in the same MST Region only if their **Name**, **Revision Number**, and **16-byte MD5 VLAN-mapping Digest** match identically.",
           "Across region boundaries, the **CST** treats each entire MST Region as a single virtual bridge; **CIST** spans the CST plus every region's IST.",
           "Inside an MST Region, BPDUs use a `max-hops` countdown (default `20`) rather than `Message Age`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch04_4_1_mstp_regions.jpg",
+            "title": "MSTP Regions and MSTI Mapping",
+            "caption": "Multiple Spanning Tree architecture illustrating MST regions, CIST, and VLAN-to-MSTI mappings.",
+            "source_url": "https://ipcisco.com/lesson/mst-multiple-spanning-tree/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

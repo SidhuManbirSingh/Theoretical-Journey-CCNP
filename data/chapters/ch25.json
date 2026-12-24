@@ -526,6 +526,15 @@
           "**MAB** authenticates headless IoT/printers by MAC address; **CWA** redirects browsers to **ISE** and uses **RADIUS CoA** to grant access post-login.",
           "Use **`multi-domain`** for IP phone + PC ports, and **`multi-auth`** when multiple data endpoints must each authenticate.",
           "**IBNS 2.0 (FlexAuth)** uses modular C3PL `class-map` and `policy-map type control subscriber` policies for concurrent/ordered auth and fail-open handling."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch25_25_2_dot1x_eap_flow.png",
+            "title": "IEEE 802.1X / EAP Authentication Flow",
+            "caption": "802.1X Supplicant, Authenticator (Switch), and Authentication Server (ISE/RADIUS) EAP exchange.",
+            "source_url": "https://mrncciew.com/2013/03/03/eap-overview/",
+            "source_name": "mrn-cciew"
+          }
         ]
       },
       "mcqs": [

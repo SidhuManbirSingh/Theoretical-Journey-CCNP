@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { ChapterData, Subsection } from '../types/study';
+import type { ChapterData, ChapterTestResult, Subsection } from '../types/study';
 import { InlineMarkdown } from './InlineMarkdown';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { McqSection } from './McqSection';
 import { MermaidDiagram } from './MermaidDiagram';
 import { PracticalSection } from './PracticalSection';
+import { VisualGallery } from './VisualGallery';
 
 interface SubsectionViewProps {
   chapter: ChapterData;
@@ -14,6 +15,8 @@ interface SubsectionViewProps {
   onNext: (() => void) | null;
   prevLabel?: string;
   nextLabel?: string;
+  onOpenChapterTest?: () => void;
+  chapterTestResult?: ChapterTestResult;
 }
 
 type TabMode = 'overview' | 'mcqs' | 'practical';
@@ -26,6 +29,8 @@ export function SubsectionView({
   onNext,
   prevLabel,
   nextLabel,
+  onOpenChapterTest,
+  chapterTestResult,
 }: SubsectionViewProps) {
   const [tab, setTab] = useState<TabMode>('overview');
 
@@ -35,6 +40,9 @@ export function SubsectionView({
 
   const hasPractical = Boolean(subsection.practical && subsection.practical.length > 0);
   const ov = subsection.overview;
+  const isLastInChapter =
+    chapter.subsections[chapter.subsections.length - 1]?.id === subsection.id;
+  const totalChapterMcqs = chapter.subsections.reduce((acc, s) => acc + s.mcqs.length, 0);
 
   const switchTab = (nextTab: TabMode) => {
     setTab(nextTab);
@@ -150,6 +158,11 @@ export function SubsectionView({
             />
           ))}
 
+          {/* Curated Online Visual Diagrams */}
+          {ov.visual_diagrams && ov.visual_diagrams.length > 0 && (
+            <VisualGallery diagrams={ov.visual_diagrams} />
+          )}
+
           {/* Deep Dive Markdown */}
           <section>
             <MarkdownRenderer content={ov.deep_dive_markdown} isDark={isDark} />
@@ -224,6 +237,35 @@ export function SubsectionView({
       {/* Tab 3: Practical CLI Labs */}
       {tab === 'practical' && hasPractical && (
         <PracticalSection labs={subsection.practical!} isDark={isDark} />
+      )}
+
+      {/* End-of-Chapter Mastery Test Prompt on Final Subsection */}
+      {isLastInChapter && onOpenChapterTest && totalChapterMcqs > 0 && (
+        <section className="mt-10 rounded-lg border border-accent/50 bg-accent-tint p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-accent font-semibold">
+              End of Chapter {chapter.chapter_id}
+            </div>
+            <div className="text-[16px] font-semibold text-ink">
+              Test Your Knowledge — {chapter.title}
+            </div>
+            <div className="text-[13px] text-prose">
+              {totalChapterMcqs} chapter questions ·{' '}
+              {chapterTestResult
+                ? `Best score: ${chapterTestResult.bestPct}% (${
+                    chapterTestResult.passed ? 'Passed' : 'Keep Reviewing'
+                  })`
+                : '80% required to master this chapter'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenChapterTest}
+            className="h-9 px-4 rounded-md border border-accent bg-accent text-white text-[13px] font-semibold hover:opacity-90 transition-opacity shrink-0"
+          >
+            {chapterTestResult ? 'Retake Chapter Test →' : 'Take Chapter Test →'}
+          </button>
+        </section>
       )}
 
       {/* Previous / Next Footer */}

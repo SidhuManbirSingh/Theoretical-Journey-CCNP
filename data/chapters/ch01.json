@@ -54,6 +54,22 @@
           "Ethernet II frames use 48-bit MACs, a 16-bit EtherType (`0x0800` IPv4, `0x86DD` IPv6, `0x0806` ARP, `0x8100` 802.1Q), and a 32-bit CRC FCS trailer.",
           "At every Layer 3 hop, the router strips the old L2 header, decrements TTL/Hop Limit, rewrites new Src/Dst MACs for the next hop, and computes a new FCS.",
           "Control Plane Policing (CoPP) protects the CPU from punt floods; verify with `show policy-map control-plane` and `show processes cpu sorted`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch01_1_1_ipv4_vs_ipv6_headers.png",
+            "title": "IPv4 vs IPv6 Header Field Comparison",
+            "caption": "Side-by-side comparison of IPv4 variable-length header fields and the fixed 40-byte IPv6 header.",
+            "source_url": "https://www.networkacademy.io/ccna/ipv6/ipv4-vs-ipv6",
+            "source_name": "NetworkAcademy.IO"
+          },
+          {
+            "image": "study_visuals/ch01_1_1_l2_vs_l3_headers.png",
+            "title": "Ethernet II Frame Header vs IPv4/IPv6 Packet Header",
+            "caption": "Visual comparison of Layer 2 Ethernet II frame fields (MACs, EtherType, FCS) versus Layer 3 IPv4 and IPv6 packet headers.",
+            "source_url": "https://ipcisco.com/lesson/ethernet-basics/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -240,6 +256,15 @@
           "ARP (`0x0806`) resolves local IPv4 addresses to MACs using broadcast Requests and unicast Replies; GARP updates caches after failover.",
           "IEEE 802.1Q inserts a 4-byte tag (`TPID 0x8100`, 3-bit PCP, 1-bit DEI, 12-bit VID); the Native VLAN is untagged unless `vlan dot1q tag native` is enabled.",
           "Use `show interfaces switchport`, `show interfaces trunk`, `show interfaces status`, and `show mac address-table` to isolate Layer 2 forwarding and VLAN pruning issues."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch01_1_2_8021q_tag.jpg",
+            "title": "IEEE 802.1Q VLAN Tag Header Format",
+            "caption": "Structure of the 4-byte 802.1Q tag (TPID 0x8100, PCP, DEI, and 12-bit VID) inserted into an Ethernet II frame.",
+            "source_url": "https://ipcisco.com/lesson/dtp-and-vlan-frame-tagging-protocols-isl-dot1-q/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [
@@ -868,6 +893,15 @@
           "Centralized forwarding sends packets to a central engine/ASIC, whereas Distributed forwarding (dCEF) equips each line card with local FIB/Adjacency tables for fabric-direct switching.",
           "Software CEF executes on CPU memory (e.g., virtual/software routers), while Hardware CEF programs FIB/Adjacency into ASIC TCAM/SRAM for line-rate performance.",
           "SDM templates (`default`, `vlan`, `routing`, `access`) reallocate finite ASIC TCAM/CAM resources and require a reload; verify with `show sdm prefer`, `show ip cef`, and `show adjacency detail`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch01_1_4_cef_architecture.png",
+            "title": "Cisco Express Forwarding (CEF) FIB & Adjacency Table",
+            "caption": "How the Control Plane RIB populates the Data Plane FIB and Adjacency Table for hardware-accelerated forwarding.",
+            "source_url": "https://community.cisco.com/t5/networking-knowledge-base/understanding-cisco-express-forwarding-cef-architecture/ta-p/5276856/jump-to/first-unread-message",
+            "source_name": "Cisco Community"
+          }
         ]
       },
       "mcqs": [

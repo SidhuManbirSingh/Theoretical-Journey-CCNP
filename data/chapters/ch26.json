@@ -56,6 +56,15 @@
           "In VACLs, `permit` in the referenced ACL selects packets for that map sequence's `action` (`forward`, `drop`, or `redirect`), and a trailing `action forward` sequence is required to permit unmatched traffic.",
           "Multilayer switch ACL evaluation order is: Ingress PACL -> Ingress VACL -> Ingress RACL -> Routing -> Egress RACL -> Egress VACL.",
           "Verify ACL hit counts with `show access-lists` and VACL bindings with `show vlan access-map` and `show vlan filter`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch26_26_1_urpf_strict_loose.jpg",
+            "title": "Unicast RPF Strict vs Loose Mode",
+            "caption": "Comparison of uRPF Strict Mode (exact ingress interface match) versus Loose Mode (any FIB route).",
+            "source_url": "https://ipcisco.com/lesson/urpf-unicast-reverse-path-forwarding/",
+            "source_name": "IPCisco"
+          }
         ]
       },
       "mcqs": [

@@ -54,6 +54,15 @@
           "**Fabric Edge Nodes** host the **Anycast Gateway** (identical SVI IP/MAC across all Edges), enabling seamless endpoint mobility without FHRP or STP.",
           "**Fabric Border Nodes** (Internal, External, Anywhere) connect the fabric to external networks and traditional campuses.",
           "**Cisco Catalyst Center** automates fabric provisioning while **Cisco ISE** integrates via **pxGrid** to assign VNs and SGTs."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch23_23_1_sda_fabric_planes.png",
+            "title": "Cisco SD-Access Fabric Architecture",
+            "caption": "SD-Access separation of Underlay, VXLAN Overlay, LISP Control Plane, and TrustSec SGT Policy Plane.",
+            "source_url": "https://study-ccnp.com/cisco-sd-access-architecture-network-layer/",
+            "source_name": "Study CCNP"
+          }
         ]
       },
       "mcqs": [

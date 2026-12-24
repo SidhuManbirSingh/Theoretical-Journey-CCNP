@@ -52,6 +52,15 @@
           "DUAL selects the lowest-metric Successor and pre-qualifies loop-free Feasible Successors whose Reported Distance is strictly less than the current Feasible Distance (RD < FD).",
           "EIGRP Named Mode (`router eigrp <NAME>`) unifies IPv4/IPv6/VRF configuration, enables 64-bit Wide Metrics, and adds HMAC-SHA-256 authentication.",
           "Use `show ip eigrp neighbors` to inspect `Q Cnt` and `Hold` timers, and `show ip eigrp topology [all-links]` to verify Passive state, FD, and RD."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch07_7_1_eigrp_dual.png",
+            "title": "EIGRP DUAL Successor vs Feasible Successor",
+            "caption": "EIGRP topology showing Feasible Distance (FD), Reported Distance (RD), Successor, and Feasible Successor.",
+            "source_url": "https://oswalt.dev/2011/07/eigrp-feasible-successors/",
+            "source_name": "Oswalt.dev"
+          }
         ]
       },
       "mcqs": [

@@ -315,6 +315,15 @@
           "BPDU Guard (`spanning-tree portfast bpduguard default` or `bpduguard enable`) immediately err-disables any edge port that receives a BPDU.",
           "Global BPDU Filter reverts to normal STP upon receiving a BPDU, whereas Interface BPDU Filter (`spanning-tree bpdufilter enable`) drops all BPDUs and risks fatal Layer 2 loops.",
           "Verify STP protection triggers with `show spanning-tree inconsistentports`, `show interfaces status err-disabled`, and `show errdisable recovery`."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch03_3_2_stp_protections.png",
+            "title": "STP Root Guard, BPDU Guard & Loop Guard Placement",
+            "caption": "Where to deploy PortFast, BPDU Guard, Root Guard, and Loop Guard across an enterprise switched topology.",
+            "source_url": "https://www.networkacademy.io/ccna/spanning-tree/root-guard",
+            "source_name": "NetworkAcademy.IO"
+          }
         ]
       },
       "mcqs": [

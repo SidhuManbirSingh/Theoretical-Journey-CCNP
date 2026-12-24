@@ -52,6 +52,15 @@
           "DiffServ scales across large enterprises by classifying/marking at the edge and applying stateless DSCP Per-Hop Behaviors in the core.",
           "MQC uses class-map (defaults to match-all), policy-map (top-down first-match), and service-policy (input/output).",
           "Verify live packet/drop counters per class using 'show policy-map interface <intf>'."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch14_14_1_qos_policing_shaping.png",
+            "title": "QoS Policing vs Traffic Shaping",
+            "caption": "Comparison of QoS traffic policing (dropping/remarking excess) versus traffic shaping (buffering and smoothing).",
+            "source_url": "https://www.networkacademy.io/ccna/network-services/policing-and-shaping",
+            "source_name": "NetworkAcademy.IO"
+          }
         ]
       },
       "mcqs": [

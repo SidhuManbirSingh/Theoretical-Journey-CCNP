@@ -1,4 +1,5 @@
 import { getChapterById } from '../data/loader';
+import type { ChapterTestResult } from '../types/study';
 import { InlineMarkdown } from './InlineMarkdown';
 
 interface ChapterViewProps {
@@ -7,7 +8,9 @@ interface ChapterViewProps {
   onToggleTheme: () => void;
   onBackToGrid: () => void;
   onOpenSubsection: (subsectionId: string) => void;
+  onOpenChapterTest: (chapterId: string) => void;
   completedIds: string[];
+  testResult?: ChapterTestResult;
 }
 
 export function ChapterView({
@@ -16,7 +19,9 @@ export function ChapterView({
   onToggleTheme,
   onBackToGrid,
   onOpenSubsection,
+  onOpenChapterTest,
   completedIds,
+  testResult,
 }: ChapterViewProps) {
   const chapter = getChapterById(chapterId);
 
@@ -175,6 +180,39 @@ export function ChapterView({
               );
             })}
           </div>
+
+          {/* End-of-Chapter Mastery Test Card */}
+          {(() => {
+            const totalChapterMcqs = chapter.subsections.reduce((acc, s) => acc + s.mcqs.length, 0);
+            if (totalChapterMcqs === 0) return null;
+            return (
+              <section className="mt-8 rounded-lg border border-accent/50 bg-accent-tint p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-accent font-semibold">
+                    End-of-Chapter Assessment
+                  </div>
+                  <h2 className="text-[17px] font-semibold text-ink">
+                    Chapter {chapter.chapter_id} Mastery Test
+                  </h2>
+                  <p className="text-[13px] text-prose">
+                    {totalChapterMcqs} total questions across {totalCount} subsections ·{' '}
+                    {testResult
+                      ? `Best score: ${testResult.bestPct}% (${
+                          testResult.passed ? 'Passed' : 'Keep Reviewing'
+                        })`
+                      : '80% required to pass'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenChapterTest(chapter.chapter_id)}
+                  className="h-9 px-4 rounded-md border border-accent bg-accent text-white text-[13px] font-semibold hover:opacity-90 transition-opacity shrink-0"
+                >
+                  {testResult ? 'Retake Chapter Test →' : 'Start Chapter Test →'}
+                </button>
+              </section>
+            );
+          })()}
         </div>
       </main>
     </div>

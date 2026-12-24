@@ -55,6 +55,15 @@
           "Neighbors progress through Down -> Init -> 2-Way (DR/BDR election) -> ExStart (MTU & Master/Slave) -> Exchange -> Loading -> Full.",
           "DR/BDR election uses highest `ip ospf priority` (default 1, 0 = ineligible), then highest RID, and is non-preemptive.",
           "Use `show ip ospf neighbor` to verify `FULL/DR`, `FULL/BDR`, and `2WAY/DROTHER` states."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/ch08_8_1_ospf_states_dr.png",
+            "title": "OSPF Neighbor State Machine & DR/BDR Election",
+            "caption": "OSPFv2 neighbor adjacency state transitions from Down to Full alongside multiaccess DR/BDR election.",
+            "source_url": "https://www.firewall.cx/networking/routing-protocols/ospf-adjacency-neighbor-states-forming-process.html",
+            "source_name": "Firewall.cx"
+          }
         ]
       },
       "mcqs": [

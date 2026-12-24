@@ -55,6 +55,15 @@
           "MPLS enables a BGP-free core: P routers hold zero BGP/customer routes and forward using only the outer transport label bound to the Egress PE's `/32` loopback.",
           "MPLS L3VPNs combine VRF isolation (RD + RT) with MP-BGP VPNv4 to support overlapping customer IP addressing without full-mesh overlay tunnels.",
           "Never summarize PE `/32` loopbacks in the core IGP; LDP requires exact `/32` FECs to stitch an unbroken end-to-end transport LSP."
+        ],
+        "visual_diagrams": [
+          {
+            "image": "study_visuals/b1_1_mpls_shim_header.webp",
+            "title": "MPLS Shim Header & Label Stack",
+            "caption": "32-bit MPLS shim header fields: 20-bit Label, 3-bit EXP (CoS), 1-bit Bottom-of-Stack (S), and 8-bit TTL.",
+            "source_url": "https://www.geeksforgeeks.org/computer-networks/multi-protocol-label-switching-mpls/",
+            "source_name": "GeeksforGeeks"
+          }
         ]
       },
       "mcqs": [
