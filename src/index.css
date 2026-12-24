@@ -71,6 +71,12 @@
   }
 }
 
+.scribble-no-select {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .editorial-prose {
   font-size: 15.5px;
   line-height: 1.7;

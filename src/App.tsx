@@ -5,6 +5,7 @@ import { CheckpointExamsView } from './components/CheckpointExamsView';
 import { LandingPage } from './components/LandingPage';
 import { LegacyWirelessView } from './components/LegacyWirelessView';
 import { QuizReadmeView } from './components/QuizReadmeView';
+import { ScribbleLayer } from './components/ScribbleLayer';
 import { Sidebar } from './components/Sidebar';
 import { SubsectionView } from './components/SubsectionView';
 import { TopBar } from './components/TopBar';
@@ -141,8 +142,12 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  let pageKey = 'home';
+  let content: JSX.Element;
+
   if (routeMode === 'landing') {
-    return (
+    pageKey = 'home';
+    content = (
       <LandingPage
         isDark={isDark}
         onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
@@ -155,10 +160,9 @@ export function App() {
         chapterTests={chapterTests}
       />
     );
-  }
-
-  if (routeMode === 'chapter') {
-    return (
+  } else if (routeMode === 'chapter') {
+    pageKey = `chapter-${activeChapterId}`;
+    content = (
       <ChapterView
         chapterId={activeChapterId}
         isDark={isDark}
@@ -170,12 +174,11 @@ export function App() {
         testResult={chapterTests[activeChapterId]}
       />
     );
-  }
-
-  if (routeMode === 'chapter-test') {
+  } else if (routeMode === 'chapter-test') {
     const nextChId = getNextChapterId(activeChapterId);
     const nextCh = nextChId ? getChapterById(nextChId) : null;
-    return (
+    pageKey = `chapter-test-${activeChapterId}`;
+    content = (
       <ChapterTestView
         key={activeChapterId}
         chapterId={activeChapterId}
@@ -190,10 +193,9 @@ export function App() {
         onSaveResult={saveChapterTestResult}
       />
     );
-  }
-
-  if (routeMode === 'quiz-bank') {
-    return (
+  } else if (routeMode === 'quiz-bank') {
+    pageKey = 'quiz-bank';
+    content = (
       <QuizReadmeView
         isDark={isDark}
         onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
@@ -202,10 +204,9 @@ export function App() {
         onBackHome={goHome}
       />
     );
-  }
-
-  if (routeMode === 'checkpoint-exams') {
-    return (
+  } else if (routeMode === 'checkpoint-exams') {
+    pageKey = 'checkpoint-exams';
+    content = (
       <CheckpointExamsView
         isDark={isDark}
         onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
@@ -214,91 +215,99 @@ export function App() {
         onBackHome={goHome}
       />
     );
-  }
+  } else {
+    const currentIdx = flatNavItems.findIndex((item) => item.id === activeId);
+    const prevItem = currentIdx > 0 ? flatNavItems[currentIdx - 1] : null;
+    const nextItem =
+      currentIdx >= 0 && currentIdx < flatNavItems.length - 1
+        ? flatNavItems[currentIdx + 1]
+        : null;
 
-  const currentIdx = flatNavItems.findIndex((item) => item.id === activeId);
-  const prevItem = currentIdx > 0 ? flatNavItems[currentIdx - 1] : null;
-  const nextItem =
-    currentIdx >= 0 && currentIdx < flatNavItems.length - 1
-      ? flatNavItems[currentIdx + 1]
-      : null;
+    const entry = activeId === 'legacy-wireless' ? null : getSubsectionEntry(activeId);
+    const isCompleted = completedIds.includes(activeId);
 
-  const entry = activeId === 'legacy-wireless' ? null : getSubsectionEntry(activeId);
-  const isCompleted = completedIds.includes(activeId);
+    const toggleComplete = () => {
+      setCompletedIds((prev) =>
+        prev.includes(activeId) ? prev.filter((id) => id !== activeId) : [...prev, activeId]
+      );
+    };
 
-  const toggleComplete = () => {
-    setCompletedIds((prev) =>
-      prev.includes(activeId) ? prev.filter((id) => id !== activeId) : [...prev, activeId]
-    );
-  };
+    const breadcrumb =
+      activeId === 'legacy-wireless'
+        ? 'Legacy Archive / Wireless Overview (Ch 17–21)'
+        : entry
+          ? `${entry.chapter.part} / Ch ${entry.chapter.chapter_id}: ${entry.chapter.title}`
+          : 'Theoretical Journey — CCNP';
 
-  const breadcrumb =
-    activeId === 'legacy-wireless'
-      ? 'Legacy Archive / Wireless Overview (Ch 17–21)'
-      : entry
-        ? `${entry.chapter.part} / Ch ${entry.chapter.chapter_id}: ${entry.chapter.title}`
-        : 'Theoretical Journey — CCNP';
+    const pageBadge = entry
+      ? entry.isBonus
+        ? 'ENARSI Bonus'
+        : `pp. ${entry.subsection.page_range.book}`
+      : undefined;
 
-  const pageBadge = entry
-    ? entry.isBonus
-      ? 'ENARSI Bonus'
-      : `pp. ${entry.subsection.page_range.book}`
-    : undefined;
-
-  return (
-    <div className="min-h-screen flex bg-canvas text-ink">
-      <Sidebar
-        isOpen={sidebarOpen}
-        activeId={activeId}
-        onSelect={(id) => openStudy(id)}
-        onOpenChapterTest={openChapterTest}
-        completedIds={completedIds}
-        chapterTests={chapterTests}
-        totalCoreCount={coreSubsectionIds.length}
-        isDark={isDark}
-        onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
-        onGoHome={goHome}
-      />
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        <TopBar
-          sidebarOpen={sidebarOpen}
-          onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+    pageKey = `study-${activeId}`;
+    content = (
+      <div className="min-h-screen flex bg-canvas text-ink">
+        <Sidebar
+          isOpen={sidebarOpen}
+          activeId={activeId}
+          onSelect={(id) => openStudy(id)}
+          onOpenChapterTest={openChapterTest}
+          completedIds={completedIds}
+          chapterTests={chapterTests}
+          totalCoreCount={coreSubsectionIds.length}
+          isDark={isDark}
+          onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
           onGoHome={goHome}
-          onOpenChapter={entry ? () => openChapter(entry.chapter.chapter_id) : undefined}
-          chapterLabel={entry ? `Ch ${entry.chapter.chapter_id}: ${entry.chapter.title}` : undefined}
-          breadcrumb={breadcrumb}
-          pageBadge={pageBadge}
-          isCompleted={entry ? isCompleted : undefined}
-          onToggleComplete={entry ? toggleComplete : undefined}
         />
 
-        <main className="flex-1">
-          {activeId === 'legacy-wireless' ? (
-            <LegacyWirelessView
-              isDark={isDark}
-              onPrev={prevItem ? () => openStudy(prevItem.id) : null}
-              prevLabel={prevItem ? `${prevItem.id} ${prevItem.title}` : undefined}
-            />
-          ) : entry ? (
-            <SubsectionView
-              chapter={entry.chapter}
-              subsection={entry.subsection}
-              isDark={isDark}
-              onPrev={prevItem ? () => openStudy(prevItem.id) : null}
-              onNext={nextItem ? () => openStudy(nextItem.id) : null}
-              prevLabel={prevItem ? `${prevItem.id} ${prevItem.title}` : undefined}
-              nextLabel={nextItem ? `${nextItem.id} ${nextItem.title}` : undefined}
-              onOpenChapterTest={() => openChapterTest(entry.chapter.chapter_id)}
-              chapterTestResult={chapterTests[entry.chapter.chapter_id]}
-            />
-          ) : (
-            <div className="max-w-[68ch] mx-auto px-8 pt-12 text-muted text-[15px]">
-              Select a topic from the sidebar to begin.
-            </div>
-          )}
-        </main>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <TopBar
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+            onGoHome={goHome}
+            onOpenChapter={entry ? () => openChapter(entry.chapter.chapter_id) : undefined}
+            chapterLabel={entry ? `Ch ${entry.chapter.chapter_id}: ${entry.chapter.title}` : undefined}
+            breadcrumb={breadcrumb}
+            pageBadge={pageBadge}
+            isCompleted={entry ? isCompleted : undefined}
+            onToggleComplete={entry ? toggleComplete : undefined}
+          />
+
+          <main className="flex-1">
+            {activeId === 'legacy-wireless' ? (
+              <LegacyWirelessView
+                isDark={isDark}
+                onPrev={prevItem ? () => openStudy(prevItem.id) : null}
+                prevLabel={prevItem ? `${prevItem.id} ${prevItem.title}` : undefined}
+              />
+            ) : entry ? (
+              <SubsectionView
+                chapter={entry.chapter}
+                subsection={entry.subsection}
+                isDark={isDark}
+                onPrev={prevItem ? () => openStudy(prevItem.id) : null}
+                onNext={nextItem ? () => openStudy(nextItem.id) : null}
+                prevLabel={prevItem ? `${prevItem.id} ${prevItem.title}` : undefined}
+                nextLabel={nextItem ? `${nextItem.id} ${nextItem.title}` : undefined}
+                onOpenChapterTest={() => openChapterTest(entry.chapter.chapter_id)}
+                chapterTestResult={chapterTests[entry.chapter.chapter_id]}
+              />
+            ) : (
+              <div className="max-w-[68ch] mx-auto px-8 pt-12 text-muted text-[15px]">
+                Select a topic from the sidebar to begin.
+              </div>
+            )}
+          </main>
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="relative min-h-screen">
+      {content}
+      <ScribbleLayer pageKey={pageKey} isDark={isDark} />
     </div>
   );
 }
