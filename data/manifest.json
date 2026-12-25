@@ -40,7 +40,7 @@
     "grand_total_mcqs": 818,
     "grand_total_practical_labs": 116,
     "total_mermaid_diagrams": 230,
-    "total_deep_dive_words": 116841,
+    "total_deep_dive_words": 146683,
     "min_deep_dive_words": 950,
     "avg_deep_dive_words": 1053
   },
@@ -78,12 +78,15 @@
               "practical_applicable": false,
               "topics_covered": [
                 "Control Plane vs. Data Plane vs. Management Plane",
-                "OSI / TCP-IP Encapsulation & De-encapsulation",
-                "L2 Frame vs. L3 Packet Header Roles"
+                "OSI / TCP-IP Encapsulation, De-encapsulation & Host Layer 3 Decision",
+                "Evolution of Bridges, Switches, Routers, ASICs & Multilayer Switches",
+                "Layer 2 Addressing Across Technologies (MAC/OUI, DLCI, MPLS Labels)",
+                "L2 Frame vs. L3 Packet Header Fields, Bit Widths & EtherTypes",
+                "IOS-XE Control Plane Policing (CoPP) & Plane-Isolation Verification"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1159
+              "deep_dive_words": 1327
             },
             {
               "id": "1.2",
@@ -95,15 +98,17 @@
               "exam_domain": "3.1.a Troubleshoot static and dynamic 802.1q trunking protocols",
               "practical_applicable": true,
               "topics_covered": [
-                "Collision Domains & Broadcast Domains",
-                "Content Addressable Memory (CAM) Table & MAC Learning",
-                "Address Resolution Protocol (ARP)",
-                "Virtual LANs (VLANs), Access Ports & Trunk Ports (802.1Q / ISL / Native VLAN)",
-                "Layer 2 Diagnostic Commands (show mac address-table, show interfaces switchport, show interfaces status)"
+                "Collision Domains (Hub vs. Switch, CSMA/CD) & Broadcast Domains (/24 Rule)",
+                "CAM Table Mechanics, MAC Learning, Static Entries & Overflow Attacks",
+                "Address Resolution Protocol (ARP, GARP, Proxy ARP & First-Packet Hold)",
+                "Virtual LANs (VLANs), Numbering, vlan.dat & 20/80 Design Rule",
+                "Access Ports, Voice VLANs (CDP/LLDP-MED) & Deleted-VLAN Edge Cases",
+                "802.1Q vs. ISL Trunking, Native VLANs, Allowed VLANs & DTP Negotiation",
+                "Layer 2 Diagnostic Commands (show mac address-table, show interfaces switchport, show interfaces trunk, show interfaces status)"
               ],
               "mcq_count": 10,
               "practical_count": 2,
-              "deep_dive_words": 1266
+              "deep_dive_words": 2133
             },
             {
               "id": "1.3",
@@ -115,14 +120,16 @@
               "exam_domain": "3.0 Infrastructure (30%) — Foundational",
               "practical_applicable": true,
               "topics_covered": [
-                "Local Network Forwarding (Same-Subnet ARP + L2 Rewrite)",
-                "Packet Routing (Different-Subnet Hop-by-Hop L2 Rewrite & TTL Decrement)",
-                "IP Address Assignment (Routed Ports, SVIs, Subinterfaces)",
-                "Verification of IP Addresses"
+                "Local Network Forwarding (Same-Subnet ARP & L2 Encapsulation)",
+                "Packet Routing (Cross-Subnet LPM, Hop-by-Hop L2 Rewrite, TTL & Checksum)",
+                "Connected Routes (AD 0, Up/Up Requirement) & Secondary IPv4 vs. Multiple IPv6",
+                "Layer 3 Interfaces: Routed Ports (no switchport), SVIs (Autostate) & Subinterfaces",
+                "Control-Plane Behaviors: ICMP Redirects, Proxy ARP & IPv6 Unicast Routing",
+                "IOS-XE IP Verification (show ip interface brief, show vlan internal usage, show ip route, show ip arp)"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1175
+              "deep_dive_words": 1222
             },
             {
               "id": "1.4",
@@ -134,21 +141,21 @@
               "exam_domain": "3.0 Infrastructure (30%) — Hardware/Software Switching",
               "practical_applicable": true,
               "topics_covered": [
-                "Process Switching & Fast Switching",
-                "Cisco Express Forwarding (CEF): FIB & Adjacency Table",
-                "Ternary Content Addressable Memory (TCAM)",
-                "Centralized Forwarding vs. Distributed Forwarding",
-                "Software CEF vs. Hardware CEF",
-                "Switch Database Management (SDM) Templates"
+                "Process Switching (10-Step CPU Path) & Fast Switching (4 Drawbacks / Deprecation)",
+                "Cisco Express Forwarding (CEF): FIB, Adjacency Table & Recursive Pointers",
+                "Ternary Content Addressable Memory (TCAM) & VMR Format",
+                "Centralized vs. Distributed Forwarding (dCEF) & ASICs vs. NPUs",
+                "Stateful Switchover (SSO) & Route Processor Checkpointing",
+                "Switch Database Management (SDM) Templates & Catalyst 9300 Resource Limits"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1247
+              "deep_dive_words": 1300
             }
           ],
           "mcq_count": 29,
           "practical_count": 4,
-          "deep_dive_words": 4847
+          "deep_dive_words": 5982
         }
       ]
     },
@@ -184,13 +191,14 @@
               "exam_domain": "3.1.c STP/RSTP (30% Infrastructure)",
               "practical_applicable": false,
               "topics_covered": [
-                "IEEE 802.1D STP Purpose & Loop Prevention",
-                "802.1D Port States (Disabled, Blocking, Listening, Learning, Forwarding)",
-                "802.1D Port Types & STP Key Terminology (BPDU, BID, RPC)"
+                "IEEE 802.1D STP Purpose, Broadcast Storms, CAM Flapping & Duplicate Frames",
+                "802.1D BPDU Frame Structure, Multicast MACs, TCNs & Extended System ID (802.1t)",
+                "802.1D Port States (Disabled, Blocking, Listening, Learning, Forwarding & Broken)",
+                "802.1D Port Roles (Root, Designated, Non-Designated) & STP Flavor Comparison"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 965
+              "deep_dive_words": 1549
             },
             {
               "id": "2.2",
@@ -202,14 +210,15 @@
               "exam_domain": "3.1.c STP/RSTP (30% Infrastructure)",
               "practical_applicable": true,
               "topics_covered": [
-                "Spanning Tree Path Cost (802.1D-1998 vs. 802.1t Long Cost)",
-                "Root Bridge Election & Bridge ID Tie-Breakers",
-                "Root Port & Designated / Blocked Port Selection",
-                "Verification of VLANs on Trunk Links (PVST+ / Rapid PVST+)"
+                "Complete 5-Step STP Election Tie-Breaker (Root BID, Ingress RPC, Sender BID, Sender PID, Local PID)",
+                "Spanning Tree Path Cost: 802.1D-1998 Short (16-bit) vs. 802.1t Long (32-bit)",
+                "Root Port, Designated Port & Blocked Port Placement Walkthrough",
+                "Root-Only Timer Authority & STP Bridge Diameter Limits",
+                "Per-VLAN Trunk Forwarding Verification (PVST+ / Rapid PVST+)"
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 1001
+              "deep_dive_words": 1281
             },
             {
               "id": "2.3",
@@ -221,13 +230,14 @@
               "exam_domain": "3.1.c STP/RSTP (30% Infrastructure)",
               "practical_applicable": false,
               "topics_covered": [
-                "TCN BPDUs & MAC Aging Timer Reduction (300s to 15s Forward Delay)",
-                "Converging with Direct Link Failures",
-                "Converging with Indirect Link Failures (MaxAge 20s + 2x15s)"
+                "TCN BPDUs, TCA Acknowledgments & CAM Aging Reduction (300s to 15s)",
+                "Direct Link Failure Scenarios (30s Convergence)",
+                "Indirect Link Failure Mechanics & Inferior BPDUs (50s Convergence)",
+                "Legacy 802.1D Enhancements (UplinkFast & BackboneFast) & Root Removal Edge Case"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1054
+              "deep_dive_words": 1183
             },
             {
               "id": "2.4",
@@ -239,20 +249,20 @@
               "exam_domain": "3.1.c Configure and verify RSTP (30% Infrastructure)",
               "practical_applicable": true,
               "topics_covered": [
-                "RSTP (802.1w) Port States (Discarding, Learning, Forwarding)",
-                "RSTP Port Roles (Root, Designated, Alternate, Backup)",
-                "RSTP Edge, Point-to-Point, and Shared Port Types",
-                "Building the RSTP Topology & Proposal/Agreement Sync Handshake",
-                "RSTP Convergence & Topology Change Flushing"
+                "RSTP (802.1w) Port States (Discarding, Learning, Forwarding) & 4 Roles (Root, Designated, Alternate, Backup)",
+                "RSTP Port Types (Edge, Point-to-Point, Shared) & Link-Type Overrides",
+                "RSTP Version 2 BPDU & Complete 8-Bit Flags Byte",
+                "Proposal/Agreement Synchronization Handshake & Sync-Storm Edge Case",
+                "3x Hello (6s) Keepalive, TC Immediate Flushing & 802.1D Backward Compatibility"
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 1073
+              "deep_dive_words": 1314
             }
           ],
           "mcq_count": 28,
           "practical_count": 4,
-          "deep_dive_words": 4093
+          "deep_dive_words": 5327
         },
         {
           "chapter_id": "3",
@@ -281,13 +291,14 @@
               "exam_domain": "3.1.c Configure and verify STP enhancements",
               "practical_applicable": true,
               "topics_covered": [
-                "Placing the Root Bridge (priority vs. root primary/secondary macros)",
-                "Modifying STP Root Port and Blocked Switch Port Locations (Cost)",
-                "Modifying STP Port Priority (Sender Port-ID Tie-Breaker)"
+                "Placing the Root Bridge (Explicit priority vs. root primary/secondary Macros)",
+                "Aligning STP Root Bridges with HSRP/VRRP Active Gateways",
+                "Modifying Root Port & Blocked Port Locations via STP Path Cost",
+                "Breaking Parallel-Link Ties via Upstream STP Port Priority & Root-Only Timers"
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 1026
+              "deep_dive_words": 999
             },
             {
               "id": "3.2",
@@ -299,14 +310,15 @@
               "exam_domain": "3.1.c Root Guard & BPDU Guard (30% Infrastructure)",
               "practical_applicable": true,
               "topics_covered": [
-                "Root Guard (Root-Inconsistent State)",
-                "STP PortFast (Access & Trunk)",
-                "BPDU Guard (Err-Disable on BPDU Receipt)",
-                "BPDU Filter (Global vs. Interface-Level Behavioral Trap)"
+                "Root Guard (Root-Inconsistent Blocking & Automatic Recovery)",
+                "STP PortFast (Access Default vs. Hypervisor Trunk)",
+                "BPDU Guard (Global vs. Interface Err-Disable & Auto-Recovery)",
+                "BPDU Filter (Global Safe Fallback vs. Interface Loop Risk) & Feature Interaction Matrix",
+                "MACFLAP Syslog Detection & Verification Commands"
               ],
               "mcq_count": 10,
               "practical_count": 2,
-              "deep_dive_words": 1005
+              "deep_dive_words": 984
             },
             {
               "id": "3.3",
@@ -318,18 +330,19 @@
               "exam_domain": "3.1.c STP Loop Protection (30% Infrastructure)",
               "practical_applicable": true,
               "topics_covered": [
-                "Unidirectional Link Failure Mechanics",
-                "STP Loop Guard (Loop-Inconsistent State)",
-                "Unidirectional Link Detection (UDLD Normal vs. Aggressive)"
+                "Unidirectional Link Failure Mechanics (Fiber TX/RX Breaks & ASIC BPDU Hangs)",
+                "STP Loop Guard (Loop-Inconsistent Blocking & Auto-Recovery)",
+                "UDLD Frame Format, Timers (15s/5s) & Normal vs. Aggressive Modes",
+                "Global Fiber-Only vs. Copper Interface UDLD & Why Deploy Both"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1019
+              "deep_dive_words": 985
             }
           ],
           "mcq_count": 24,
           "practical_count": 5,
-          "deep_dive_words": 3050
+          "deep_dive_words": 2968
         },
         {
           "chapter_id": "4",
@@ -358,13 +371,14 @@
               "exam_domain": "3.1.c MST (30% Infrastructure)",
               "practical_applicable": false,
               "topics_covered": [
-                "Multiple Spanning Tree Protocol (802.1s) Motivation vs. PVST+",
-                "MST Instances (MSTIs) & IST (MSTI 0) / CST / CIST",
-                "MST Regions & Configuration Digest"
+                "MSTP (802.1s) Motivation vs. PVST+ / Rapid PVST+ Scalability",
+                "Hierarchical Trees: IST (MSTI 0), MSTIs (MST1+), CST & CIST",
+                "MST Regions, Virtual Bridge Model & 16-Byte MD5 Configuration Digest",
+                "MST Version 3 BPDU Structure (M-Records & Remaining Hops)"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 1011
+              "deep_dive_words": 1143
             },
             {
               "id": "4.2",
@@ -376,12 +390,13 @@
               "exam_domain": "3.1.c Configure and verify MST",
               "practical_applicable": true,
               "topics_covered": [
-                "MST Region Name, Revision Number, and VLAN-to-Instance Mapping",
-                "MST Verification (show spanning-tree mst configuration, show spanning-tree mst)"
+                "MST Region Name, Manual Revision & VLAN-to-Instance Mapping",
+                "Atomic Commit Workflow (show pending, exit vs. abort) & Pre-Mapping Strategy",
+                "MST Verification (show spanning-tree mst configuration/digest, mst <id>, interface, summary)"
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 996
+              "deep_dive_words": 848
             },
             {
               "id": "4.3",
@@ -393,12 +408,14 @@
               "exam_domain": "3.1.c Configure and verify MST",
               "practical_applicable": true,
               "topics_covered": [
-                "MST Root Bridge & Cost/Priority Tuning per MSTI",
-                "Internal vs. External Path Cost in CIST"
+                "MST Root Bridge Placement (priority, root primary/secondary) & Per-MSTI Load Balancing",
+                "32-Bit 802.1t Long Cost Default, Upstream Port Priority & Global max-hops Tuning",
+                "CIST External vs. Internal Path Cost & Master Port (Mstr) Mechanics",
+                "Global MST Timers & Ignored Per-VLAN STP Commands"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1057
+              "deep_dive_words": 852
             },
             {
               "id": "4.4",
@@ -410,19 +427,19 @@
               "exam_domain": "3.1.c MST Troubleshooting",
               "practical_applicable": true,
               "topics_covered": [
-                "VLAN Assignment to the IST",
-                "Trunk Link Pruning vs. MSTI Consistency",
-                "MST Region Boundary Splits",
-                "MST Region as the Root Bridge vs. Not a Root Bridge for Any VLAN"
+                "Unmapped VLANs Assigned to IST (MSTI 0)",
+                "Trunk Link Pruning vs. MSTI Consistency (Traffic Blackholing)",
+                "MST Region Boundary Splits (Name, Revision & MD5 Digest Drift)",
+                "PVST Simulation Rules (MST Region as Root vs. Not Root for Any VLAN) & Remediation Playbook"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 984
+              "deep_dive_words": 917
             }
           ],
           "mcq_count": 28,
           "practical_count": 4,
-          "deep_dive_words": 4048
+          "deep_dive_words": 3760
         },
         {
           "chapter_id": "5",
@@ -452,13 +469,14 @@
               "exam_domain": "3.1.a 802.1q Trunking & VLAN Management",
               "practical_applicable": true,
               "topics_covered": [
-                "VTP Communication & Configuration Revision Number Trap",
-                "VTP Versions (v1, v2, v3) & Modes (Server, Client, Transparent, Off)",
-                "VTP Configuration, Verification & VTP Pruning"
+                "VTP Communication, 4 Message Types & Configuration Revision Number Trap",
+                "VTP Versions (v1, v2, v3) & Operating Modes (Server, Client, Transparent, Off)",
+                "VTPv3 Primary Server Election (VLAN & MST), Hidden/Secret Passwords & Verification",
+                "VTP Pruning (Global & Per-Interface Eligibility)"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1426
+              "deep_dive_words": 1402
             },
             {
               "id": "5.2",
@@ -470,12 +488,14 @@
               "exam_domain": "3.1.a Troubleshoot static and dynamic 802.1q trunking protocols",
               "practical_applicable": true,
               "topics_covered": [
-                "DTP Negotiation Matrix (Access, Trunk, Dynamic Auto, Dynamic Desirable, Nonegotiate)",
-                "Native VLAN Mismatch & Security Hardening"
+                "802.1Q vs. ISL Trunk Encapsulation & DTP Protocol Mechanics",
+                "Complete 5x5 DTP Negotiation Matrix & VTP Domain Mismatch Trap",
+                "Switch-Spoofing & Double-Tagging VLAN Hopping Attacks + 3-Layer Defense",
+                "Verification (show interfaces switchport, show dtp interface, show dtp)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1187
+              "deep_dive_words": 913
             },
             {
               "id": "5.3",
@@ -487,14 +507,14 @@
               "exam_domain": "3.1.b Troubleshoot static and dynamic EtherChannels",
               "practical_applicable": true,
               "topics_covered": [
-                "Static (On) vs. Dynamic Link Aggregation",
-                "PAgP Port Modes (Desirable, Auto) & LACP Port Modes (Active, Passive)",
-                "EtherChannel Configuration (L2 & L3 Port-Channels)",
-                "Verifying EtherChannel Status, Neighbors & Packets"
+                "EtherChannel Benefits, DWDM Link-State Propagation Trap & Static vs. Dynamic Protocols",
+                "PAgP (desirable/auto, non-silent) & LACP (active/passive) Negotiation Matrices",
+                "Layer 2 vs. Layer 3 Routed EtherChannels, Internal VLANs & Split-Horizon",
+                "Complete show etherchannel summary Flag Reference, Neighbors & Counters"
               ],
               "mcq_count": 12,
               "practical_count": 2,
-              "deep_dive_words": 1010
+              "deep_dive_words": 1200
             },
             {
               "id": "5.4",
@@ -506,13 +526,14 @@
               "exam_domain": "3.1.b Troubleshoot static and dynamic EtherChannels",
               "practical_applicable": true,
               "topics_covered": [
-                "LACP Fast (1-second rate)",
-                "Minimum & Maximum Number of EtherChannel Member Interfaces",
-                "LACP System Priority & LACP Interface Priority (Hot-Standby Member Selection)"
+                "LACP Fast Rate (1s / 3s Timeout vs. Slow 30s / 90s Timeout)",
+                "Minimum Links (port-channel min-links) & Maximum Bundle (lacp max-bundle)",
+                "LACP System Priority & Interface Priority (Hot-Standby Election Logic)",
+                "LACPDU Frame Structure & 8-Bit Port State Bitmask (0x3D, 0x3F, 0x07)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1085
+              "deep_dive_words": 962
             },
             {
               "id": "5.5",
@@ -524,17 +545,19 @@
               "exam_domain": "3.1.b Troubleshoot static and dynamic EtherChannels",
               "practical_applicable": true,
               "topics_covered": [
-                "Troubleshooting EtherChannel Consistency Parameters (Speed, Duplex, VLANs, Native VLAN, MTU)",
-                "Load Balancing Traffic with EtherChannel Bundles (port-channel load-balance XOR hash)"
+                "All 9 Mandatory EtherChannel Consistency Parameters & Troubleshooting Checklist",
+                "Per-Flow XOR Load-Balancing Hash & All 13 IOS-XE Hash Options",
+                "Exact 0-Indexed Binary Hash Mapping & Non-Power-of-2 Imbalance Math",
+                "Verification (show etherchannel detail/port/load-balance, test etherchannel load-balance)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1118
+              "deep_dive_words": 1055
             }
           ],
           "mcq_count": 37,
           "practical_count": 7,
-          "deep_dive_words": 5826
+          "deep_dive_words": 5532
         }
       ]
     },
@@ -573,14 +596,16 @@
               "exam_domain": "3.2.a Compare routing concepts (30% Infrastructure)",
               "practical_applicable": false,
               "topics_covered": [
+                "Core Routing Terminology, Static vs. Dynamic Routing & Classful vs. Classless",
+                "IGP vs. EGP Taxonomy (iBGP vs. eBGP) & Autonomous System Numbers",
                 "Distance Vector Algorithms (Bellman-Ford, Split Horizon, Poison Reverse)",
-                "Enhanced Distance Vector Algorithms (DUAL)",
-                "Link-State Algorithms (Dijkstra SPF, LSDB)",
-                "Path Vector Algorithm (BGP AS_PATH)"
+                "Enhanced Distance Vector Algorithms (EIGRP DUAL)",
+                "Link-State Algorithms (OSPF LSAs, IS-IS LSPs, Dijkstra SPF, LSDB)",
+                "Path Vector Algorithm (BGP Path Attributes & AS_PATH Loop Prevention)"
               ],
               "mcq_count": 9,
               "practical_count": 0,
-              "deep_dive_words": 1040
+              "deep_dive_words": 1389
             },
             {
               "id": "6.2",
@@ -592,14 +617,14 @@
               "exam_domain": "3.2.a Routing Path Selection & Load Balancing",
               "practical_applicable": false,
               "topics_covered": [
-                "Longest Prefix Length Match",
-                "Administrative Distance (AD) Tie-Breaker",
-                "Routing Metrics",
+                "Longest Prefix Length Match (Data-Plane FIB)",
+                "RIB Next-Hop Reachability & Administrative Distance (AD) Tie-Breaker",
+                "RIB Insertion / Withdrawal Logic & Protocol Order of Processing",
                 "Equal-Cost Multipathing (ECMP) & Unequal-Cost Load Balancing (Variance)"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1103
+              "deep_dive_words": 1164
             },
             {
               "id": "6.3",
@@ -612,13 +637,13 @@
               "practical_applicable": true,
               "topics_covered": [
                 "Directly Attached, Recursive, and Fully Specified Static Routes",
-                "Floating Static Routing (AD Manipulation)",
-                "Static Routes to Null0 Interfaces (Loop Prevention)",
-                "IPv6 Static Routes"
+                "Default Routing (0.0.0.0/0) & Floating Static Routes with IP SLA Tracking",
+                "Static Routes to Null0 Interfaces (Summary Loop Prevention & RTBH)",
+                "IPv6 Static Routes (Link-Local vs. Global Unicast)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1088
+              "deep_dive_words": 1035
             },
             {
               "id": "6.4",
@@ -630,12 +655,14 @@
               "exam_domain": "3.2.d Describe policy-based routing",
               "practical_applicable": true,
               "topics_covered": [
-                "PBR vs. Destination-Based RIB Forwarding",
-                "Route-Map Match/Set Logic, set ip next-hop vs. default next-hop, Local PBR"
+                "PBR vs. Destination-Based RIB Forwarding & Trade-Offs",
+                "Route-Map Match/Set Logic, set ip next-hop vs. set ip default next-hop",
+                "Transit PBR vs. Local PBR & Next-Hop verify-availability Tracking",
+                "PBR Order of Operations with ACLs, QoS & NAT"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1026
+              "deep_dive_words": 893
             },
             {
               "id": "6.5",
@@ -647,17 +674,19 @@
               "exam_domain": "2.2.a Configure and verify VRF (10% Virtualization)",
               "practical_applicable": true,
               "topics_covered": [
-                "VRF-Lite Control-Plane & RIB/FIB Isolation",
-                "VRF-Aware Routing Protocols, Overlapping Subnets & Verification"
+                "VRF vs. VRF-Lite Architecture & Control-Plane/RIB/FIB Isolation",
+                "Modern vrf definition vs. Legacy ip vrf & Overlapping Subnets",
+                "VRF-Aware Routing Protocols (capability vrf-lite), Mgmt-vrf & Route Leaking",
+                "VRF Verification & Troubleshooting Commands"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1030
+              "deep_dive_words": 819
             }
           ],
           "mcq_count": 33,
           "practical_count": 5,
-          "deep_dive_words": 5287
+          "deep_dive_words": 5300
         },
         {
           "chapter_id": "7",
@@ -686,13 +715,14 @@
               "exam_domain": "3.2.a Compare routing concepts of EIGRP and OSPF",
               "practical_applicable": true,
               "topics_covered": [
-                "Autonomous Systems & Named vs. Classic Mode",
-                "EIGRP Terminology (FD, RD/AD, Successor, Feasible Successor, Feasibility Condition)",
-                "Topology Table & EIGRP Neighbor Requirements (ASN, K-values, Subnet, Auth)"
+                "EIGRP Architecture, IP Protocol 88, RTP & 5 Core Packet Types",
+                "Neighbor Discovery, Router ID Selection, Static Neighbors & CR Mode",
+                "DUAL Terminology (FD, RD/AD, Successor, Feasible Successor, Feasibility Condition)",
+                "Classic Mode vs. Named Mode Configuration & Verification"
               ],
               "mcq_count": 12,
               "practical_count": 2,
-              "deep_dive_words": 1033
+              "deep_dive_words": 1063
             },
             {
               "id": "7.2",
@@ -704,13 +734,14 @@
               "exam_domain": "3.2.a EIGRP Metrics & Load Balancing",
               "practical_applicable": true,
               "topics_covered": [
-                "Classic Metrics vs. Wide Metrics (64-bit / RIB Scale 65535)",
-                "Metric Backward Compatibility",
-                "ECMP & Unequal-Cost Load Balancing (Variance)"
+                "Classic Metrics (32-Bit) & Default Interface Bandwidth/Delay Values",
+                "Wide Metrics (64-Bit / RIB Scale 128) & Backward Compatibility",
+                "K-Value Manipulation & Delay Tuning Best Practices",
+                "ECMP & Unequal-Cost Load Balancing (Variance & Traffic-Share)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1027
+              "deep_dive_words": 927
             },
             {
               "id": "7.3",
@@ -722,12 +753,14 @@
               "exam_domain": "3.2.a EIGRP Path Operations & Convergence",
               "practical_applicable": true,
               "topics_covered": [
-                "Hello & Hold Timers (Non-Symmetrical Hold Advertisement)",
-                "DUAL Active State, Query/Reply & Stuck-In-Active (SIA) Mechanics"
+                "Failure Detection, Hello/Hold Timers & Graceful Shutdown",
+                "DUAL Convergence (Local vs. Active Queries) & Query Boundaries",
+                "Stuck-In-Active (SIA), SIA-Query/SIA-Reply & Root Causes",
+                "Query Bounding: EIGRP Stub Options & DMVPN Split Horizon"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1041
+              "deep_dive_words": 934
             },
             {
               "id": "7.4",
@@ -739,17 +772,19 @@
               "exam_domain": "3.2.a EIGRP Path Operations",
               "practical_applicable": true,
               "topics_covered": [
-                "Manual Interface Summarization & Null0 Discard Route",
-                "Auto-Summarization Behavior & Best-Metric Inheritance"
+                "Auto-Summarization vs. Manual Interface Summarization",
+                "Binary Summary Calculation, Null0 Discard Route (AD 5) & leak-map",
+                "Named Mode, Classic Mode & IPv6 EIGRP Summarization",
+                "Summarization Design Best Practices & Verification"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 976
+              "deep_dive_words": 687
             }
           ],
           "mcq_count": 30,
           "practical_count": 5,
-          "deep_dive_words": 4077
+          "deep_dive_words": 3611
         },
         {
           "chapter_id": "8",
@@ -778,14 +813,17 @@
               "exam_domain": "3.2.b OSPFv2 Neighbor Adjacency & DR/BDR",
               "practical_applicable": false,
               "topics_covered": [
-                "Inter-Router Communication (IP Protocol 89, 224.0.0.5 & 224.0.0.6)",
-                "OSPF Hello Packets & Neighbor State Machine (Down -> Full)",
-                "Router ID Selection Precedence",
-                "Designated Router (DR) and Backup Designated Router (BDR) Election & Non-Preemption"
+                "Link-State Routing vs. Distance-Vector (RIP), OSPF Evolution & Three Tables",
+                "Inter-Router Communication (IP Protocol 89, 224.0.0.5/01-00-5E-00-00-05 & 224.0.0.6/01-00-5E-00-00-06)",
+                "OSPF 24-Byte Header, Five Packet Types & Hello Packet Fields",
+                "Router ID (RID) Selection Precedence & SPF Tree Perspective",
+                "OSPF Neighbor Finite State Machine (Down -> Attempt -> Init -> 2-Way -> ExStart -> Exchange -> Loading -> Full)",
+                "Designated Router (DR) and Backup Designated Router (BDR) Election, Wait Timer & Non-Preemption",
+                "Reliable Flooding, LSA Refresh & Equal-Cost Load Balancing Overview"
               ],
               "mcq_count": 9,
               "practical_count": 0,
-              "deep_dive_words": 1045
+              "deep_dive_words": 2352
             },
             {
               "id": "8.2",
@@ -797,14 +835,16 @@
               "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
               "practical_applicable": true,
               "topics_covered": [
-                "OSPF Network Statement (Wildcard Mask) vs. Interface-Specific Configuration",
-                "Statically Setting Router ID & Passive Interfaces",
-                "Requirements for Neighbor Adjacency (Area, Hello/Dead, MTU, Auth, Stub, Subnet)",
-                "Verification of OSPF Interfaces, Adjacencies & Routes"
+                "OSPF Process network Statement (Wildcard, Longest Match, Secondary IPs) vs. Interface-Specific ip ospf Command",
+                "Static Router ID, Multi-Process Isolation & Passive-Interface Hardening",
+                "Mandatory Requirements for OSPF Neighbor Adjacency",
+                "OSPF Deployment Planning, Complete Verification Commands & Troubleshooting (debug ip ospf adj/packet)",
+                "OSPF Authentication (Plaintext, MD5, HMAC-SHA Key Chain, Area-Wide Auth)",
+                "OSPF LSDB Overload Protection (max-lsa) & TTL Security Check (GTSM)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 987
+              "deep_dive_words": 1918
             },
             {
               "id": "8.3",
@@ -816,12 +856,13 @@
               "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
               "practical_applicable": true,
               "topics_covered": [
-                "default-information originate vs. always keyword",
-                "Type 5 External LSA (E2 vs. E1) Behavior"
+                "default-information originate (Conditional vs. always vs. route-map Tracking)",
+                "Default Route Generation Across All OSPF Area Types (Normal, Stub, Totally Stubby, NSSA, Totally NSSA)",
+                "Type 5 External LSA Metric Types: E1 vs. E2 & Complete RFC 3101 Path Selection Order"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 966
+              "deep_dive_words": 1197
             },
             {
               "id": "8.4",
@@ -833,13 +874,14 @@
               "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
               "practical_applicable": true,
               "topics_covered": [
-                "Link Costs & Reference Bandwidth (auto-cost reference-bandwidth)",
-                "Failure Detection: Hello Timer & Dead Interval Timer Tuning",
-                "DR and BDR Placement via Interface Priority (0-255)"
+                "Link Costs, auto-cost reference-bandwidth (IOS 100 Mbps vs. NX-OS 40 Gbps), bandwidth & ip ospf cost",
+                "Failure Detection: Hello/Dead Timers, Fast Hellos & BFD Integration",
+                "DR/BDR Deterministic Placement & Non-Preemptive Migration Procedure",
+                "Control-Plane Convergence Tuning: SPF/LSA Throttling, Incremental SPF (ispf) & LSA Timers"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1000
+              "deep_dive_words": 1117
             },
             {
               "id": "8.5",
@@ -851,18 +893,19 @@
               "exam_domain": "3.2.b Point-to-point and broadcast network types",
               "practical_applicable": true,
               "topics_covered": [
-                "Broadcast Network Type (10s/40s, DR/BDR)",
-                "Point-to-Point Network Type (10s/40s, No DR/BDR)",
-                "Loopback Network Type (/32 Host Route Behavior & P2P Override)"
+                "All Five OSPF Network Types + Loopback (RFC 2328 vs. Cisco Proprietary, Timers, DR/BDR, Discovery)",
+                "Broadcast vs. Point-to-Point on Ethernet Links & Type 1/Type 2 Mismatch Failure Mode",
+                "Loopback Network Type (/32 Host Route Behavior & P2P Override with LSDB Verification)",
+                "NBMA & Point-to-Multipoint Details (PVC Replication, Hub-and-Spoke DR Pitfalls)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 998
+              "deep_dive_words": 1123
             }
           ],
           "mcq_count": 33,
           "practical_count": 6,
-          "deep_dive_words": 4996
+          "deep_dive_words": 7707
         },
         {
           "chapter_id": "9",
@@ -891,13 +934,14 @@
               "exam_domain": "3.2.b Multiple normal areas",
               "practical_applicable": false,
               "topics_covered": [
-                "Multi-Area Hierarchical Design & Area 0 Backbone",
-                "Area ID Formats & Router Roles (Internal, Backbone, ABR, ASBR)",
-                "OSPF Route Types (O, O IA, O E1/E2, O N1/N2)"
+                "Multi-Area Hierarchical Design, Mandatory Area 0 Backbone & Cisco Scaling Guidelines",
+                "Area ID Formats & OSPF Router Roles (Internal, Backbone, ABR per RFC 3509, ASBR)",
+                "OSPF Route Types (O, O IA, O E1/E2, O N1/N2)",
+                "Special Area Types: Stub, Totally Stubby, NSSA, Totally NSSA & LSDB Output Comparison"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1375
+              "deep_dive_words": 1848
             },
             {
               "id": "9.2",
@@ -909,14 +953,14 @@
               "exam_domain": "3.2.a & 3.2.b OSPF LSAs & Area Types",
               "practical_applicable": false,
               "topics_covered": [
-                "LSA Sequence Numbers, MaxAge (3600s), LSRefreshTime (1800s) & Flooding",
-                "LSA Type 1: Router Link (Area-Scoped)",
-                "LSA Type 2: Network Link (DR-Generated, Area-Scoped)",
-                "LSA Type 3: Summary Link (ABR-Generated, Inter-Area)"
+                "LSA Header, Sequence Numbers (0x80000001 - 0x7FFFFFFF), Wraparound, LSRefreshTime (1800s), MaxAge (3600s) & MaxAgeDiff (900s)",
+                "Complete OSPFv2 LSA Types Reference (Types 1-8)",
+                "Type 1 (Router), Type 2 (Network / Pseudonode) & Type 3 (Summary) Mechanics & Metric Accumulation",
+                "Type 4 (ASBR Summary), Type 5 (AS-External) & Type 7 (NSSA External) Mechanics & LSDB Verification"
               ],
               "mcq_count": 8,
               "practical_count": 0,
-              "deep_dive_words": 1305
+              "deep_dive_words": 1611
             },
             {
               "id": "9.3",
@@ -928,13 +972,14 @@
               "exam_domain": "3.2.b Multiple normal areas & Path Selection",
               "practical_applicable": true,
               "topics_covered": [
-                "Discontiguous Area 0 & Virtual Links",
-                "OSPF Path Selection Order (Intra-Area > Inter-Area > E1 > E2)",
-                "Equal-Cost Multipathing (ECMP) in OSPF"
+                "Discontiguous Area 0, 3 Fundamental ABR Type 3 Rules & Indirectly Connected Areas",
+                "OSPF Virtual Links (Configuration, Transit Restrictions, V-Bit & DNA LSAs) vs. GRE Tunnels",
+                "Complete OSPF Path Selection Order (RFC 3101: O > O IA > O E1 > O N1 > O E2 > O N2)",
+                "Equal-Cost Multipathing (ECMP) & maximum-paths Tuning"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1298
+              "deep_dive_words": 1363
             },
             {
               "id": "9.4",
@@ -946,13 +991,13 @@
               "exam_domain": "3.2.b OSPF Summarization",
               "practical_applicable": true,
               "topics_covered": [
-                "Summarization Fundamentals & Null0 Loop Prevention",
-                "Inter-Area Summarization (area range on ABR)",
-                "Summarization Metric Calculation & Configuration"
+                "Area Segmentation as Summarization, Boundary-Only Rule & Automatic Null0 Discard Route (AD 110 vs. AD 254)",
+                "Inter-Area Summarization (area <source-area> range on ABR) & Metric Calculation (compatible rfc1583 Lowest vs. RFC 2328 Highest)",
+                "External Summarization (summary-address on ASBR) & Dual-ABR Symmetry / Split-Area Blackhole Risks"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1274
+              "deep_dive_words": 1318
             },
             {
               "id": "9.5",
@@ -964,18 +1009,19 @@
               "exam_domain": "3.2.b OSPF Filtering",
               "practical_applicable": true,
               "topics_covered": [
-                "Filtering with Summarization (not-advertise)",
-                "Area Filtering (area filter-list prefix-list on ABR)",
-                "Local RIB Filtering (distribute-list in)"
+                "Why OSPF Filtering Differs from Distance-Vector & Comparison of All Filtering Methods",
+                "Filtering with Summarization (area range ... not-advertise)",
+                "Bidirectional ABR Area Filtering (area filter-list prefix in | out — 4-Point Topology)",
+                "Local RIB Filtering (distribute-list in: ACL, Prefix-List, Gateway, Route-Map) & Blackhole Risk"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1149
+              "deep_dive_words": 1234
             }
           ],
           "mcq_count": 32,
           "practical_count": 4,
-          "deep_dive_words": 6401
+          "deep_dive_words": 7374
         },
         {
           "chapter_id": "10",
@@ -1004,13 +1050,13 @@
               "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
               "practical_applicable": false,
               "topics_covered": [
-                "OSPFv3 Decoupling of Topology from Addressing",
-                "OSPFv3 Link-State Advertisements (Type 8 Link LSA, Type 9 Intra-Area Prefix LSA)",
-                "IPv6 Link-Local Communication (FF02::5, FF02::6)"
+                "Nine Architectural Differences Between OSPFv2 and OSPFv3 (RFC 5340)",
+                "OSPFv3 LSA Types (1-5, 7, Type 8 Link LSA, Type 9 Intra-Area Prefix LSA) & Flooding Scope Bits (U, S2, S1)",
+                "IPv6 Link-Local Communication (FE80::, FF02::5, FF02::6, Next Header 89, IPsec Auth)"
               ],
               "mcq_count": 8,
               "practical_count": 0,
-              "deep_dive_words": 1042
+              "deep_dive_words": 1079
             },
             {
               "id": "10.2",
@@ -1022,13 +1068,14 @@
               "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
               "practical_applicable": true,
               "topics_covered": [
-                "Classic ipv6 router ospf vs. Interface Enablement",
-                "OSPFv3 Verification (show ospfv3 / show ipv6 ospf)",
-                "Passive Interface, Summarization & Network Type in OSPFv3"
+                "4-Step Address-Family OSPFv3 Configuration Workflow & Legacy Classic Command Migration",
+                "Static Link-Local Addressing Best Practice & Passive Interface Cascading",
+                "IPv6 Summarization (area range, Hex-vs-Decimal Gotcha & summary-prefix)",
+                "Network Types (Loopback /128 Trap), Cost/Timers Tuning, IPsec Auth & Verification Outputs"
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 983
+              "deep_dive_words": 1090
             },
             {
               "id": "10.3",
@@ -1040,17 +1087,19 @@
               "exam_domain": "3.2.b Configure simple OSPFv2/v3 environments",
               "practical_applicable": true,
               "topics_covered": [
-                "router ospfv3 Address-Family Architecture (IPv4 & IPv6)",
-                "IPv4-over-IPv6 Link-Local Next-Hop Mechanics"
+                "RFC 5838 Address-Family Architecture & Instance ID Ranges (0-31, 32-63, 64-95, 96-127)",
+                "IPv4-over-IPv6 Link-Local Control-Plane Transport & ipv6 enable Prerequisite",
+                "Unified Dual-Stack Configuration, AF Scoping & Independent LSDBs/DR Elections",
+                "Verification (show ospfv3 neighbor, show ospfv3 interface brief, show ip route ospfv3, show ospfv3 database)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 992
+              "deep_dive_words": 1087
             }
           ],
           "mcq_count": 22,
           "practical_count": 3,
-          "deep_dive_words": 3017
+          "deep_dive_words": 3256
         },
         {
           "chapter_id": "11",
@@ -1079,16 +1128,17 @@
               "exam_domain": "3.2.c eBGP neighbor relationships",
               "practical_applicable": false,
               "topics_covered": [
-                "Autonomous System Numbers (2-Byte & 4-Byte, Private ASNs)",
-                "Path Attributes Categories & Loop Prevention (AS_PATH / iBGP Split Horizon)",
-                "Address Families & Inter-Router Communication (TCP Port 179)",
-                "BGP Session Types (eBGP TTL=1 vs. iBGP TTL=255)",
-                "BGP Messages (Open, Keepalive, Update, Notification)",
-                "BGP Neighbor FSM States (Idle, Connect, Active, OpenSent, OpenConfirm, Established)"
+                "BGP Purpose, Evolution (GGP/EGP to BGP-4) & When to Use BGP",
+                "Autonomous System Numbers (2-Byte, 4-Byte, Private ASNs, asplain/asdot/AS_TRANS)",
+                "BGP Path Attribute Categories (Including Cisco Proprietary Weight)",
+                "Loop Prevention (AS_PATH Check & iBGP Split-Horizon) & Address Families (MP-BGP)",
+                "Session Types (eBGP vs. iBGP), TCP Port 179 & Message Types (Type Codes 1-4 + Route-Refresh)",
+                "BGP Finite State Machine (6 States), Timers & OPEN Negotiation",
+                "iBGP Scalability: Route Reflectors (Clusters, ORIGINATOR_ID, CLUSTER_LIST) & Confederations"
               ],
               "mcq_count": 11,
               "practical_count": 0,
-              "deep_dive_words": 1074
+              "deep_dive_words": 2250
             },
             {
               "id": "11.2",
@@ -1100,14 +1150,17 @@
               "exam_domain": "3.2.c Configure and verify eBGP between directly connected neighbors",
               "practical_applicable": true,
               "topics_covered": [
-                "Basic BGP Configuration & Session Verification",
-                "Route Advertisement (network Exact-Match Rule & Synchronization)",
-                "Receiving/Viewing Routes (show bgp ipv4 unicast, RIB-Failure)",
-                "Indirect Sources & next-hop-self"
+                "Modular BGP Configuration (Session Parameters, Address Family & Activation)",
+                "BGP Router-ID Election & Non-Preemption, Peer Groups & Graceful Shutdown",
+                "eBGP/iBGP Loopback Peering (update-source, ebgp-multihop & next-hop-self)",
+                "Route Advertisement (network Exact-Match Rule, Redistribution, Default Routes & Backdoor)",
+                "BGP Logical Tables (Adj-RIB-In, Loc-RIB, Adj-RIB-Out) & Route Processing Pipeline",
+                "Verification Commands, Summary/Table Fields, Status Codes & RIB-Failure",
+                "Legacy Synchronization & auto-summary Behavior"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1072
+              "deep_dive_words": 1604
             },
             {
               "id": "11.3",
@@ -1119,13 +1172,15 @@
               "exam_domain": "3.2.c BGP Route Aggregation",
               "practical_applicable": true,
               "topics_covered": [
-                "aggregate-address & summary-only",
-                "Atomic Aggregate Attribute",
-                "Route Aggregation with as-set"
+                "Why BGP Summarization Matters (DFZ Scale, Flap Shielding & ISP Prefix Limits)",
+                "Static Summarization (Null0 + network) vs. Dynamic Summarization (aggregate-address)",
+                "aggregate-address Modifiers: summary-only, as-set, suppress-map, unsuppress-map, attribute-map & advertise-map",
+                "ATOMIC_AGGREGATE & AGGREGATOR Attributes and AS_SET Loop-Discard Trap",
+                "Verification of Summarization, Suppressed Routes & Null0 Discard Route"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1039
+              "deep_dive_words": 1190
             },
             {
               "id": "11.4",
@@ -1137,17 +1192,20 @@
               "exam_domain": "3.2.c Configure and verify eBGP (Dual Stack)",
               "practical_applicable": true,
               "topics_covered": [
-                "MP-BGP Address-Family IPv6 Unicast Configuration & Activation",
-                "IPv6 Route Advertisement, Next-Hop & Summarization"
+                "MP-BGP Architecture (RFC 4760): AFI/SAFI, MP_REACH_NLRI & MP_UNREACH_NLRI",
+                "Native IPv6 Peering, Link-Local Peering (FE80::) & IPv6-over-IPv4 Next-Hop Fix",
+                "iBGP next-hop-self, Redistribution & Route-Map Next-Hop for IPv6",
+                "IPv6 Route Summarization (aggregate-address) & Hexadecimal Bit-Boundary Math",
+                "MP-BGP IPv6 Verification (Capability Negotiation, Loc-RIB & IPv6 RIB)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 988
+              "deep_dive_words": 1094
             }
           ],
           "mcq_count": 29,
           "practical_count": 4,
-          "deep_dive_words": 4173
+          "deep_dive_words": 6138
         },
         {
           "chapter_id": "12",
@@ -1176,13 +1234,15 @@
               "exam_domain": "3.2.c BGP Architecture & Transit Prevention",
               "practical_applicable": false,
               "topics_covered": [
-                "BGP Multihoming Topologies (Single/Dual-Homed, Multihomed)",
-                "Resiliency in Service Providers",
-                "Internet Transit Routing vs. Branch Transit Routing (Preventing Transit AS)"
+                "Four BGP Multihoming Scenarios & Service Provider Resiliency",
+                "ISP Tier Hierarchy, Commercial Relationships & Routing Table Scope",
+                "Preventing Internet Transit Routing & Nondeterministic Branch Transit Routing",
+                "PA vs. PI Address Space, Private ASN Removal (remove-private-as) & Outage Blackhole Mitigation",
+                "Inbound & Outbound Traffic Engineering Overview"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1014
+              "deep_dive_words": 1189
             },
             {
               "id": "12.2",
@@ -1194,13 +1254,14 @@
               "exam_domain": "3.2.c BGP Filtering & Policy Matching",
               "practical_applicable": true,
               "topics_covered": [
-                "Standard vs. Extended ACLs in BGP Prefix Matching",
-                "IPv4 & IPv6 Prefix Lists (ge / le Operators)",
-                "AS_PATH Regular Expressions (^, $, _, ., *, +, ?)"
+                "Standard & Extended ACLs in BGP Prefix Matching (Source = Network, Dest = Mask)",
+                "IPv4 & IPv6 Prefix Lists (Binary High-Order Matching, ge/le Rules & Auto-Sequencing)",
+                "BGP AS_PATH Regular Expressions (Complete Modifier Table, Delimiters & Classic Patterns)",
+                "CLI Verification, Hit Counters, Ctrl+V Escape Trap & Looking Glasses"
               ],
               "mcq_count": 8,
               "practical_count": 1,
-              "deep_dive_words": 1058
+              "deep_dive_words": 1191
             },
             {
               "id": "12.3",
@@ -1212,13 +1273,15 @@
               "exam_domain": "3.2.c BGP Policy Manipulation",
               "practical_applicable": true,
               "topics_covered": [
-                "Route-Map Sequence Numbers & Implicit Deny",
-                "Multiple Match Conditions (AND vs. OR Logic)",
-                "Optional Set Actions & The continue Keyword"
+                "Route-Map Structure (4 Components) & 5 Default Evaluation Rules",
+                "Multiple Match Conditions (Horizontal OR vs. Vertical AND) & Complex Matching (ACL deny Trap)",
+                "Complete BGP match & set Clause Reference",
+                "The continue Keyword (Forward Jumping & Attribute Overwrite Rule)",
+                "Safe Sequence Editing & Verification (show route-map)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 983
+              "deep_dive_words": 1064
             },
             {
               "id": "12.4",
@@ -1230,13 +1293,15 @@
               "exam_domain": "3.2.c BGP Policy & Session Refresh",
               "practical_applicable": true,
               "topics_covered": [
-                "Distribute-List, Prefix-List & AS_PATH ACL (filter-list) Filtering",
-                "Route-Map Inbound/Outbound Policy Application",
-                "Clearing BGP Connections (Hard vs. Soft Reset & Route Refresh)"
+                "Neighbor-Level Filtering Tools (distribute-list, prefix-list, filter-list, route-map)",
+                "Mutual Exclusivity, Evaluation Order & Consolidated Single-Route-Map Best Practice",
+                "Clearing BGP Connections (Hard Reset vs. Dynamic ROUTE-REFRESH vs. soft-reconfiguration inbound)",
+                "BGP Route Flap Dampening (RFC 2439 Parameters, Decay Math & CLI)",
+                "Session Protection with maximum-prefix"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 981
+              "deep_dive_words": 1122
             },
             {
               "id": "12.5",
@@ -1248,13 +1313,15 @@
               "exam_domain": "3.2.c BGP Path Attributes",
               "practical_applicable": true,
               "topics_covered": [
-                "Well-Known Communities (NO_EXPORT, NO_ADVERTISE, LOCAL_AS, INTERNET)",
-                "Enabling send-community (standard/extended/both)",
-                "Matching & Setting Private BGP Communities"
+                "BGP Communities Overview (Standard 32-bit, Extended 64-bit RFC 4360, Large RFC 8092)",
+                "Well-Known Communities (NO_EXPORT, NO_ADVERTISE, LOCAL_AS, INTERNET, GRACEFUL_SHUTDOWN)",
+                "Enabling send-community (standard/extended/both) & ip bgp-community new-format",
+                "End-to-End ISP-to-Customer Community Tagging & Traffic Engineering",
+                "Standard vs. Expanded Community Lists, exact-match, additive & Community Stripping"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 970
+              "deep_dive_words": 950
             },
             {
               "id": "12.6",
@@ -1266,18 +1333,20 @@
               "exam_domain": "3.2.c BGP best path selection algorithm",
               "practical_applicable": true,
               "topics_covered": [
-                "Longest Match vs. BGP Best Path Overview (Next-Hop Reachability Gate)",
-                "Tie-Breakers 1-6: Weight, Local Preference, Locally Originated, AIGP, Shortest AS_PATH, Origin Type",
-                "Tie-Breakers 7-12: MED, eBGP over iBGP, Lowest IGP Metric, Oldest eBGP, Router ID, Minimum Cluster List, Lowest Neighbor IP"
+                "Longest Prefix Match vs. BGP Best-Path Recalculation Triggers",
+                "Complete 13-Step BGP Best-Path Selection Algorithm (Incl. AIGP Rules)",
+                "MED Nuances (deterministic-med, always-compare-med, missing-as-worst)",
+                "BGP Multipath (ECMP & multipath-relax)",
+                "Verification (bestpath & best-path-reason) & Practical Inbound/Outbound Engineering"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 959
+              "deep_dive_words": 1261
             }
           ],
           "mcq_count": 38,
           "practical_count": 8,
-          "deep_dive_words": 5965
+          "deep_dive_words": 6777
         },
         {
           "chapter_id": "13",
@@ -1306,13 +1375,15 @@
               "exam_domain": "3.3.d Describe multicast protocols",
               "practical_applicable": false,
               "topics_covered": [
-                "Unicast vs. Broadcast vs. Multicast Architecture",
-                "Class D IPv4 Multicast Addressing (224.0.0.0-239.255.255.255) & Scopes",
-                "Layer 2 Multicast MAC Mapping (01:00:5e:xx:xx:xx & 32:1 Overlap)"
+                "Unicast vs. Broadcast vs. Multicast Architecture & Security (ip directed-broadcast)",
+                "Multicast Terminology, Data Flow & Forwarding Basics (Stream, Group, FHR, LHR, IIF/OIL)",
+                "Complete IANA Class D IPv4 Multicast Blocks (224.0.0.0/4), GLOP (RFC 3180) & Well-Known Addresses",
+                "Layer 2 Multicast MAC Mapping (01:00:5e + 0 + 23 bits), 32:1 Overlap & Flood Collision Trap",
+                "TTL Scoping, Baseline IOS-XE Commands & Multi-Topology RPF Overrides"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 1312
+              "deep_dive_words": 1357
             },
             {
               "id": "13.2",
@@ -1324,13 +1395,15 @@
               "exam_domain": "3.3.d IGMP v2/v3 (30% Infrastructure)",
               "practical_applicable": true,
               "topics_covered": [
-                "IGMPv2 Membership Reports, Queries, Leave Group & Querier Election",
-                "IGMPv3 Source-Specific Multicast (SSM) Include/Exclude",
-                "IGMP Snooping & Switch Multicast Filtering Mechanics"
+                "IGMP Protocol Overview (IP Protocol 2, TTL=1, Router Alert) & v1/v2/v3 Comparison",
+                "IGMPv2 Packet Format (Type Codes 0x11/0x12/0x16/0x17, MRT), Report/Leave Suppression & Querier Election",
+                "IGMPv3 Source Filtering (INCLUDE/EXCLUDE, 224.0.0.22, Multi-Group Packing & Compatibility)",
+                "IGMP Snooping (RFC 4541), mrouter Discovery, Isolated VLAN Querier & Immediate-Leave",
+                "ip igmp join-group vs. static-group & Complete IOS-XE Verification"
               ],
               "mcq_count": 10,
               "practical_count": 1,
-              "deep_dive_words": 1167
+              "deep_dive_words": 1253
             },
             {
               "id": "13.3",
@@ -1342,15 +1415,15 @@
               "exam_domain": "3.3.d RPF check, PIM SM, SSM, Bidir",
               "practical_applicable": true,
               "topics_covered": [
-                "Source Trees (S, G) vs. Shared Trees (*, G)",
-                "PIM Dense Mode (Flood & Prune, Graft, State Refresh)",
-                "PIM Sparse Mode (Shared Tree Join, Source Registration, SPT Switchover)",
-                "Reverse Path Forwarding (RPF) Check & PIM Designated Router / Assert",
-                "v1.2 Blueprint Additions: Source-Specific Multicast (SSM) & Bidirectional PIM (Bidir-PIM)"
+                "Distribution Trees ((S,G) SPT vs. (*,G) RPT), MRIB vs. MFIB & Complete PIM Message Types",
+                "Five PIM Operating Modes (DM, SM, Sparse-Dense, SSM, Bidir-PIM)",
+                "PIM Dense Mode (Flood & Prune, Prune Override, State Refresh, Graft/Graft-Ack)",
+                "PIM Sparse Mode (Shared Tree Join, Unicast Register Tunnel, Register-Stop & SPT Switchover)",
+                "RPF Check, Asymmetric Overrides (ip mroute), 4-Way Election Matrix (DR/Querier/Assert/DF) & SSM/Bidir-PIM"
               ],
               "mcq_count": 9,
               "practical_count": 2,
-              "deep_dive_words": 1186
+              "deep_dive_words": 1543
             },
             {
               "id": "13.4",
@@ -1362,19 +1435,20 @@
               "exam_domain": "3.3.d PIM SM & MSDP (30% Infrastructure)",
               "practical_applicable": true,
               "topics_covered": [
-                "Static RP Configuration",
-                "Cisco Auto-RP (Candidate RPs 224.0.1.39 & Mapping Agents 224.0.1.40)",
-                "PIMv2 Bootstrap Router (BSR)",
-                "v1.2 Blueprint Addition: Multicast Source Discovery Protocol (MSDP) & Anycast RP"
+                "Static RP Configuration & override Keyword Precedence",
+                "Cisco Auto-RP (C-RPs 224.0.1.39, Mapping Agents 224.0.1.40 & autorp listener)",
+                "PIMv2 Bootstrap Router (BSR RFC 5059, Priority Inversion & bsr-border)",
+                "Auto-RP vs. BSR Interoperability & Comparison",
+                "Anycast RP + MSDP (TCP 639, SA Messages, RPF Check, mesh-group) & RFC 4610 Note"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1024
+              "deep_dive_words": 1063
             }
           ],
           "mcq_count": 33,
           "practical_count": 4,
-          "deep_dive_words": 4689
+          "deep_dive_words": 5216
         }
       ]
     },
@@ -1410,13 +1484,14 @@
               "exam_domain": "1.4 Interpret QoS configurations",
               "practical_applicable": true,
               "topics_covered": [
-                "Lack of Bandwidth, Propagation/Serialization/Processing Delay, Jitter & Packet Loss",
-                "QoS Models (Best Effort, IntServ/RSVP, DiffServ)",
-                "Modular QoS CLI (MQC): class-map, policy-map, service-policy"
+                "Need for QoS: Lack of Bandwidth, Latency (Propagation/Serialization/Processing/Jitter) & Packet Loss",
+                "Topological Causes of Congestion & Real-Time SLA Targets (ITU-T G.114)",
+                "QoS Models: Best Effort, IntServ (RSVP PATH/RESV & CAC) & DiffServ (PHB)",
+                "Modular QoS CLI (MQC): class-map, policy-map, service-policy & Hierarchical QoS"
               ],
               "mcq_count": 13,
               "practical_count": 1,
-              "deep_dive_words": 1016
+              "deep_dive_words": 1387
             },
             {
               "id": "14.2",
@@ -1428,14 +1503,14 @@
               "exam_domain": "1.4 Interpret QoS configurations",
               "practical_applicable": true,
               "topics_covered": [
-                "Classification & Layer 7 NBAR2 Deep Packet Inspection",
-                "MQC Classification Configuration",
-                "Layer 2 Marking (802.1Q CoS / 802.1p PCP)",
-                "Layer 3 Marking (IP Precedence vs. DSCP)"
+                "Classification Traffic Descriptors (L1–L7) & Layer 7 NBAR2 Deep Packet Inspection",
+                "MQC Classification Configuration (match Commands & Criteria)",
+                "Layer 2 Marking (802.1Q TPID/TCI, 802.1p PCP/CoS 0–7 & DEI)",
+                "Layer 3 Marking (IPv4 ToS / DiffServ Field, IP Precedence vs. DSCP & ECN)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 992
+              "deep_dive_words": 1110
             },
             {
               "id": "14.3",
@@ -1447,13 +1522,13 @@
               "exam_domain": "1.4 Interpret QoS configurations",
               "practical_applicable": true,
               "topics_covered": [
-                "DSCP PHBs: DF (0), CSx, AFxy (Drop Precedence), EF (46), Scavenger (CS1)",
-                "Trust Boundary Placement (Endpoint vs. Access Switch)",
-                "Class-Based Marking Configuration & Wireless QoS Mapping"
+                "DSCP Per-Hop Behaviors (DF/CS0, CSx, AFxy Formula 8x+2y, EF 46, Scavenger CS1)",
+                "Trust Boundary Placement (IP Phone vs. Access Switch vs. Distribution)",
+                "Class-Based Marking (set commands) & Wireless QoS Profiles (Platinum/Gold/Silver/Bronze)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1030
+              "deep_dive_words": 1083
             },
             {
               "id": "14.4",
@@ -1465,13 +1540,13 @@
               "exam_domain": "1.4 Interpret QoS configurations",
               "practical_applicable": true,
               "topics_covered": [
-                "Policing (Drop/Re-mark) vs. Shaping (Buffer/Delay)",
-                "Token Bucket Mechanics (CIR, Bc, Be, PIR)",
-                "Single-Rate Two-Color, srTCM (RFC 2697) & trTCM (RFC 2698) Policers"
+                "Traffic Policing (Drop/Markdown) vs. Traffic Shaping (Buffer/Delay) & Placement",
+                "Token Bucket Mechanics: CIR, Bc, Be, PIR, Tc Formula & IOS-XE Defaults (CIR/32)",
+                "Policer Models: Single-Rate Two-Color, srTCM (RFC 2697) & trTCM (RFC 2698)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 965
+              "deep_dive_words": 836
             },
             {
               "id": "14.5",
@@ -1483,18 +1558,18 @@
               "exam_domain": "1.4 Interpret QoS configurations",
               "practical_applicable": true,
               "topics_covered": [
-                "Congestion Management: FIFO, PQ, WFQ, CBWFQ & LLQ (priority)",
-                "Congestion Avoidance: Tail Drop vs. WRED (DSCP-based)",
-                "CBWFQ / LLQ MQC Configuration & Interpretation"
+                "Congestion Management: Tx-Ring Activation, Legacy Queuing (FIFO, RR, WRR, CQ, PQ, WFQ) vs. CBWFQ & LLQ",
+                "CBWFQ & LLQ Configuration Rules, Multi-Level Priority & Bandwidth Remaining Math",
+                "Congestion Avoidance: Tail Drop, TCP Global Synchronization & DSCP-Based WRED / ECN"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1002
+              "deep_dive_words": 913
             }
           ],
           "mcq_count": 38,
           "practical_count": 7,
-          "deep_dive_words": 5005
+          "deep_dive_words": 5329
         },
         {
           "chapter_id": "15",
@@ -1526,13 +1601,13 @@
               "exam_domain": "3.3.a Interpret NTP and PTP configurations",
               "practical_applicable": true,
               "topics_covered": [
-                "Network Time Protocol (NTP) Hierarchy, Stratum 0-15, Client/Server/Peers & Auth",
-                "Precision Time Protocol (PTP / IEEE 1588) Master/Slave Clocks & Sub-Microsecond Sync",
-                "NTP & PTP Configuration & Interpretation"
+                "Network Time Protocol (NTP): Stratum 0–16, Client/Server/Peer, Authentication & Access-Group",
+                "NTP Convergence, Reach Register (Octal 377) & Association Symbols (*, +, -, x, ~)",
+                "Precision Time Protocol (PTP / IEEE 1588v2): Clock Roles, Event/General Messages & BMCA"
               ],
               "mcq_count": 8,
               "practical_count": 1,
-              "deep_dive_words": 1004
+              "deep_dive_words": 899
             },
             {
               "id": "15.2",
@@ -1544,14 +1619,14 @@
               "exam_domain": "3.3.c Configure FHRPs (HSRP, VRRP) & 1.1.b",
               "practical_applicable": true,
               "topics_covered": [
-                "Object Tracking (Line Protocol, IP Route, IP SLA)",
-                "HSRP (v1 vs. v2, Virtual MAC, Active/Standby Election, Preemption, Timers)",
-                "VRRPv2 & VRRPv3 (IPv4/IPv6, Master/Backup, Real IP as Virtual IP)",
-                "GLBP (AVG, AVF, Load-Balancing Modes)"
+                "Enhanced Object Tracking (Interface Line-Protocol, IP Route Reachability, IP SLA)",
+                "HSRP (v1 vs. v2, States, Virtual MAC, Preemption, Timers, Auth & BFD)",
+                "VRRPv2 & VRRPv3 (IPv4/IPv6, Real IP as VIP Owner, Hierarchical CLI)",
+                "GLBP (AVG, up to 4 AVFs, Load-Balancing Modes, Redirect/Timeout & Weighting)"
               ],
               "mcq_count": 10,
               "practical_count": 2,
-              "deep_dive_words": 1012
+              "deep_dive_words": 1066
             },
             {
               "id": "15.3",
@@ -1563,19 +1638,19 @@
               "exam_domain": "3.3.b Configure NAT/PAT",
               "practical_applicable": true,
               "topics_covered": [
-                "NAT Topology & Address Roles (Inside Local/Global, Outside Local/Global)",
-                "NAT Order of Operations vs. Routing",
-                "Inside & Outside Static NAT",
-                "Dynamic Pooled NAT & Port Address Translation (PAT / Overload)"
+                "RFC 1918 Private Space & NAT Address Roles (Inside Local/Global, Outside Local/Global)",
+                "NAT Order of Operations vs. Routing & IPsec VPN Interactions",
+                "Inside & Outside Static NAT (add-route), Dynamic Pooled NAT & PAT (Overload)",
+                "NAT Timeouts, ALG, Dual-ISP Route-Maps, NVI & NAT64 Overview"
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 967
+              "deep_dive_words": 877
             }
           ],
           "mcq_count": 26,
           "practical_count": 5,
-          "deep_dive_words": 2983
+          "deep_dive_words": 2842
         }
       ]
     },
@@ -1613,13 +1688,15 @@
               "exam_domain": "2.2.b Configure and verify GRE and IPsec tunneling",
               "practical_applicable": true,
               "topics_covered": [
-                "GRE Encapsulation Overhead (+24 Bytes) & IP Protocol 47",
-                "GRE Tunnel Configuration & Verification",
-                "Recursive Routing Loop Failure & Mitigation"
+                "Overlay vs. Underlay Networks & Encapsulation Stacking (MPLS over GRE over IPsec)",
+                "GRE Architecture, Flags, Legacy Origins & Overhead Math (+24 Bytes, IP Protocol 47)",
+                "GRE Configuration Steps, IP MTU/TCP MSS, Bandwidth, Keepalives & TTL Behavior",
+                "GRE Multipoint (mGRE), QoS Pre-Classify, Checksum/Sequencing & Scalability Limits",
+                "Recursive Routing Loop Failure (%ADJ-5-PARENT / %TUN-5-RECURDOWN) & Mitigation"
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 978
+              "deep_dive_words": 1903
             },
             {
               "id": "16.2",
@@ -1631,13 +1708,16 @@
               "exam_domain": "2.2.b Configure and verify GRE and IPsec tunneling",
               "practical_applicable": true,
               "topics_covered": [
+                "VPN Taxonomy, Cryptographic Services (CIAA) & IOS XE 17.11.1+ Weak Crypto Policy (FN 72510)",
                 "Authentication Header (AH - Proto 51) vs. Encapsulating Security Payload (ESP - Proto 50)",
-                "Transport Mode vs. Tunnel Mode & Transform Sets",
-                "IKEv1 (Phase 1 Main/Aggressive, Phase 2 Quick Mode) vs. IKEv2 (IKE_SA_INIT / IKE_AUTH)"
+                "Symmetric vs. Asymmetric Encryption, Digital Signatures, Hashing/HMAC, DH Groups & ECC Equivalence",
+                "Transport Mode vs. Tunnel Mode Overhead & Allowed Transform Set Combinations",
+                "IKEv1 (ISAKMP/Oakley/Skeme, HAGLE, Main/Aggressive/Quick Mode) vs. IKEv2 (IKE_SA_INIT, IKE_AUTH, NGE)",
+                "SA Lifetimes, Perfect Forward Secrecy (PFS), Dead Peer Detection (DPD) & Anti-Replay Window"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1005
+              "deep_dive_words": 2036
             },
             {
               "id": "16.3",
@@ -1649,13 +1729,15 @@
               "exam_domain": "2.2.b Configure and verify GRE and IPsec tunneling",
               "practical_applicable": true,
               "topics_covered": [
-                "Site-to-Site Crypto Map, DMVPN, GET VPN, FlexVPN & Remote Access Overview",
-                "Site-to-Site GRE over IPsec Configuration",
-                "Site-to-Site Static Virtual Tunnel Interface (SVTI) over IPsec Configuration"
+                "Cisco IPsec VPN Solutions Matrix (Site-to-Site, DMVPN, GET VPN, FlexVPN, Remote Access)",
+                "Crypto Map Drawbacks & GRE over IPsec (Transport Mode vs. Tunnel Mode)",
+                "Site-to-Site GRE over IPsec Interop (Crypto Map vs. IPsec Profile) & Verification",
+                "Site-to-Site Static Virtual Tunnel Interface (SVTI) over IPsec Configuration & Verification",
+                "DMVPN Architecture (mGRE, NHRP NHS/NHC, Phases 1/2/3) & Remote Access Options"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 954
+              "deep_dive_words": 1685
             },
             {
               "id": "16.4",
@@ -1667,14 +1749,16 @@
               "exam_domain": "2.3.a Describe LISP (10% Virtualization)",
               "practical_applicable": false,
               "topics_covered": [
-                "EID vs. RLOC Separation & LISP Architecture",
-                "LISP Control Plane (MS/MR, Map-Register, Map-Request/Reply)",
-                "LISP Data Plane (ITR, ETR, UDP 4341/4342)",
-                "Proxy ETR (PETR) & Proxy ITR (PITR) Interworking"
+                "DFZ Scalability Drivers & EID vs. RLOC Namespace Separation",
+                "LISP Architecture Components (ITR, ETR, xTR, PITR, PETR, PxTR, MS, MR, MS/MR)",
+                "LISP Control Plane (Pull Model, UDP 4342, Map-Register/Notify, P-bit, Map-Request/Reply, SMR)",
+                "LISP Data Plane (UDP 4341, Header Flags, ECMP Polarization Prevention, IPv4/IPv6 Combos)",
+                "ITR Dual-Check Forwarding Logic vs. PITR/PETR Negative Map-Reply Interworking",
+                "LISP Mobility, Cisco SD-Access Integration & IOS-XE Verification"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1013
+              "deep_dive_words": 1389
             },
             {
               "id": "16.5",
@@ -1686,17 +1770,21 @@
               "exam_domain": "2.3.b Describe VXLAN (10% Virtualization)",
               "practical_applicable": false,
               "topics_covered": [
-                "MAC-in-UDP Encapsulation (UDP 4789) & 24-bit VNID (16M Segments)",
-                "VTEP Architecture, BUM Traffic Handling (Multicast Underlay vs. Head-End Replication / EVPN)"
+                "Traditional Layer 2 Scaling Bottlenecks & VXLAN MAC-in-UDP Architecture (UDP 4789 vs. 8472)",
+                "24-bit VNID (~16.7M Segments), VXLAN Header Anatomy & +50B Overhead / Jumbo MTU",
+                "VTEP Dual-Interface Architecture, VXLAN Gateways & ECMP Source-Port Hashing",
+                "Four VXLAN Control Planes (Multicast, Static Unicast, MP-BGP EVPN, LISP) & Asymmetric/Symmetric IRB",
+                "VXLAN Origins (draft-smith-lisp-layer2-00) & Side-by-Side LISP vs. VXLAN Comparison",
+                "Distributed Anycast Gateway, vPC Anycast VTEP, ARP Suppression & IOS-XE/NX-OS Verification"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 973
+              "deep_dive_words": 1355
             }
           ],
           "mcq_count": 33,
           "practical_count": 5,
-          "deep_dive_words": 4923
+          "deep_dive_words": 8368
         }
       ]
     },
@@ -1734,13 +1822,15 @@
               "exam_domain": "1.1.a High-level enterprise network design",
               "practical_applicable": false,
               "topics_covered": [
-                "Access Layer Functions (PoE, NAC, QoS Trust, STP Edge)",
-                "Distribution Layer Functions (L2/L3 Boundary, Aggregation, Policy, FHRP)",
-                "Core Layer Functions (High-Speed L3 Transport, No ACL/Policy Overhead)"
+                "Network Design Properties (Scope, Scalability, Redundancy, Robustness, Auto-Config, Tweakability, Determinism, Migration) & PPDIOO Lifecycle",
+                "Access Layer Functions (PoE/PoE+/UPoE/UPoE+, NAC, QoS Trust, STP Edge, Switching Types)",
+                "Distribution Layer Functions (L2/L3 Boundary, Aggregation, Policy, FHRP, Route Summarization)",
+                "Core Layer Functions (High-Speed L3 ECMP Transport, N vs. N(N-1) Scaling, No ACL/Policy Overhead)",
+                "Device Roles, Switching Paths (Process, Fast, NetFlow/MLS, CEF), L2 Design Limits & Switch Selection"
               ],
               "mcq_count": 12,
               "practical_count": 0,
-              "deep_dive_words": 1266
+              "deep_dive_words": 2556
             },
             {
               "id": "22.2",
@@ -1752,13 +1842,15 @@
               "exam_domain": "1.1.b High availability techniques (redundancy, FHRP, SSO)",
               "practical_applicable": false,
               "topics_covered": [
-                "Redundant Hardware (RPs, Power, StackWise/VSS/StackWise Virtual)",
-                "SSO & NSF (Non-Stop Forwarding) with Graceful Restart (GR)",
-                "Non-Stop Routing (NSR) vs. GR Architectural Trade-Offs"
+                "Network-Level vs. System-Level HA Guidelines & Redundant Hardware (RPs, Power, OIR, Five Nines)",
+                "Switch Virtualization: StackWise, VSS (VSL), StackWise Virtual (SVL), MEC & Dual-Active Detection (DAD)",
+                "SSO, NSF with Graceful Restart (GR, RFC 4724), Non-Stop Routing (NSR) & All Four HA Combinations",
+                "ISSU (In-Service Software Upgrade) & Centralized vs. Distributed Forwarding",
+                "First Hop Redundancy Protocols (HSRP, VRRP, GLBP) & STP Root Alignment Quick Reference"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1194
+              "deep_dive_words": 2082
             },
             {
               "id": "22.3",
@@ -1770,18 +1862,19 @@
               "exam_domain": "1.1.a 2-tier, 3-tier, fabric, and cloud design",
               "practical_applicable": false,
               "topics_covered": [
-                "Two-Tier (Collapsed Core) vs. Three-Tier Campus Design",
-                "Layer 2 Access (STP-Based) vs. Layer 3 Routed Access",
-                "Simplified Campus Design, SD-Access Fabric & Cloud/Hybrid Connectivity"
+                "Two-Tier (Collapsed Core) vs. Three-Tier Campus Design & Enterprise Campus PINs (Blocks)",
+                "Layer 2 Access (STP-Based, Loop-Free vs. Looped) vs. Layer 3 Routed Access",
+                "Simplified Campus Design (SVL/VSS + MEC) & SD-Access Fabric",
+                "Data Center Spine-Leaf (East-West) vs. Three-Tier (North-South) & On-Prem/Cloud/Hybrid Connectivity"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1207
+              "deep_dive_words": 1403
             }
           ],
           "mcq_count": 24,
           "practical_count": 0,
-          "deep_dive_words": 3667
+          "deep_dive_words": 6041
         },
         {
           "chapter_id": "23",
@@ -1811,13 +1904,15 @@
               "exam_domain": "1.3.a SD-Access control and data planes elements",
               "practical_applicable": false,
               "topics_covered": [
-                "Underlay Network (IS-IS / Automated L3) vs. Overlay Fabric (VXLAN-GPO + SGT)",
-                "Control Plane (LISP Mapping System) vs. Data Plane vs. Policy Plane (TrustSec)",
-                "Fabric Roles: Edge Nodes, Control Plane Nodes, Border Nodes, Fabric WLC"
+                "SD-Access Benefits, Four-Layer Architecture & Campus Fabric vs. SD-Access Distinction",
+                "Manual vs. Automated L3 Underlay (IS-IS) vs. Overlay Fabric (LISP + VXLAN-GPO + TrustSec SGT)",
+                "VXLAN vs. VXLAN-GPO Header Fields (G, D, A Bits, 16-bit Group Policy ID, 24-bit VNID)",
+                "Fabric Roles (Edge, Control Plane, Border Types, Intermediate, Fabric WLC, Extended Nodes) & Fabric Wireless",
+                "Key Fabric Concepts (VN, Host Pool, Scalable Group, Anycast Gateway) & Controller Subsystems (NCP, NDP, ISE)"
               ],
               "mcq_count": 12,
               "practical_count": 0,
-              "deep_dive_words": 1122
+              "deep_dive_words": 1648
             },
             {
               "id": "23.2",
@@ -1829,12 +1924,12 @@
               "exam_domain": "1.3.b Traditional campus interoperating with SD-Access & 4.5",
               "practical_applicable": false,
               "topics_covered": [
-                "Design, Policy, Provision & Assurance Workflows",
-                "Traditional Campus Interoperability (L3 Handoff, Fusion Router, L2 Border)"
+                "Catalyst Center Workflows & Sub-Tools (Design, Policy, Provision, Assurance) + v1.2 AI Analytics",
+                "Traditional Campus Interoperability (L3 VRF-Lite/eBGP Handoff, Fusion Router, L2 Border Handoff, SXP/CMD)"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1060
+              "deep_dive_words": 1142
             },
             {
               "id": "23.3",
@@ -1846,12 +1941,14 @@
               "exam_domain": "1.2.a SD-WAN control and data planes elements",
               "practical_applicable": false,
               "topics_covered": [
-                "Orchestration Plane (vBond), Management Plane (vManage / SD-WAN Manager), Control Plane (vSmart + OMP), Data Plane (WAN Edge + IPsec/GRE)",
-                "TLOCs, Service/Transport VPNs & Zero-Touch Provisioning"
+                "SDN & SD-WAN Evolution (Traditional WAN Limits, IWAN, Viptela vEdge vs. Cisco IOS-XE cEdge, Meraki SD-WAN)",
+                "Four SD-WAN Planes (vBond Orchestrator, vManage NMS, vSmart Controller, WAN Edge Data Plane) & vAnalytics",
+                "Control Plane Bring-Up, Scale, STUN NAT Detection, Skinny Config & Security (DTLS/TLS + IPsec + BFD)",
+                "OMP Protocol (Why Not BGP?), Route Types, TLOC 3-Tuple, Auto-Redistribution Rules & VPN 0/512/1–511"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 1006
+              "deep_dive_words": 1389
             },
             {
               "id": "23.4",
@@ -1863,18 +1960,19 @@
               "exam_domain": "1.2.b Benefits and limitations of Catalyst SD-WAN solution",
               "practical_applicable": false,
               "topics_covered": [
-                "Centralized vs. Localized Data/Control Policies",
-                "Application-Aware Routing (AAR) with BFD SLA Probes",
-                "Cloud OnRamp (SaaS & IaaS) and SD-WAN Benefits vs. Limitations"
+                "Localized vs. Centralized Policies (Topology, VPN Membership, AAR, Traffic Data)",
+                "Application-Aware Routing (AAR) with BFD SLA Probes & Brownout Failover",
+                "Direct Internet Access (DIA) & Cloud OnRamp (SaaS: 3 Scenarios w/ vQoE; IaaS: AWS/Azure/GCP)",
+                "Hybrid WAN, MPLS Coexistence & SD-WAN vs. Traditional WAN Trade-Offs"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1037
+              "deep_dive_words": 1254
             }
           ],
           "mcq_count": 31,
           "practical_count": 0,
-          "deep_dive_words": 4225
+          "deep_dive_words": 5433
         },
         {
           "chapter_id": "24",
@@ -1907,13 +2005,14 @@
               "exam_domain": "4.1 Diagnose network problems (debugs, conditional debugs, traceroute, ping)",
               "practical_applicable": true,
               "topics_covered": [
-                "Extended ping (Source, Size, DF-Bit) & traceroute (UDP/ICMP TTL Expiry)",
-                "IOS Debugging & CPU Protection",
-                "Conditional Debugging (debug condition interface / ip / mac)"
+                "Standard & Extended ping (Source, Size, DF-Bit, ToS, Data Pattern, Sweep, VRF)",
+                "Standard & Extended traceroute (UDP 33434+ TTL Expiry, Max 30 Hops, !H/!A Codes)",
+                "OSPF Adjacency Debugging Walkthroughs (MTU, Network Type/Hello-Dead Table, Subnet Mask)",
+                "IOS-XE CPU Safety Rules & Conditional Debugging (debug interface / debug condition)"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1037
+              "deep_dive_words": 1342
             },
             {
               "id": "24.2",
@@ -1925,13 +2024,14 @@
               "exam_domain": "4.1 SNMP and syslog (10% Network Assurance)",
               "practical_applicable": true,
               "topics_covered": [
-                "SNMP Architecture (Manager, Agent, MIB, OIDs, Traps vs. Informs)",
-                "SNMPv2c vs. SNMPv3 Security Levels (noAuthNoPriv, authNoPriv, authPriv)",
-                "Syslog Severity Levels (0-7), Facility & Timestamp/Logging Configuration"
+                "SNMP Architecture (Manager, Agent, MIB/OIDs), Operations (Get/GetNext/GetBulk/Set/Trap/Inform)",
+                "SNMPv1/v2c vs. SNMPv3 Security Levels (noAuthNoPriv, authNoPriv, authPriv) & Hardening ACLs/Views",
+                "Syslog Destinations, Severity Levels (0-7), Facility Codes, PRI Formula & NTP Prerequisite",
+                "Embedded Event Manager (EEM) Applets & TCL Scripts for Event-Driven Automation"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 961
+              "deep_dive_words": 1199
             },
             {
               "id": "24.3",
@@ -1943,12 +2043,14 @@
               "exam_domain": "4.2 Configure and verify Flexible NetFlow",
               "practical_applicable": true,
               "topics_covered": [
-                "7-Tuple Flow Definition & NetFlow v5/v9 vs. IPFIX",
-                "Flexible NetFlow Architecture (Flow Record, Flow Exporter, Flow Monitor)"
+                "NetFlow vs. SNMP, 7-Tuple Flow Definition, Timeouts & Version Evolution (v1-v9, IPFIX/v10)",
+                "Classic NetFlow Config, Top Talkers & Ingress/Egress Collected Traffic Types",
+                "Flexible NetFlow Components (Record, Exporter, Monitor, Sampler) & Key vs. Non-Key Fields Table",
+                "Cache Tuning, NBAR2 AVC, Troubleshooting Export & Stealthwatch/Catalyst Center Integration"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 978
+              "deep_dive_words": 994
             },
             {
               "id": "24.4",
@@ -1960,13 +2062,13 @@
               "exam_domain": "4.3 Configure SPAN/RSPAN/ERSPAN",
               "practical_applicable": true,
               "topics_covered": [
-                "Local SPAN (Source Ports/VLANs, Destination Port)",
-                "Remote SPAN (RSPAN VLAN & Reflector/Trunk Transport)",
-                "Encapsulated Remote SPAN (ERSPAN over L3 GRE)"
+                "Local SPAN (Sources, Destination Rules, encapsulation replicate, ingress Option, VLAN Filter)",
+                "Remote SPAN (RSPAN VLAN Rules, VTP Pruning Removal, Legacy Reflector Port)",
+                "Encapsulated Remote SPAN (ERSPAN over L3 GRE, erspan-id, no shutdown, TTL/ToS)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1016
+              "deep_dive_words": 1038
             },
             {
               "id": "24.5",
@@ -1978,12 +2080,13 @@
               "exam_domain": "4.4 Configure and verify IPSLA",
               "practical_applicable": true,
               "topics_covered": [
-                "Active Synthetic Probes (ICMP Echo, UDP Jitter, HTTP, DNS)",
-                "IP SLA Responder & Integration with Object Tracking / PBR / FHRP"
+                "IP SLA Active Monitoring, Probe Types (ICMP Echo, UDP Jitter, TCP Connect, HTTP GET, DNS) & SP vs. E2E SLA",
+                "Scheduling, Thresholds, CISCO-RTTMON-MIB & Legacy IOS Syntax",
+                "Enhanced Object Tracking (reachability vs. state), Floating Static Routes, HSRP Tracking & Reaction Alerts"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1000
+              "deep_dive_words": 1092
             },
             {
               "id": "24.6",
@@ -1995,17 +2098,19 @@
               "exam_domain": "4.5 Catalyst Center traditional and AI-powered workflows",
               "practical_applicable": false,
               "topics_covered": [
-                "Streaming Telemetry & Network/Client Health Scores",
-                "Guided Remediation, Path Trace & v1.2 AI-Powered Network Analytics"
+                "Catalyst Center Assurance Platform Capabilities, Health Scores & Network Time Travel DVR",
+                "Client 360, Device 360, Path Trace (ACL Hover) & ServiceNow / Open API Remediation",
+                "v1.2 AI-Powered Analytics (Dynamic Baselines, Peer Insights, AI Endpoint Analytics, AI-RRM)",
+                "Model-Driven Streaming Telemetry (YANG-Push, gRPC) & gNMI (RPCs, Dial-In vs. Dial-Out)"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 971
+              "deep_dive_words": 1148
             }
           ],
           "mcq_count": 37,
           "practical_count": 8,
-          "deep_dive_words": 5963
+          "deep_dive_words": 6813
         }
       ]
     },
@@ -2041,13 +2146,17 @@
               "exam_domain": "5.4.a Threat defense, 5.4.b Endpoint security, 5.4.c NGFW",
               "practical_applicable": false,
               "topics_covered": [
-                "Cisco Talos Threat Intelligence & Attack Continuum (Before/During/After)",
-                "Endpoint Security (AMP for Endpoints, Secure Client/AnyConnect, Umbrella)",
-                "Content & Network Security (WSA, ESA, NGIPS, NGFW/FMC, Stealthwatch/SNA, ISE)"
+                "Cisco SAFE Architectural Framework (6 PINs, 6 Secure Domains & Modular Design)",
+                "Full Attack Continuum (Before, During, After) & Defense-in-Depth",
+                "Cisco Talos, Secure Malware Analytics (Threat Grid) & AMP / Secure Endpoint",
+                "Cisco Secure Client (AnyConnect), Umbrella DNS Security, WSA & ESA",
+                "IDS vs. IPS, NGIPS (FirePOWER), NGFW (FTD / ASA / FMC) & Secure Network/Cloud Analytics",
+                "Cisco ISE, pxGrid 1.0 vs. 2.0 & Automated Rapid Threat Containment (RTC)",
+                "Saltzer & Schroeder's 8 Security Design Principles & Application Security Best Practices"
               ],
               "mcq_count": 18,
               "practical_count": 0,
-              "deep_dive_words": 969
+              "deep_dive_words": 3316
             },
             {
               "id": "25.2",
@@ -2059,14 +2168,17 @@
               "exam_domain": "5.4.b Endpoint & Access Control Architecture",
               "practical_applicable": true,
               "topics_covered": [
-                "IEEE 802.1X Roles (Supplicant, Authenticator, Authentication Server)",
-                "EAP Methods & EAP Chaining",
-                "MAC Authentication Bypass (MAB) & WebAuth (Local vs. Central with ISE)",
-                "Enhanced FlexAuth & Cisco IBNS 2.0 (C3PL Policy Syntax)"
+                "IEEE 802.1X Architecture, Roles (Supplicant, Authenticator, Auth Server) & EAPoL (0x888E)",
+                "EAP Inner & Outer (Tunneled) Methods: EAP-MD5, EAP-TLS, PEAPv0/v1, EAP-FAST, EAP-TTLS, EAP-TEAP & EAP Chaining",
+                "MAC Authentication Bypass (MAB) Timers, Flow & Spoofing Caveats",
+                "Web Authentication (WebAuth): LWA vs. CWA 7-Step Flow & Guest VLAN Exclusivity",
+                "Host Modes, Deployment Modes, Fail-Open / Critical VLAN & RADIUS CoA",
+                "Enhanced FlexAuth (Access Session Manager) & Cisco IBNS 2.0 (C3PL)",
+                "Wireless Security Quick Context (OpenAuth, WPA/WPA2/WPA3 Personal vs. Enterprise)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1023
+              "deep_dive_words": 1761
             },
             {
               "id": "25.3",
@@ -2078,13 +2190,16 @@
               "exam_domain": "5.4.d TrustSec and MACsec (20% Security)",
               "practical_applicable": true,
               "topics_covered": [
-                "Ingress Classification (Static & Dynamic SGT Assignment)",
-                "Propagation (Inline CMD Tagging vs. SXP over TCP 64999)",
-                "Egress Enforcement (SGACL Matrix)"
+                "Cisco TrustSec Architecture & Decoupling Policy from IP/VLAN Topology",
+                "16-bit Security Group Tags (SGTs / Scalable Group Tags) & Infrastructure Transparency",
+                "Phase 1: Ingress Classification (Dynamic via ISE & All 7 Static Assignment Methods)",
+                "Phase 2: Propagation (Inline CMD Header 0x8909, VXLAN-GPO & SXP over TCP 64999)",
+                "Phase 3: Egress Enforcement (SGACL Matrix & Security Group Firewall [SGFW])",
+                "CTS PAC Provisioning, Monitor Mode & Troubleshooting"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 985
+              "deep_dive_words": 1210
             },
             {
               "id": "25.4",
@@ -2096,18 +2211,20 @@
               "exam_domain": "5.4.d TrustSec and MACsec (20% Security)",
               "practical_applicable": true,
               "topics_covered": [
-                "Hop-by-Hop Layer 2 Encryption & Integrity (GCM-AES-128/256)",
-                "MKA (MACsec Key Agreement) & EAPoL",
-                "Downlink MACsec (Switch-to-Host) vs. Uplink MACsec (Switch-to-Switch)"
+                "IEEE 802.1AE MACsec Hop-by-Hop Layer 2 Encryption (AES-GCM-128/256 & GMAC)",
+                "MACsec Ethernet Frame Format: SecTAG (0x88E5), TCI/AN, SL, PN, SCI & 16-Byte ICV",
+                "Keying Protocols: Open Standard MKA (IEEE 802.1X-2010) vs. Cisco-Proprietary SAP",
+                "Downlink MACsec (Switch-to-Endpoint) vs. Uplink MACsec (Switch-to-Switch)",
+                "MKA Key Server Election, Key Hierarchy (CKN/CAK -> KEK -> SAK) & MTU Considerations"
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 959
+              "deep_dive_words": 1072
             }
           ],
           "mcq_count": 36,
           "practical_count": 5,
-          "deep_dive_words": 3936
+          "deep_dive_words": 7359
         },
         {
           "chapter_id": "26",
@@ -2139,13 +2256,16 @@
               "exam_domain": "5.2.a Configure and verify ACLs (20% Security)",
               "practical_applicable": true,
               "topics_covered": [
-                "Numbered & Named Standard/Extended ACLs (Top-Down First-Match, Implicit Deny)",
-                "Port ACLs (PACLs) & VLAN ACLs (VACLs / VLAN Access Maps)",
-                "PACL, VACL, and Router ACL (RACL) Processing Order"
+                "ACL Fundamentals: Top-Down First-Match, Implicit Deny & Wildcard Mask Math",
+                "Standard, Extended & Named ACLs (Ranges, Placement, TCP/UDP Operators & established)",
+                "Advanced ACL Types: Object-Group ACLs, Time-Based ACLs & IPv6 ACLs (Implicit NDP Trap)",
+                "Port ACLs (PACLs), Downloadable ACLs (dACLs) & VLAN ACLs (VACLs / VLAN Access Maps)",
+                "PACL, VACL & RACL TCAM Processing Order (Bridged vs. Routed)",
+                "Operational Considerations, Logging CPU Impact & Verification"
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 1274
+              "deep_dive_words": 1491
             },
             {
               "id": "26.2",
@@ -2157,14 +2277,15 @@
               "exam_domain": "5.1.a Configure and verify lines and local user authentication",
               "practical_applicable": true,
               "topics_covered": [
-                "Password Types (Type 0, 5, 7, 8, 9) & service password-encryption",
-                "Local Username/Password & Line Authentication",
-                "Privilege Levels & Role-Based Access Control (RBAC Parser Views)",
-                "Controlling VTY Access (access-class, transport input ssh, EXEC/Absolute Timeouts)"
+                "Terminal Lines: Console (CTY), Auxiliary (AUX) & Virtual Terminal (VTY) + show line Mapping",
+                "IOS Password Types (0, 4 [Deprecated], 5, 7, 8, 9), enable secret Precedence & service password-encryption",
+                "Local Line Password (login) vs. Local Username Authentication (login local)",
+                "Privilege Levels (0–15, 5 Level-0 Commands, Keyword Inheritance) & RBAC CLI Parser Views",
+                "VTY Hardening: access-class (with vrf-also), transport input, SSHv1 vs. SSHv2 (RSA 2048-bit) & Timeouts"
               ],
               "mcq_count": 9,
               "practical_count": 2,
-              "deep_dive_words": 1056
+              "deep_dive_words": 1326
             },
             {
               "id": "26.3",
@@ -2176,12 +2297,16 @@
               "exam_domain": "5.1.b Configure and verify authentication and authorization using AAA",
               "practical_applicable": true,
               "topics_covered": [
-                "TACACS+ (TCP 49, Full Packet Encryption, Separate A/A/A) vs. RADIUS (UDP 1812/1813, Password-Only Encryption, Combined AuthN+AuthZ)",
-                "Configuring & Verifying AAA Method Lists (aaa new-model, fallback local)"
+                "AAA Functions (Authentication, Authorization, Accounting) & Primary Use Cases",
+                "TACACS+ (TCP 49, Full Payload Encryption, Separate A/A/A) vs. RADIUS (UDP 1812/1813, Password-Only, EAP)",
+                "AAA Character Mode vs. Packet Mode & Cisco ACS -> ISE 2.0+ Evolution",
+                "Complete 11-Step IOS-XE TACACS+ Configuration (Pre/Post 16.12.2 Syntax)",
+                "Method Lists, Local Fallback (ERROR vs. FAIL), if-authenticated vs. none & Console Safety",
+                "Verification & Troubleshooting (test aaa, show aaa servers, show aaa sessions)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1092
+              "deep_dive_words": 1197
             },
             {
               "id": "26.4",
@@ -2193,12 +2318,16 @@
               "exam_domain": "5.2 Infrastructure Security & Stateful Inspection",
               "practical_applicable": true,
               "topics_covered": [
-                "Security Zones, Zone Pairs, The Self Zone & Default Zone Rules",
-                "C3PL Zone-Based Firewall Configuration (inspect, pass, drop) & Verification"
+                "Stateless ACLs vs. Stateful Zone-Based Policy Firewall (ZBFW)",
+                "Security Zones, Unidirectional Zone Pairs & Built-In System Zones (self & default)",
+                "Complete Inter-Zone, Intra-Zone, Default-Zone & Self-Zone Traffic Rules",
+                "5-Step C3PL ZBFW Workflow (inspect, pass, drop), match-any vs. match-all & Empty Class-Map Pitfall",
+                "Self-to-Outside / Outside-to-Self Policies, Parameter Maps, NAT Order & Asymmetric Routing",
+                "Verification: show zone/zone-pair, Sessions & ACL Hit Counters"
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1123
+              "deep_dive_words": 1070
             },
             {
               "id": "26.5",
@@ -2210,18 +2339,20 @@
               "exam_domain": "5.2.b Configure and verify CoPP (20% Security)",
               "practical_applicable": true,
               "topics_covered": [
-                "Protecting the Route Processor CPU via MQC on control-plane",
-                "Configuring CoPP ACLs, Class Maps, Policy Maps & Verification",
-                "Device Hardening Best Practices (Disabling Unused Services, Banner, SSHv2)"
+                "The 4 Network Device Planes (Data, Control, Management, Services) & Best Practices",
+                "Control Plane Policing (CoPP) & CPPr (host, transit, cef-exception) Architecture",
+                "CoPP MQC Workflow: ACLs (Bidirectional BGP), EPC Baselining, Class-Maps & 3-Color Policing",
+                "ARP Rate Limiting (pps), ICMP/UDP DoS Protection & Verification",
+                "Comprehensive Device Hardening (Unused Services, Edge Discovery, NTP Auth, SNMPv3, AutoSecure)"
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 995
+              "deep_dive_words": 1318
             }
           ],
           "mcq_count": 36,
           "practical_count": 9,
-          "deep_dive_words": 5540
+          "deep_dive_words": 6402
         }
       ]
     },
@@ -2257,13 +2388,15 @@
               "exam_domain": "2.1.a Hypervisor type 1 & 2, 2.1.b VM, 2.1.c Virtual switching",
               "practical_applicable": false,
               "topics_covered": [
-                "Type 1 (Bare-Metal) vs. Type 2 (Hosted) Hypervisors",
-                "Virtual Machines vs. Containers (Shared Kernel Architecture)",
-                "Virtual Switching (vSwitch, Distributed vSwitch, OVS)"
+                "Bare-Metal Limits, Type 1 (Bare-Metal) vs. Type 2 (Hosted) Hypervisors & KVM Nuance",
+                "Virtual Machines vs. Containers (Namespaces, cgroups, Images, Engines, IOS-XE Guest Shell)",
+                "Virtual Switching (vSS, vDS, Nexus 1000V, OVS, Hyper-V, Libvirt), Forwarding Rules & L2 Security",
+                "NIC Teaming Policies & Container Networking (Docker0 Bridge, veth Pairs & Kubernetes)",
+                "Cloud Computing Fundamentals (NIST 5 Characteristics, IaaS/PaaS/SaaS & Deployment Models)"
               ],
               "mcq_count": 16,
               "practical_count": 0,
-              "deep_dive_words": 1046
+              "deep_dive_words": 2034
             },
             {
               "id": "27.2",
@@ -2275,12 +2408,15 @@
               "exam_domain": "2.1 Device Virtualization & NFV",
               "practical_applicable": false,
               "topics_covered": [
-                "ETSI NFV Architecture (NFVI, VNFs, VIM, Element Managers, MANO, OSS/BSS)",
-                "VNF Acceleration: OVS-DPDK, PCI Passthrough & SR-IOV"
+                "NF, PNF, VNF & NFV vs. SDN Relationship + Business Benefits",
+                "ETSI NFV Architecture (NFVI, VNFs, EM, VIM, VNFM, NFVO, OSS/BSS, Reference Points & Descriptors)",
+                "Traffic Patterns (North–South, East–West) & Logical vs. Physical Service Chaining",
+                "Foundational I/O Mechanics (IRQ, DMA, Drivers, Kernel vs. User Space) & 11-Step Standard OVS Packet Flow",
+                "VNF Acceleration (OVS-DPDK, PCI Passthrough, SR-IOV PF/VF, VEB vs. VEPA) & NUMA/CPU/Hugepages Tuning"
               ],
               "mcq_count": 9,
               "practical_count": 0,
-              "deep_dive_words": 996
+              "deep_dive_words": 1535
             },
             {
               "id": "27.3",
@@ -2292,16 +2428,19 @@
               "exam_domain": "2.1 Device Virtualization & Branch NFV",
               "practical_applicable": false,
               "topics_covered": [
-                "Cisco ENFV Solution Architecture (NFVIS, vBranch, vEdge/CSR1000v/ASAv/vWAAS)"
+                "Cisco ENFV 4-Layer Architecture & Hardware Platforms (ENCS 5100/5400, Catalyst 8200 uCPE, UCS E/C-Series)",
+                "Cisco NFVIS Internal Components (KVM/QEMU/libvirt, OVS, ESC-Lite, PnP Client, APIs, Web Portal, RBAC)",
+                "Supported Cisco & Third-Party VNFs, Service Chaining & Interface Attachments (OVS, SR-IOV, int-mgmt-net)",
+                "Day-0 ZTP/PnP, Catalyst Center Network Profiles, Optional MSP OSS/BSS (NSO/MSX), HA & Day-N CLI Lifecycle"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 971
+              "deep_dive_words": 1078
             }
           ],
           "mcq_count": 32,
           "practical_count": 0,
-          "deep_dive_words": 3013
+          "deep_dive_words": 4647
         },
         {
           "chapter_id": "28",
@@ -2335,14 +2474,14 @@
               "exam_domain": "5.3 Describe REST API security & 6.4/6.5 APIs",
               "practical_applicable": false,
               "topics_covered": [
-                "CLI Screen-Scraping Limitations vs. Structured APIs",
-                "Northbound vs. Southbound APIs",
-                "REST Principles (Stateless, CRUD -> HTTP Verbs, Idempotency) & Postman",
-                "v1.2 Blueprint 5.3: REST API Security (HTTPS/TLS, Token/OAuth2/API Keys, RBAC, Rate Limiting)"
+                "CLI Pros/Cons & Screen-Scraping Limitations vs. Structured APIs",
+                "Northbound vs. Southbound APIs & Synchronous/Asynchronous/Webhook/Pagination Patterns",
+                "REST Principles, CRUD-to-HTTP Verb Mapping (Idempotency) & Postman Workspace Features",
+                "v1.2 Blueprint 5.3: REST API Security, Stateless Auth, Saltzer & Schroeder 8 Principles & Best Practices"
               ],
               "mcq_count": 10,
               "practical_count": 0,
-              "deep_dive_words": 1053
+              "deep_dive_words": 1349
             },
             {
               "id": "28.2",
@@ -2354,12 +2493,14 @@
               "exam_domain": "6.2 Construct valid JSON-encoded files",
               "practical_applicable": false,
               "topics_covered": [
-                "XML Tree/Tag Structure vs. JSON Key-Value Objects & Arrays",
-                "Valid JSON Syntax Rules & Common Formatting Pitfalls"
+                "XML Anatomy, Prolog (version, encoding, standalone), DTD, Namespaces & Indentation Readability",
+                "Well-Formed vs. Valid XML, XPath Navigation & Python XML Parsing (ElementTree, xmltodict)",
+                "JSON (RFC 8259) Six Data Types, Objects/Arrays & Syntax Pitfalls",
+                "JSON Schema, YAML Superset Relationship & Validation Tools (jsonlint, yamllint)"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 950
+              "deep_dive_words": 1152
             },
             {
               "id": "28.3",
@@ -2371,13 +2512,14 @@
               "exam_domain": "6.4 APIs for Catalyst Center & SD-WAN Manager, 6.5 Response Codes",
               "practical_applicable": false,
               "topics_covered": [
-                "Cisco Catalyst Center (DNA Center) Intent APIs & Token Auth Flow",
-                "Cisco SD-WAN Manager (vManage) APIs & JSESSIONID/X-XSRF-TOKEN Auth",
-                "HTTP Response Codes (2xx, 3xx, 4xx, 5xx) & Payload Interpretation"
+                "Catalyst Center (DNA Center) DCPM Pillars, Device 360, Path Trace & 4-Directional API Architecture",
+                "Catalyst Center Auth Flow (Legacy vs. Current URIs), Pagination, Async Task Polling & Real Payload Fields",
+                "Cisco SD-WAN Manager (vManage) Auth (JSESSIONID + X-XSRF-TOKEN) & 7 REST API Resource Collections",
+                "HTTP Response Status Codes (2xx, 3xx, 4xx, 5xx) & Error Interpretation"
               ],
               "mcq_count": 8,
               "practical_count": 0,
-              "deep_dive_words": 952
+              "deep_dive_words": 1345
             },
             {
               "id": "28.4",
@@ -2389,13 +2531,14 @@
               "exam_domain": "4.6 Configure & verify NETCONF/RESTCONF, 6.3 YANG",
               "practical_applicable": true,
               "topics_covered": [
-                "YANG Data Modeling (Container, List, Leaf, Leaf-List; OpenConfig vs. Native/IETF)",
-                "NETCONF (SSH Port 830, XML Encoding, Datastores, RPC Operations)",
-                "RESTCONF (HTTPS Port 443, JSON/XML, URI Mapping)"
+                "YANG Data Modeling (RFC 6020/7950, Constructs, config true/false, Native/IETF/OpenConfig & pyang)",
+                "NETCONF (RFC 4741/6241, SSH TCP 830, XML Only, Datastores, Capabilities, Atomic Commit & ncclient)",
+                "RESTCONF (RFC 8040, HTTPS TCP 443, JSON/XML, OPTIONS Verb, Media Types & URI Mapping)",
+                "Protocol Comparisons: SNMP vs. NETCONF vs. RESTCONF vs. gRPC/gNMI Streaming Telemetry"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 987
+              "deep_dive_words": 1243
             },
             {
               "id": "28.5",
@@ -2407,17 +2550,20 @@
               "exam_domain": "6.1 Interpret basic Python components and scripts",
               "practical_applicable": false,
               "topics_covered": [
-                "Cisco DevNet & GitHub Version Control Concepts",
-                "Python Data Types, Loops, Conditionals, Functions, requests/json Libraries"
+                "Cisco DevNet 6 Pillars, Always-On/Reservation Sandboxes & Git/GitHub IaC Workflows",
+                "Python Environment Setup (py -0, python3 --version, sys.executable, venv, pip, VS Code)",
+                "Python Syntax, Data Types, Operators/Precedence/Associativity, Escapes & Raw Strings",
+                "Collections (list, tuple, dict, set), Control Flow, Loops (range/while), Functions & Input Casting",
+                "Network Automation Libraries (requests, json, ncclient, netmiko, paramiko, pyATS/Genie)"
               ],
               "mcq_count": 10,
               "practical_count": 0,
-              "deep_dive_words": 959
+              "deep_dive_words": 1317
             }
           ],
           "mcq_count": 40,
           "practical_count": 2,
-          "deep_dive_words": 4901
+          "deep_dive_words": 6406
         },
         {
           "chapter_id": "29",
@@ -2448,12 +2594,14 @@
               "exam_domain": "6.6 Construct an EEM applet",
               "practical_applicable": true,
               "topics_covered": [
-                "EEM Event Detectors (Syslog, Track, Timer, CLI, Interface)",
-                "EEM Applets (event, action, CLI authorization bypass) vs. Tcl Scripts"
+                "EEM Architecture (Event Detectors, EEM Server, Applets vs. Tcl Scripts)",
+                "Event Detectors (Syslog, Track + IP SLA, CLI sync/skip, Timer, Interface, None)",
+                "AAA Authorization Bypass, Built-In Variables, Email Variables & Decimal Label Sorting Trap",
+                "CLI Guards, Config Backup Applets, Tcl Registration, maxrun & Verification/Debugging"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 973
+              "deep_dive_words": 1144
             },
             {
               "id": "29.2",
@@ -2465,12 +2613,14 @@
               "exam_domain": "6.7 Compare agent vs. agentless orchestration tools",
               "practical_applicable": false,
               "topics_covered": [
-                "Pull Architecture, Agents/Minions & Master/Server Model",
-                "Puppet (Manifests/DSL, TCP 8140), Chef (Recipes/Cookbooks, Ruby) & SaltStack (ZeroMQ)"
+                "Agent-Based Pull Architecture, Configuration Drift Remediation & Network Device Proxy Caveats",
+                "Puppet (DSL, Master/Agent, TCP 8140, Facter/Hiera/Catalog/PuppetDB/Console, 3 Scale Modes & Puppet Forge)",
+                "Chef (Ruby/Erlang, Knife RSA, Recipes/Cookbooks/Ohai/Automate/Bookshelf/Test Kitchen & 4 Deployment Modes)",
+                "SaltStack (Python, ZeroMQ TCP 4505/4506, Formulas/SLS, Grains vs. Pillar vs. Salt Mine, Beacons/Reactors & Proxy Minions)"
               ],
               "mcq_count": 11,
               "practical_count": 0,
-              "deep_dive_words": 952
+              "deep_dive_words": 1128
             },
             {
               "id": "29.3",
@@ -2482,18 +2632,19 @@
               "exam_domain": "6.7 Compare agent vs. agentless orchestration tools",
               "practical_applicable": false,
               "topics_covered": [
-                "Push Architecture over SSH/NETCONF/REST",
-                "Ansible Architecture (Inventory, Playbooks in YAML, Modules, Idempotency)",
-                "Puppet Bolt, SaltStack SSH & Master Comparison Matrix"
+                "Agentless Push Architecture & Why Ansible Dominates Network Automation",
+                "Ansible Architecture (Control Node, PPDIOO, Playbook/Play/Task, YAML, INI/YAML Inventory, Connection Plugins, Vault, Roles & Cloud APIs)",
+                "Ansible CLI Commands (ansible, ansible-playbook, ansible-doc, ansible-pull, ansible-vault) & Check Mode",
+                "Puppet Bolt (Tasks/Plans), SaltStack SSH (roster) & Master 7-Tool Comparison Matrix"
               ],
               "mcq_count": 13,
               "practical_count": 0,
-              "deep_dive_words": 952
+              "deep_dive_words": 1211
             }
           ],
           "mcq_count": 30,
           "practical_count": 2,
-          "deep_dive_words": 2877
+          "deep_dive_words": 3483
         }
       ]
     }
@@ -2533,14 +2684,16 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": false,
           "topics_covered": [
-            "MPLS as a Layer 2.5 Shim Technology & BGP-Free Core",
-            "Router Roles: CE, PE (Ingress/Egress LER), and P (Core LSR)",
-            "Label Switched Path (LSP) & Forwarding Equivalence Class (FEC)",
-            "Overlay vs. Peer-to-Peer VPN Models & MPLS Applications (L3VPN, AToM, VPLS, TE)"
+            "MPLS as a Layer 2.5 Shim Technology (RFC 3031), Control vs. Data Plane & ASICs",
+            "BGP-Free Core Architecture, Scaling Benefits & Prerequisites (CEF, IGP, LDP, FEC)",
+            "Router Roles (C, CE, PE / Ingress & Egress LER, P / Core LSR) & 4 Packet Scenarios",
+            "Forwarding Equivalence Class (FEC), EXP Distinction & Unidirectional LSPs",
+            "Overlay vs. Legacy Peer-to-Peer VPN vs. MPLS L3VPN (VRF/VRI, RD, RT, VPNv4, MP-BGP)",
+            "MPLS Applications: Traffic Engineering (RRR/R3, FRR < 50 ms), L3VPN, AToM & VPLS"
           ],
           "mcq_count": 6,
           "practical_count": 0,
-          "deep_dive_words": 1201
+          "deep_dive_words": 2572
         },
         {
           "id": "B1.2",
@@ -2552,14 +2705,16 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "32-Bit MPLS Shim Header (20-bit Label, 3-bit EXP/TC, 1-bit BoS, 8-bit TTL)",
-            "Control Plane (RIB, LIB, LDP TCP/UDP 646) vs. Data Plane (FIB, LFIB) & CEF Dependency",
-            "Frame-Mode vs. Cell-Mode MPLS & Push / Swap / Pop Operations",
-            "Downstream Unsolicited Label Distribution & Local Significance"
+            "32-Bit MPLS Shim Header (20-bit Label, 3-bit EXP/TC, 1-bit BoS, 8-bit TTL) & Layer 2 PIDs",
+            "Frame-Mode vs. Cell-Mode MPLS & Push / Swap / Pop Label Operations",
+            "MPLS Databases (RIB, FIB, Adjacency Table, LIB, LFIB) & Mandatory CEF / dCEF Dependency",
+            "Label Generation, Local Significance, TDP vs. LDP vs. RSVP & Per-Interface Protocol Override",
+            "Payload Identification, Unlabeled Fallback Risks & Unknown Top-Label Drop Behavior",
+            "Label Pool Range (`16–100,000` default) & Essential LDP/LFIB/CEF Troubleshooting Commands"
           ],
           "mcq_count": 7,
           "practical_count": 1,
-          "deep_dive_words": 1001
+          "deep_dive_words": 2064
         },
         {
           "id": "B1.3",
@@ -2571,19 +2726,20 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "Reserved Labels (0–15): Label 0 (Explicit Null), Label 1 (Router Alert), Label 3 (Implicit Null), Label 14 (OAM)",
-            "Penultimate Hop Popping (PHP) Mechanics & QoS EXP Preservation",
-            "MPLS TTL Propagation, Loop Safeguard & `no mpls ip propagate-ttl`",
-            "MPLS MTU, Baby Giant Frames (1508+ bytes) & Switch Jumbo MTU"
+            "Reserved Labels (0–15): Label 0 (Explicit Null), Label 1 (Router Alert), Label 2 (IPv6 Explicit Null), Label 3 (Implicit Null), Label 14 (OAM)",
+            "Penultimate Hop Popping (PHP) Single-Label Pop & Explicit Null (`for <acl>`) QoS EXP Preservation",
+            "MPLS TTL Propagation Rules (Push / Swap / Push-on-Labeled / Pop Safeguard)",
+            "TTL Expiration (ICMP Type 11 Along LSP vs. AToM Drops) & Traceroute Hiding (`no mpls ip propagate-ttl`)",
+            "MPLS MTU, Baby Giant Frames (`1508/1512+`), Fragmentation Trade-Off & Switch Jumbo MTU"
           ],
           "mcq_count": 6,
           "practical_count": 1,
-          "deep_dive_words": 1093
+          "deep_dive_words": 1672
         }
       ],
       "mcq_count": 19,
       "practical_count": 2,
-      "deep_dive_words": 3295
+      "deep_dive_words": 6308
     },
     {
       "chapter_id": "B2",
@@ -2613,14 +2769,16 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "Boundary Router Rules, Outbound Direction & RIB-Only Requirement",
-            "Default Seed Metrics for EIGRP, OSPF, RIP, IS-IS, and BGP",
-            "OSPF `subnets` Keyword & External Type 1 (E1) vs. Type 2 (E2)",
-            "Redistributing Connected & Static Routes + `default-metric` vs. Inline/Route-Map Metrics"
+            "Why Redistribution Exists, 1-Way vs. 2-Way Methods & Boundary Router / ASBR Rules",
+            "Four Laws of Redistribution: Outbound Direction, RIB-Only Lookup, `subnets`, Connected Interfaces",
+            "Default Seed Metrics: RIP, EIGRP, OSPF, IS-IS, BGP & EIGRP 5-Component Formula",
+            "3 Ways to Set Seed Metrics (`default-metric`, Inline `metric`, Route-Map) & Precedence",
+            "OSPF External Type 1 (E1) vs. Type 2 (E2), NSSA Type-7/FA & BGP `match internal external`",
+            "Same-Protocol Multi-Process Redistribution, EIGRP `auto-summary` External Caveat & Static/Connected Labs"
           ],
           "mcq_count": 7,
           "practical_count": 1,
-          "deep_dive_words": 1161
+          "deep_dive_words": 1683
         },
         {
           "id": "B2.2",
@@ -2632,14 +2790,16 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "Two-Way Multi-Point Redistribution Feedback Loops",
-            "Administrative Distance (AD) Asymmetry (EIGRP 90/170 vs. OSPF 110 vs. RIP 120)",
-            "Suboptimal Routing via Domain-Hopping",
-            "Loop Prevention via Route Tagging (`set tag` / `match tag`) & Per-Protocol AD Tuning (`distance`)"
+            "Multi-Point Mutual Redistribution Failure Modes: Routing Loops vs. Suboptimal Domain-Hopping",
+            "Administrative Distance (AD) Trap Matrix (EIGRP 90/170, OSPF 110, IS-IS 115, RIP 120, BGP 20/200)",
+            "Six Classic Loop & Suboptimal Scenarios (Dual Redistribution, Native RIP Loss, Backdoor Flaps)",
+            "Defense #1: Symmetric Route Tagging (`set tag` / `match tag`) Across All Boundary Routers",
+            "Defense #2: AD Tuning (`distance ospf external`, `distance eigrp`, Per-Prefix OSPF RID Caveat)",
+            "Three-Domain Tagging Strategy & Verification (`show ip protocols`, LSDB, EIGRP Topology)"
           ],
           "mcq_count": 7,
           "practical_count": 2,
-          "deep_dive_words": 978
+          "deep_dive_words": 1258
         },
         {
           "id": "B2.3",
@@ -2651,19 +2811,21 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "Prefix-List (`ip prefix-list`) vs. Standard/Extended ACL Matching in Redistribution",
-            "Route-Map Evaluation Logic (Implicit Deny, Empty `permit`, `match` AND/OR Semantics)",
-            "Setting Granular Attributes (`set metric`, `set metric-type`, `set tag`) & Connected Interface Filtering",
-            "Verification Workflow (`show route-map`, `show ip prefix-list`, `show ip ospf database external`)"
+            "Comparing Prefix-Lists, Standard ACLs, Extended ACLs & Distribute-Lists in Redistribution",
+            "IP Prefix-List `ge`/`le` Mask Rules & Quick-Reference Pattern Table",
+            "Route-Map Evaluation Logic (`OR` vs. `AND`, Implicit Deny, Double-Negative Truth Table)",
+            "Distribute-List Filtering (`out <source-protocol>` vs. OSPF Inbound Limitation)",
+            "Classic ACL Lab (Blocking `192.168.2.0/24`), Modern Prefix-List Policy & Connected Filtering",
+            "Verification Workflow (`show ip prefix-list detail`, `show route-map`, `show ip ospf database external`)"
           ],
           "mcq_count": 6,
           "practical_count": 1,
-          "deep_dive_words": 971
+          "deep_dive_words": 1234
         }
       ],
       "mcq_count": 20,
       "practical_count": 4,
-      "deep_dive_words": 3110
+      "deep_dive_words": 4175
     },
     {
       "chapter_id": "B3",
@@ -2693,14 +2855,16 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "Classic P2P GRE Scalability Limits vs. Multipoint GRE (mGRE)",
-            "Next Hop Resolution Protocol (NHRP): Tunnel IP to NBMA Mapping",
-            "NHS (Next-Hop Server) vs. NHC (Next-Hop Client) & Registration Flow",
-            "NHRP Network-ID, Multicast Mapping & Dynamic Public IP Support"
+            "Classic P2P GRE Foundations, Overhead (24B / Proto 47) & Drawbacks vs. DMVPN",
+            "DMVPN Core Components (mGRE, NHRP, Dynamic Routing, IPsec) & 5 Key Benefits",
+            "Why ARP Cannot Operate Over NBMA / Internet Clouds & NHRP (RFC 2332, IP Proto 54)",
+            "NHS vs. NHC Roles, 4 NHRP Message Types & Static vs. Dynamic NHRP Registration",
+            "NHRP Holdtime (7200s), `no-unique`, Dual-Hub Designs & Multicast Mapping",
+            "Decoding `show dmvpn`, `show ip nhrp detail` & `show ip nhrp multicast`"
           ],
           "mcq_count": 7,
           "practical_count": 1,
-          "deep_dive_words": 951
+          "deep_dive_words": 1312
         },
         {
           "id": "B3.2",
@@ -2712,14 +2876,16 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "Phase 1: Hub mGRE + Spoke P2P GRE (Hub-Only Transit, Summarization Safe)",
-            "Phase 2: Hub & Spoke mGRE (On-Demand Spoke-to-Spoke, Next-Hop Preservation Requirement)",
-            "Phase 3: NHRP Redirect (`ip nhrp redirect`) & NHRP Shortcut (`ip nhrp shortcut`)",
-            "Scalability & Routing Summarization Comparison Across Phases 1–3"
+            "DMVPN Phase 1 (Hub mGRE + Spoke P2P GRE): Hub-Only Transit & 3 Classic Problems",
+            "DMVPN Phase 2 (mGRE on All): Direct Spoke-to-Spoke, Next-Hop Preservation & No Summarization",
+            "DMVPN Phase 3: NHRP Redirect (`ip nhrp redirect`), Shortcut (`ip nhrp shortcut`) & `H %` Override",
+            "Phase 1 vs. Phase 2 Config Transition & Phase 2 vs. Phase 3 NHRP Resolution Difference",
+            "Multicast Replication Limitation Over Spoke-to-Spoke Tunnels",
+            "Routing Protocol Matrix Across Phases 1–3 (EIGRP, OSPF, BGP)"
           ],
           "mcq_count": 6,
           "practical_count": 2,
-          "deep_dive_words": 1002
+          "deep_dive_words": 1226
         },
         {
           "id": "B3.3",
@@ -2731,19 +2897,21 @@
           "exam_domain": "Bonus ENARSI Track (Supplementary to ENCOR v1.2)",
           "practical_applicable": true,
           "topics_covered": [
-            "EIGRP over DMVPN (`no ip split-horizon`, `no ip next-hop-self` in Phase 2 vs. Phase 3)",
-            "OSPF Network Types over DMVPN (Broadcast vs. Point-to-Multipoint / Non-Broadcast) & DR Placement",
-            "IPsec Profile (`tunnel protection ipsec profile`) & Transport Mode vs. Tunnel Mode Overhead",
-            "GRE/IPsec MTU (`ip mtu 1400`, `ip tcp adjust-mss 1360`) & Tunnel Recursive Routing Pitfall"
+            "Dynamic Routing Over DMVPN: EIGRP, OSPF (Broadcast / P2MP / P2MP-NB) & BGP (`listen range`)",
+            "IPsec Foundations: CIAA, ESP (50) vs. AH (51), IKE (UDP 500/4500 NAT-T), DH Groups & ECC",
+            "IKEv1 (HAGLE, Main vs. Aggressive, Phase 2) vs. IKEv2 Comparison & Complete IOS-XE Configs",
+            "IPsec Profile (`tunnel protection`), Transport vs. Tunnel Mode Overhead & `shared` / `tunnel key`",
+            "MTU (`ip mtu 1400`), TCP MSS (`ip tcp adjust-mss 1360`), `%TUN-5-RECURDOWN` & Front-Door VRF (fVRF)",
+            "Verification & Troubleshooting Toolkit (`show dmvpn`, `show crypto isakmp/ikev2/ipsec/session`)"
           ],
           "mcq_count": 7,
           "practical_count": 1,
-          "deep_dive_words": 981
+          "deep_dive_words": 1591
         }
       ],
       "mcq_count": 20,
       "practical_count": 4,
-      "deep_dive_words": 2934
+      "deep_dive_words": 4129
     }
   ]
 }
