@@ -40,7 +40,7 @@
     "grand_total_mcqs": 818,
     "grand_total_practical_labs": 116,
     "total_mermaid_diagrams": 230,
-    "total_deep_dive_words": 146683,
+    "total_deep_dive_words": 150411,
     "min_deep_dive_words": 950,
     "avg_deep_dive_words": 1053
   },
@@ -86,7 +86,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1327
+              "deep_dive_words": 1554
             },
             {
               "id": "1.2",
@@ -108,7 +108,7 @@
               ],
               "mcq_count": 10,
               "practical_count": 2,
-              "deep_dive_words": 2133
+              "deep_dive_words": 2381
             },
             {
               "id": "1.3",
@@ -129,7 +129,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1222
+              "deep_dive_words": 1352
             },
             {
               "id": "1.4",
@@ -150,12 +150,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1300
+              "deep_dive_words": 1370
             }
           ],
           "mcq_count": 29,
           "practical_count": 4,
-          "deep_dive_words": 5982
+          "deep_dive_words": 6657
         }
       ]
     },
@@ -337,12 +337,12 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 985
+              "deep_dive_words": 1025
             }
           ],
           "mcq_count": 24,
           "practical_count": 5,
-          "deep_dive_words": 2968
+          "deep_dive_words": 3008
         },
         {
           "chapter_id": "4",
@@ -396,7 +396,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 848
+              "deep_dive_words": 924
             },
             {
               "id": "4.3",
@@ -415,7 +415,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 852
+              "deep_dive_words": 885
             },
             {
               "id": "4.4",
@@ -439,7 +439,7 @@
           ],
           "mcq_count": 28,
           "practical_count": 4,
-          "deep_dive_words": 3760
+          "deep_dive_words": 3869
         },
         {
           "chapter_id": "5",
@@ -495,7 +495,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 913
+              "deep_dive_words": 981
             },
             {
               "id": "5.3",
@@ -533,7 +533,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 962
+              "deep_dive_words": 994
             },
             {
               "id": "5.5",
@@ -552,12 +552,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1055
+              "deep_dive_words": 1097
             }
           ],
           "mcq_count": 37,
           "practical_count": 7,
-          "deep_dive_words": 5532
+          "deep_dive_words": 5674
         }
       ]
     },
@@ -605,7 +605,7 @@
               ],
               "mcq_count": 9,
               "practical_count": 0,
-              "deep_dive_words": 1389
+              "deep_dive_words": 1549
             },
             {
               "id": "6.2",
@@ -624,7 +624,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1164
+              "deep_dive_words": 1306
             },
             {
               "id": "6.3",
@@ -643,7 +643,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1035
+              "deep_dive_words": 1195
             },
             {
               "id": "6.4",
@@ -662,7 +662,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 893
+              "deep_dive_words": 1184
             },
             {
               "id": "6.5",
@@ -681,12 +681,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 819
+              "deep_dive_words": 1006
             }
           ],
           "mcq_count": 33,
           "practical_count": 5,
-          "deep_dive_words": 5300
+          "deep_dive_words": 6240
         },
         {
           "chapter_id": "7",
@@ -722,7 +722,7 @@
               ],
               "mcq_count": 12,
               "practical_count": 2,
-              "deep_dive_words": 1063
+              "deep_dive_words": 1636
             },
             {
               "id": "7.2",
@@ -741,7 +741,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 927
+              "deep_dive_words": 1072
             },
             {
               "id": "7.3",
@@ -760,7 +760,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 934
+              "deep_dive_words": 1159
             },
             {
               "id": "7.4",
@@ -779,12 +779,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 687
+              "deep_dive_words": 921
             }
           ],
           "mcq_count": 30,
           "practical_count": 5,
-          "deep_dive_words": 3611
+          "deep_dive_words": 4788
         },
         {
           "chapter_id": "8",
@@ -823,7 +823,7 @@
               ],
               "mcq_count": 9,
               "practical_count": 0,
-              "deep_dive_words": 2352
+              "deep_dive_words": 2570
             },
             {
               "id": "8.2",
@@ -844,7 +844,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1918
+              "deep_dive_words": 2111
             },
             {
               "id": "8.3",
@@ -881,7 +881,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1117
+              "deep_dive_words": 1119
             },
             {
               "id": "8.5",
@@ -905,7 +905,7 @@
           ],
           "mcq_count": 33,
           "practical_count": 6,
-          "deep_dive_words": 7707
+          "deep_dive_words": 8120
         },
         {
           "chapter_id": "9",
@@ -960,7 +960,7 @@
               ],
               "mcq_count": 8,
               "practical_count": 0,
-              "deep_dive_words": 1611
+              "deep_dive_words": 1702
             },
             {
               "id": "9.3",
@@ -997,7 +997,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1318
+              "deep_dive_words": 1333
             },
             {
               "id": "9.5",
@@ -1021,7 +1021,7 @@
           ],
           "mcq_count": 32,
           "practical_count": 4,
-          "deep_dive_words": 7374
+          "deep_dive_words": 7480
         },
         {
           "chapter_id": "10",
@@ -1056,7 +1056,7 @@
               ],
               "mcq_count": 8,
               "practical_count": 0,
-              "deep_dive_words": 1079
+              "deep_dive_words": 1108
             },
             {
               "id": "10.2",
@@ -1075,7 +1075,7 @@
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 1090
+              "deep_dive_words": 1187
             },
             {
               "id": "10.3",
@@ -1099,7 +1099,7 @@
           ],
           "mcq_count": 22,
           "practical_count": 3,
-          "deep_dive_words": 3256
+          "deep_dive_words": 3382
         },
         {
           "chapter_id": "11",
