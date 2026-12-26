@@ -180,6 +180,15 @@
   font-weight: 600;
 }
 
+.analogy-serif {
+  font-family: Georgia, Cambria, 'Times New Roman', Times, serif;
+  font-style: italic;
+}
+
+.analogy-serif code {
+  font-style: normal;
+}
+
 .editorial-prose blockquote {
   border-left: 3px solid var(--accent);
   padding-left: 1rem;

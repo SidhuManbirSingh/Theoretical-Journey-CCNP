@@ -118,23 +118,23 @@ export function SubsectionView({
       {/* Tab 1: Overview */}
       {tab === 'overview' && (
         <div className="space-y-8">
-          {/* Analogy Callout (3px solid Dark Blue left border, transparent background) */}
+          {/* Technical Definition */}
+          <section>
+            <h2 className="text-[19px] font-semibold text-ink tracking-tight mb-2.5">
+              Technical Definition
+            </h2>
+            <div className="text-[15.5px] leading-[1.7] text-prose">
+              <InlineMarkdown content={ov.what_it_is} />
+            </div>
+          </section>
+
+          {/* Analogy Callout (3px solid Dark Blue left border, editorial serif prose) */}
           <section className="border-l-[3px] border-accent pl-4 bg-transparent">
             <div className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-accent mb-1.5">
               Analogy — {ov.analogy.title}
             </div>
-            <div className="text-[15.5px] leading-[1.7] text-prose">
+            <div className="analogy-serif text-[16px] leading-[1.75] text-prose">
               <InlineMarkdown content={ov.analogy.story} />
-            </div>
-          </section>
-
-          {/* What It Is */}
-          <section>
-            <h2 className="text-[19px] font-semibold text-ink tracking-tight mb-2.5">
-              Core Concept
-            </h2>
-            <div className="text-[15.5px] leading-[1.7] text-prose">
-              <InlineMarkdown content={ov.what_it_is} />
             </div>
           </section>
 
