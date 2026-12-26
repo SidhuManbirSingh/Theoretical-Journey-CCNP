@@ -40,9 +40,9 @@
     "grand_total_mcqs": 818,
     "grand_total_practical_labs": 116,
     "total_mermaid_diagrams": 230,
-    "total_deep_dive_words": 155468,
-    "min_deep_dive_words": 950,
-    "avg_deep_dive_words": 1053
+    "total_deep_dive_words": 158031,
+    "min_deep_dive_words": 885,
+    "avg_deep_dive_words": 1424
   },
   "parts": [
     {
@@ -2161,11 +2161,12 @@
                 "Cisco Secure Client (AnyConnect), Umbrella DNS Security, WSA & ESA",
                 "IDS vs. IPS, NGIPS (FirePOWER), NGFW (FTD / ASA / FMC) & Secure Network/Cloud Analytics",
                 "Cisco ISE, pxGrid 1.0 vs. 2.0 & Automated Rapid Threat Containment (RTC)",
-                "Saltzer & Schroeder's 8 Security Design Principles & Application Security Best Practices"
+                "Saltzer & Schroeder's 8 Security Design Principles & Application Security Best Practices",
+                "REST API Security (ENCOR 5.3: TLS/mTLS, OAuth 2.0, JWT, API Keys & Rate Limiting)"
               ],
               "mcq_count": 18,
               "practical_count": 0,
-              "deep_dive_words": 3316
+              "deep_dive_words": 3643
             },
             {
               "id": "25.2",
@@ -2187,7 +2188,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1761
+              "deep_dive_words": 2043
             },
             {
               "id": "25.3",
@@ -2208,7 +2209,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1210
+              "deep_dive_words": 1348
             },
             {
               "id": "25.4",
@@ -2228,12 +2229,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1072
+              "deep_dive_words": 1085
             }
           ],
           "mcq_count": 36,
           "practical_count": 5,
-          "deep_dive_words": 7359
+          "deep_dive_words": 8119
         },
         {
           "chapter_id": "26",
@@ -2274,7 +2275,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 1491
+              "deep_dive_words": 1575
             },
             {
               "id": "26.2",
@@ -2294,7 +2295,7 @@
               ],
               "mcq_count": 9,
               "practical_count": 2,
-              "deep_dive_words": 1326
+              "deep_dive_words": 1370
             },
             {
               "id": "26.3",
@@ -2315,7 +2316,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1197
+              "deep_dive_words": 1247
             },
             {
               "id": "26.4",
@@ -2336,7 +2337,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1070
+              "deep_dive_words": 1086
             },
             {
               "id": "26.5",
@@ -2356,12 +2357,12 @@
               ],
               "mcq_count": 7,
               "practical_count": 2,
-              "deep_dive_words": 1318
+              "deep_dive_words": 1370
             }
           ],
           "mcq_count": 36,
           "practical_count": 9,
-          "deep_dive_words": 6402
+          "deep_dive_words": 6648
         }
       ]
     },
@@ -2505,11 +2506,12 @@
                 "XML Anatomy, Prolog (version, encoding, standalone), DTD, Namespaces & Indentation Readability",
                 "Well-Formed vs. Valid XML, XPath Navigation & Python XML Parsing (ElementTree, xmltodict)",
                 "JSON (RFC 8259) Six Data Types, Objects/Arrays & Syntax Pitfalls",
-                "JSON Schema, YAML Superset Relationship & Validation Tools (jsonlint, yamllint)"
+                "JSON Schema, YAML Superset Relationship & Validation Tools (jsonlint, yamllint)",
+                "Worked JSON Construction (RFC 8259)"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1152
+              "deep_dive_words": 1366
             },
             {
               "id": "28.3",
@@ -2524,11 +2526,12 @@
                 "Catalyst Center (DNA Center) DCPM Pillars, Device 360, Path Trace & 4-Directional API Architecture",
                 "Catalyst Center Auth Flow (Legacy vs. Current URIs), Pagination, Async Task Polling & Real Payload Fields",
                 "Cisco SD-WAN Manager (vManage) Auth (JSESSIONID + X-XSRF-TOKEN) & 7 REST API Resource Collections",
-                "HTTP Response Status Codes (2xx, 3xx, 4xx, 5xx) & Error Interpretation"
+                "HTTP Response Status Codes (2xx, 3xx, 4xx, 5xx) & Error Interpretation",
+                "Traditional vs. AI-Powered Workflows (ENCOR 4.5) & JSON Payload Interpretation (ENCOR 6.5)"
               ],
               "mcq_count": 8,
               "practical_count": 0,
-              "deep_dive_words": 1345
+              "deep_dive_words": 1599
             },
             {
               "id": "28.4",
@@ -2543,11 +2546,12 @@
                 "YANG Data Modeling (RFC 6020/7950, Constructs, config true/false, Native/IETF/OpenConfig & pyang)",
                 "NETCONF (RFC 4741/6241, SSH TCP 830, XML Only, Datastores, Capabilities, Atomic Commit & ncclient)",
                 "RESTCONF (RFC 8040, HTTPS TCP 443, JSON/XML, OPTIONS Verb, Media Types & URI Mapping)",
-                "Protocol Comparisons: SNMP vs. NETCONF vs. RESTCONF vs. gRPC/gNMI Streaming Telemetry"
+                "Protocol Comparisons: SNMP vs. NETCONF vs. RESTCONF vs. gRPC/gNMI Streaming Telemetry",
+                "IOS-XE NETCONF/RESTCONF Verification & RESTCONF JSON Error Payloads"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1243
+              "deep_dive_words": 1436
             },
             {
               "id": "28.5",
@@ -2563,16 +2567,17 @@
                 "Python Environment Setup (py -0, python3 --version, sys.executable, venv, pip, VS Code)",
                 "Python Syntax, Data Types, Operators/Precedence/Associativity, Escapes & Raw Strings",
                 "Collections (list, tuple, dict, set), Control Flow, Loops (range/while), Functions & Input Casting",
-                "Network Automation Libraries (requests, json, ncclient, netmiko, paramiko, pyATS/Genie)"
+                "Network Automation Libraries (requests, json, ncclient, netmiko, paramiko, pyATS/Genie)",
+                "Worked Python Script Interpretation (ENCOR 6.1)"
               ],
               "mcq_count": 10,
               "practical_count": 0,
-              "deep_dive_words": 1317
+              "deep_dive_words": 1489
             }
           ],
           "mcq_count": 40,
           "practical_count": 2,
-          "deep_dive_words": 6406
+          "deep_dive_words": 7239
         },
         {
           "chapter_id": "29",
@@ -2606,11 +2611,12 @@
                 "EEM Architecture (Event Detectors, EEM Server, Applets vs. Tcl Scripts)",
                 "Event Detectors (Syslog, Track + IP SLA, CLI sync/skip, Timer, Interface, None)",
                 "AAA Authorization Bypass, Built-In Variables, Email Variables & Decimal Label Sorting Trap",
-                "CLI Guards, Config Backup Applets, Tcl Registration, maxrun & Verification/Debugging"
+                "CLI Guards, Config Backup Applets, Tcl Registration, maxrun & Verification/Debugging",
+                "Worked Basic & Advanced EEM Labs (Flash Redirect, Track Failover & skip yes)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1144
+              "deep_dive_words": 1348
             },
             {
               "id": "29.2",
@@ -2653,7 +2659,7 @@
           ],
           "mcq_count": 30,
           "practical_count": 2,
-          "deep_dive_words": 3483
+          "deep_dive_words": 3687
         }
       ]
     }
@@ -2723,7 +2729,7 @@
           ],
           "mcq_count": 7,
           "practical_count": 1,
-          "deep_dive_words": 2064
+          "deep_dive_words": 2203
         },
         {
           "id": "B1.3",
@@ -2748,7 +2754,7 @@
       ],
       "mcq_count": 19,
       "practical_count": 2,
-      "deep_dive_words": 6308
+      "deep_dive_words": 6447
     },
     {
       "chapter_id": "B2",
@@ -2787,7 +2793,7 @@
           ],
           "mcq_count": 7,
           "practical_count": 1,
-          "deep_dive_words": 1683
+          "deep_dive_words": 1728
         },
         {
           "id": "B2.2",
@@ -2829,12 +2835,12 @@
           ],
           "mcq_count": 6,
           "practical_count": 1,
-          "deep_dive_words": 1234
+          "deep_dive_words": 1278
         }
       ],
       "mcq_count": 20,
       "practical_count": 4,
-      "deep_dive_words": 4175
+      "deep_dive_words": 4264
     },
     {
       "chapter_id": "B3",
@@ -2894,7 +2900,7 @@
           ],
           "mcq_count": 6,
           "practical_count": 2,
-          "deep_dive_words": 1226
+          "deep_dive_words": 1518
         },
         {
           "id": "B3.3",
@@ -2920,7 +2926,7 @@
       ],
       "mcq_count": 20,
       "practical_count": 4,
-      "deep_dive_words": 4129
+      "deep_dive_words": 4421
     }
   ]
 }
