@@ -40,7 +40,7 @@
     "grand_total_mcqs": 818,
     "grand_total_practical_labs": 116,
     "total_mermaid_diagrams": 230,
-    "total_deep_dive_words": 150411,
+    "total_deep_dive_words": 155468,
     "min_deep_dive_words": 950,
     "avg_deep_dive_words": 1053
   },
@@ -1138,7 +1138,7 @@
               ],
               "mcq_count": 11,
               "practical_count": 0,
-              "deep_dive_words": 2250
+              "deep_dive_words": 2295
             },
             {
               "id": "11.2",
@@ -1160,7 +1160,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1604
+              "deep_dive_words": 1681
             },
             {
               "id": "11.3",
@@ -1180,7 +1180,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1190
+              "deep_dive_words": 1230
             },
             {
               "id": "11.4",
@@ -1205,7 +1205,7 @@
           ],
           "mcq_count": 29,
           "practical_count": 4,
-          "deep_dive_words": 6138
+          "deep_dive_words": 6300
         },
         {
           "chapter_id": "12",
@@ -1242,7 +1242,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1189
+              "deep_dive_words": 1214
             },
             {
               "id": "12.2",
@@ -1261,7 +1261,7 @@
               ],
               "mcq_count": 8,
               "practical_count": 1,
-              "deep_dive_words": 1191
+              "deep_dive_words": 1206
             },
             {
               "id": "12.3",
@@ -1281,7 +1281,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1064
+              "deep_dive_words": 1119
             },
             {
               "id": "12.4",
@@ -1301,7 +1301,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1122
+              "deep_dive_words": 1165
             },
             {
               "id": "12.5",
@@ -1321,7 +1321,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 950
+              "deep_dive_words": 988
             },
             {
               "id": "12.6",
@@ -1341,12 +1341,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1261
+              "deep_dive_words": 1284
             }
           ],
           "mcq_count": 38,
           "practical_count": 8,
-          "deep_dive_words": 6777
+          "deep_dive_words": 6976
         },
         {
           "chapter_id": "13",
@@ -1383,7 +1383,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 1357
+              "deep_dive_words": 1513
             },
             {
               "id": "13.2",
@@ -1403,7 +1403,7 @@
               ],
               "mcq_count": 10,
               "practical_count": 1,
-              "deep_dive_words": 1253
+              "deep_dive_words": 1274
             },
             {
               "id": "13.3",
@@ -1423,7 +1423,7 @@
               ],
               "mcq_count": 9,
               "practical_count": 2,
-              "deep_dive_words": 1543
+              "deep_dive_words": 1576
             },
             {
               "id": "13.4",
@@ -1443,12 +1443,12 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 1063
+              "deep_dive_words": 1134
             }
           ],
           "mcq_count": 33,
           "practical_count": 4,
-          "deep_dive_words": 5216
+          "deep_dive_words": 5497
         }
       ]
     },
@@ -1524,11 +1524,12 @@
               "topics_covered": [
                 "DSCP Per-Hop Behaviors (DF/CS0, CSx, AFxy Formula 8x+2y, EF 46, Scavenger CS1)",
                 "Trust Boundary Placement (IP Phone vs. Access Switch vs. Distribution)",
-                "Class-Based Marking (set commands) & Wireless QoS Profiles (Platinum/Gold/Silver/Bronze)"
+                "Class-Based Marking (set commands) & Wireless QoS Profiles (Platinum/Gold/Silver/Bronze)",
+                "QoS Value Calculator (DSCP, IPP, Binary, ToS Byte & Hex)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1083
+              "deep_dive_words": 1449
             },
             {
               "id": "14.4",
@@ -1546,7 +1547,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 836
+              "deep_dive_words": 1217
             },
             {
               "id": "14.5",
@@ -1564,12 +1565,12 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 913
+              "deep_dive_words": 1324
             }
           ],
           "mcq_count": 38,
           "practical_count": 7,
-          "deep_dive_words": 5329
+          "deep_dive_words": 6487
         },
         {
           "chapter_id": "15",
@@ -1607,7 +1608,7 @@
               ],
               "mcq_count": 8,
               "practical_count": 1,
-              "deep_dive_words": 899
+              "deep_dive_words": 1281
             },
             {
               "id": "15.2",
@@ -1622,11 +1623,12 @@
                 "Enhanced Object Tracking (Interface Line-Protocol, IP Route Reachability, IP SLA)",
                 "HSRP (v1 vs. v2, States, Virtual MAC, Preemption, Timers, Auth & BFD)",
                 "VRRPv2 & VRRPv3 (IPv4/IPv6, Real IP as VIP Owner, Hierarchical CLI)",
-                "GLBP (AVG, up to 4 AVFs, Load-Balancing Modes, Redirect/Timeout & Weighting)"
+                "GLBP (AVG, up to 4 AVFs, Load-Balancing Modes, Redirect/Timeout & Weighting)",
+                "HSRP Multi-Group Load Balancing, Route Tracking & GLBP Auth/Tracking Labs"
               ],
               "mcq_count": 10,
               "practical_count": 2,
-              "deep_dive_words": 1066
+              "deep_dive_words": 1659
             },
             {
               "id": "15.3",
@@ -1641,16 +1643,17 @@
                 "RFC 1918 Private Space & NAT Address Roles (Inside Local/Global, Outside Local/Global)",
                 "NAT Order of Operations vs. Routing & IPsec VPN Interactions",
                 "Inside & Outside Static NAT (add-route), Dynamic Pooled NAT & PAT (Overload)",
-                "NAT Timeouts, ALG, Dual-ISP Route-Maps, NVI & NAT64 Overview"
+                "NAT Timeouts, ALG, Dual-ISP Route-Maps, NVI & NAT64 Overview",
+                "NAT/PAT Verification Outputs & Overlapping-Subnet Walkthrough"
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 877
+              "deep_dive_words": 1231
             }
           ],
           "mcq_count": 26,
           "practical_count": 5,
-          "deep_dive_words": 2842
+          "deep_dive_words": 4171
         }
       ]
     },
@@ -1696,7 +1699,7 @@
               ],
               "mcq_count": 8,
               "practical_count": 2,
-              "deep_dive_words": 1903
+              "deep_dive_words": 2060
             },
             {
               "id": "16.2",
@@ -1717,7 +1720,7 @@
               ],
               "mcq_count": 7,
               "practical_count": 1,
-              "deep_dive_words": 2036
+              "deep_dive_words": 2084
             },
             {
               "id": "16.3",
@@ -1737,7 +1740,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1685
+              "deep_dive_words": 1841
             },
             {
               "id": "16.4",
@@ -1758,7 +1761,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1389
+              "deep_dive_words": 1421
             },
             {
               "id": "16.5",
@@ -1779,12 +1782,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1355
+              "deep_dive_words": 1376
             }
           ],
           "mcq_count": 33,
           "practical_count": 5,
-          "deep_dive_words": 8368
+          "deep_dive_words": 8782
         }
       ]
     },
@@ -1826,11 +1829,12 @@
                 "Access Layer Functions (PoE/PoE+/UPoE/UPoE+, NAC, QoS Trust, STP Edge, Switching Types)",
                 "Distribution Layer Functions (L2/L3 Boundary, Aggregation, Policy, FHRP, Route Summarization)",
                 "Core Layer Functions (High-Speed L3 ECMP Transport, N vs. N(N-1) Scaling, No ACL/Policy Overhead)",
-                "Device Roles, Switching Paths (Process, Fast, NetFlow/MLS, CEF), L2 Design Limits & Switch Selection"
+                "Device Roles, Switching Paths (Process, Fast, NetFlow/MLS, CEF), L2 Design Limits & Switch Selection",
+                "Catalyst (IOS-XE Campus) vs. Nexus (NX-OS Data Center) Switch Families & L3/L4 CEF Polarization"
               ],
               "mcq_count": 12,
               "practical_count": 0,
-              "deep_dive_words": 2556
+              "deep_dive_words": 2814
             },
             {
               "id": "22.2",
@@ -1846,11 +1850,12 @@
                 "Switch Virtualization: StackWise, VSS (VSL), StackWise Virtual (SVL), MEC & Dual-Active Detection (DAD)",
                 "SSO, NSF with Graceful Restart (GR, RFC 4724), Non-Stop Routing (NSR) & All Four HA Combinations",
                 "ISSU (In-Service Software Upgrade) & Centralized vs. Distributed Forwarding",
-                "First Hop Redundancy Protocols (HSRP, VRRP, GLBP) & STP Root Alignment Quick Reference"
+                "First Hop Redundancy Protocols (HSRP, VRRP, GLBP) & STP Root Alignment Quick Reference",
+                "Worked StackWise & VSS Configuration and Verification Labs"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 2082
+              "deep_dive_words": 2393
             },
             {
               "id": "22.3",
@@ -1869,12 +1874,12 @@
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1403
+              "deep_dive_words": 1532
             }
           ],
           "mcq_count": 24,
           "practical_count": 0,
-          "deep_dive_words": 6041
+          "deep_dive_words": 6739
         },
         {
           "chapter_id": "23",
@@ -1925,11 +1930,12 @@
               "practical_applicable": false,
               "topics_covered": [
                 "Catalyst Center Workflows & Sub-Tools (Design, Policy, Provision, Assurance) + v1.2 AI Analytics",
-                "Traditional Campus Interoperability (L3 VRF-Lite/eBGP Handoff, Fusion Router, L2 Border Handoff, SXP/CMD)"
+                "Traditional Campus Interoperability (L3 VRF-Lite/eBGP Handoff, Fusion Router, L2 Border Handoff, SXP/CMD)",
+                "Machine Reasoning Engine (MRE) Automated Diagnostics"
               ],
               "mcq_count": 6,
               "practical_count": 0,
-              "deep_dive_words": 1142
+              "deep_dive_words": 1193
             },
             {
               "id": "23.3",
@@ -1972,7 +1978,7 @@
           ],
           "mcq_count": 31,
           "practical_count": 0,
-          "deep_dive_words": 5433
+          "deep_dive_words": 5484
         },
         {
           "chapter_id": "24",
@@ -2012,7 +2018,7 @@
               ],
               "mcq_count": 6,
               "practical_count": 1,
-              "deep_dive_words": 1342
+              "deep_dive_words": 1371
             },
             {
               "id": "24.2",
@@ -2046,11 +2052,12 @@
                 "NetFlow vs. SNMP, 7-Tuple Flow Definition, Timeouts & Version Evolution (v1-v9, IPFIX/v10)",
                 "Classic NetFlow Config, Top Talkers & Ingress/Egress Collected Traffic Types",
                 "Flexible NetFlow Components (Record, Exporter, Monitor, Sampler) & Key vs. Non-Key Fields Table",
-                "Cache Tuning, NBAR2 AVC, Troubleshooting Export & Stealthwatch/Catalyst Center Integration"
+                "Cache Tuning, NBAR2 AVC, Troubleshooting Export & Stealthwatch/Catalyst Center Integration",
+                "Internal vs. External NetFlow Collector Labs & Bidirectional IPFIX (UDP 4739)"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 994
+              "deep_dive_words": 1315
             },
             {
               "id": "24.4",
@@ -2082,11 +2089,12 @@
               "topics_covered": [
                 "IP SLA Active Monitoring, Probe Types (ICMP Echo, UDP Jitter, TCP Connect, HTTP GET, DNS) & SP vs. E2E SLA",
                 "Scheduling, Thresholds, CISCO-RTTMON-MIB & Legacy IOS Syntax",
-                "Enhanced Object Tracking (reachability vs. state), Floating Static Routes, HSRP Tracking & Reaction Alerts"
+                "Enhanced Object Tracking (reachability vs. state), Floating Static Routes, HSRP Tracking & Reaction Alerts",
+                "Worked IP SLA Basic (ICMP-Echo) & Advanced (Dual-ISP Failover + UDP-Jitter Responder) Labs"
               ],
               "mcq_count": 6,
               "practical_count": 2,
-              "deep_dive_words": 1092
+              "deep_dive_words": 1362
             },
             {
               "id": "24.6",
@@ -2101,16 +2109,17 @@
                 "Catalyst Center Assurance Platform Capabilities, Health Scores & Network Time Travel DVR",
                 "Client 360, Device 360, Path Trace (ACL Hover) & ServiceNow / Open API Remediation",
                 "v1.2 AI-Powered Analytics (Dynamic Baselines, Peer Insights, AI Endpoint Analytics, AI-RRM)",
-                "Model-Driven Streaming Telemetry (YANG-Push, gRPC) & gNMI (RPCs, Dial-In vs. Dial-Out)"
+                "Model-Driven Streaming Telemetry (YANG-Push, gRPC) & gNMI (RPCs, Dial-In vs. Dial-Out)",
+                "ENCOR v1.2 Objective 4.5 AI-Powered Workflows (AI Network Analytics, AI Endpoint Analytics, AI-RRM, Machine Reasoning Engine)"
               ],
               "mcq_count": 7,
               "practical_count": 0,
-              "deep_dive_words": 1148
+              "deep_dive_words": 1293
             }
           ],
           "mcq_count": 37,
           "practical_count": 8,
-          "deep_dive_words": 6813
+          "deep_dive_words": 7578
         }
       ]
     },

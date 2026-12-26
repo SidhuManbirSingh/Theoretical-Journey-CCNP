@@ -334,6 +334,11 @@ Start broad before diving into packet captures:
 | **`RUN`** | Fully authenticated, IP assigned, forwarding | Upstream firewall/ACL block, asymmetric routing, poor RF SNR |
 
 - **Signal & RF Checks:** Verify client **RSSI** (`>= -67 dBm`), **SNR** (`>= 25 dB`), data rate/MCS, and **Channel Utilization** (co-channel interference or non-Wi-Fi interferers via **CleanAir / Spectrum Expert**).
+- **WLC Client & Policy Verification Checklist:**
+  - **Connection & Signal Status:** On AireOS (`show client detail <mac>`) or Catalyst 9800 (`show wireless client mac-address <mac> detail`), verify AP association, radio band/channel, RSSI/SNR, and Rx/Tx data rates.
+  - **Mobility State:** Confirm `Mobility Role` (`Local`, `Anchor`, or `Foreign`)—a client stuck in `Foreign` without a reachable `Anchor` tunnel fails forwarding.
+  - **Wireless Policies & VLAN:** Confirm the assigned **VLAN/Interface**, **QoS profile**, **ACL/FlexConnect ACL**, and **802.1X/WebAuth policy** match the target SSID.
+  - **Active Client Testing:** Run an RF **Link Test** (`linktest <mac>` on AireOS or Catalyst 9800 client troubleshooting) to measure packet loss, retries, and bidirectional RSSI/SNR in real time.
 - **WLC Debug Tools:**
   - **AireOS:** `debug client <mac>`
   - **Catalyst 9800 (IOS-XE):** **Radioactive Trace** (`debug wireless mac <mac> internal`) pinpoints exact drop stages across association, EAP, 4-Way Handshake, and DHCP.
